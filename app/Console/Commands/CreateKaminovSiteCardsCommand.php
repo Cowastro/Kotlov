@@ -297,7 +297,8 @@ class CreateKaminovSiteCardsCommand extends Command
 
     private function lower(string $s): string
     {
-        return mb_strtolower(str_replace(['ё', 'Ё'], ['е', 'Е'], trim($s)));
+        // «Bella_Thalia» in --brands stands for «Bella Thalia»: a space would split the scheduler's argument.
+        return mb_strtolower(str_replace(['ё', 'Ё', '_'], ['е', 'Е', ' '], trim($s)));
     }
 
     private function createBrand(string $name): int
