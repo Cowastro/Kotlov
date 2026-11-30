@@ -278,6 +278,10 @@ final class BoilerAutomationGroups
                 'Для котла мощностью' => [fn (string $title) => self::fanBoilerPower($title), self::FAN_BOILER_POWERS],
             ],
             ...$pumps,
+            self::SOLAR_COLLECTORS => [
+                'Тип' => [self::SOLAR_TYPES, array_values(array_unique(self::SOLAR_TYPES))],
+                'Количество трубок' => [fn (string $title) => preg_match('/(?:jmc-5818-|яsolar-vu-)(\d{2})$/u', mb_strtolower(trim($title)), $m) ? $m[1].($m[1] === '24' ? ' трубки' : ' трубок') : null, ['10 трубок', '12 трубок', '16 трубок', '18 трубок', '20 трубок', '24 трубки', '30 трубок']],
+            ],
             self::FOAMS_CHEMISTRY => [
                 'Тип' => [self::FOAM_TYPES, array_values(array_unique(self::FOAM_TYPES))],
                 'Диаметр проволоки' => [fn (string $title) => preg_match('/^проволока.*?(0,8|1,0|1,2) мм/u', mb_strtolower($title), $m) ? $m[1].' мм' : null, ['0,8 мм', '1,0 мм', '1,2 мм']],
@@ -2640,6 +2644,16 @@ final class BoilerAutomationGroups
         '/^проволока/u' => 'Вязальная проволока',
         '/^(гипс|грунтовка|фибра)/u' => 'Строительные смеси и добавки',
         '/./u' => 'Прочее',
+    ];
+
+    public const SOLAR_COLLECTORS = 'solnechnye-kollektory';
+
+    /** Title pattern => «Тип» inside «Солнечные коллекторы», in filter order; the first match wins. */
+    public const SOLAR_TYPES = [
+        '/^комплект|установка/u' => 'Комплекты гелиосистем',
+        '/^вакуумная трубка/u' => 'Комплектующие',
+        '/вакуумн|яsolar|jmc/u' => 'Вакуумные коллекторы',
+        '/./u' => 'Плоские коллекторы',
     ];
 
     public const GAS_HOSES = 'gazovye-shlangi';

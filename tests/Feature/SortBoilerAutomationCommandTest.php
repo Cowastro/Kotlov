@@ -320,6 +320,10 @@ class SortBoilerAutomationCommandTest extends TestCase
         $mountingFoam = $card('Клей-пена полиуретановая професс. 750 мл (выход до 45 л) PROFPUR', $foams);
         $tieWire = $card('Проволока стальная оцинкованная вязальная термообработанная 1,2 мм М3 (бухта 3 кг)', $foams);
         $electrodes = $card('Электроды МР-3 3 мм зеленая обмазка (упаковка 2,5 кг) Континент', $foams);
+        $solar = $section('solnechnye-kollektory');
+        $flatCollector = $card('Солнечный коллектор Bosch Solar FKC-2S', $solar);
+        $tubeCollector = $card('ЯSolar-VU-16', $solar);
+        $solarKit = $card('Комплект Vaillant set auroSTEP plus 150 MP HF', $solar);
         $flexGas = $card('Шланг гибкий гофрированный с присоединительными элементами Ру 0,005 МПа Dn 12-гайка/гайка (1/2") 1,0 м (для газа) ZURFLEX', $flex);
 
         $this->artisan('catalog:sort-boiler-automation')->expectsOutputToContain('metric.status=dry_run')->assertSuccessful();
@@ -592,6 +596,11 @@ class SortBoilerAutomationCommandTest extends TestCase
         $this->assertSame('Без покрытия (чёрные)', $value('Покрытие', $steelElbow));
         $this->assertSame('Ду 300', $value('Диаметр (Ду)', $steelCap));
         $this->assertSame('PE-Xa', $value('Материал', $pexXa));
+        $this->assertSame('Плоские коллекторы', $value('Тип', $flatCollector));
+        $this->assertNull($value('Количество трубок', $flatCollector));
+        $this->assertSame('Вакуумные коллекторы', $value('Тип', $tubeCollector));
+        $this->assertSame('16 трубок', $value('Количество трубок', $tubeCollector));
+        $this->assertSame('Комплекты гелиосистем', $value('Тип', $solarKit));
         $this->assertSame('Монтажная пена', $value('Тип', $mountingFoam));
         $this->assertSame('Вязальная проволока', $value('Тип', $tieWire));
         $this->assertSame('1,2 мм', $value('Диаметр проволоки', $tieWire));
