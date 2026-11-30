@@ -46,10 +46,10 @@
                 <a href="{{ route('promotions.ecokamin') }}#kaminy" class="eco-promo-slide__more">Камины по акции</a>
                 @elseif($ecoFireplaces)
                 <a href="{{ route('promotions.ecokamin') }}#kaminy" class="tf-btn btn-white">Все камины по акции</a>
-                <a href="{{ route('promotions.ecokamin') }}#bavaria" class="eco-promo-slide__more">Бавария −15%</a>
+                <a href="{{ route('promotions.ecokamin') }}#bavaria" class="eco-promo-slide__more">Деревенька −25%, Бавария −15%</a>
                 @else
                 <a href="{{ route('promotions.ecokamin') }}" class="tf-btn btn-white">Все товары акции</a>
-                <a href="{{ route('promotions.ecokamin') }}#topki" class="eco-promo-slide__more">Топки до −25%</a>
+                <a href="{{ route('promotions.ecokamin') }}#topki" class="eco-promo-slide__more">Топки до −28%</a>
                 @endif
             </div>
         </div>

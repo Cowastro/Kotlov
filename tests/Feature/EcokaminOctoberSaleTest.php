@@ -99,7 +99,7 @@ class EcokaminOctoberSaleTest extends TestCase
         ]));
 
         Cache::flush();
-        $this->get('/akcii/ecokamin-skidki')->assertOk()->assertSee('img/promotions/ecokamin-2026-11/delta.webp', false)->assertSee($rio->name)->assertDontSee('Альфа 01/100');
+        $this->get('/akcii/ecokamin-skidki')->assertOk()->assertSee('img/promotions/ecokamin-2026-12/topki.webp', false)->assertSee($rio->name)->assertDontSee('Альфа 01/100');
         $this->get('/akcii')->assertOk()->assertSee('Акция ЭкоКамин');
         $this->get('/')->assertOk()
             ->assertSee('eco-promo-slide__product', false)
