@@ -278,6 +278,15 @@ final class BoilerAutomationGroups
                 'Для котла мощностью' => [fn (string $title) => self::fanBoilerPower($title), self::FAN_BOILER_POWERS],
             ],
             ...$pumps,
+            self::MOBILE_AC => [
+                'Площадь помещения' => [fn (string $title) => preg_match('/(?:eacm|bpac)-?\s?0?(\d{1,2})/u', mb_strtolower($title), $m) ? match (true) {
+                    (int) $m[1] <= 7 => 'До 20 м² (07)',
+                    (int) $m[1] <= 9 => 'До 25 м² (09)',
+                    (int) $m[1] <= 12 => 'До 35 м² (12)',
+                    (int) $m[1] <= 18 => 'До 45 м² (16–18)',
+                    default => 'До 60 м² (20–22)',
+                } : null, ['До 20 м² (07)', 'До 25 м² (09)', 'До 35 м² (12)', 'До 45 м² (16–18)', 'До 60 м² (20–22)']],
+            ],
             self::COMPRESSION_FITTINGS => [
                 'Для трубы' => [['/медн/u' => 'Медной', '/pe-x|pe-rt|\d{2}\s?[хx]\s?\d|\(\d,\d\)|d\d{2}/u' => 'Пластиковой и металлопластиковой'], ['Пластиковой и металлопластиковой', 'Медной']],
                 'Диаметр трубы' => [fn (string $title) => preg_match('/(?<![\d.,])(15|16|16\.2|20)\s?(?:[хx(]|мм|\s?x)/u', str_replace('d', ' ', mb_strtolower($title)), $m) ? ((int) $m[1]).' мм' : null, ['15 мм', '16 мм', '20 мм']],
@@ -2728,6 +2737,8 @@ final class BoilerAutomationGroups
     public const PE_PIPES = 'polietilenovye-truby';
 
     public const COMPRESSION_FITTINGS = 'kompressionnye-fitingi';
+
+    public const MOBILE_AC = 'mobilnye-kondicionery';
 
     public const GAS_HOSES = 'gazovye-shlangi';
 
