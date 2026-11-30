@@ -14,6 +14,32 @@ class SyncSantehskladPricelistCommandTest extends TestCase
 {
     use RefreshDatabase;
 
+    public function test_existing_copy_is_cleaned_without_changing_price_or_technical_details(): void
+    {
+        $category = Category::create(['name' => 'Вентиляторы', 'slug' => 'fan-description-test']);
+        $product = Product::create([
+            'category_id' => $category->id,
+            'name' => 'Вентилятор наддува СРS-25',
+            'slug' => 'srs-25-description-test',
+            'price' => 150,
+            'content' => '<p>Производительность 200 м³/ч.</p><ul><li>Исполнение по прайсу производителя: с фланцем.</li></ul>'
+                .'<p>Цена сформирована по прайсу официального поставщика от 17.09.2026. Наличие подтвердит менеджер.</p>',
+            'meta_description' => 'Вентилятор наддува для твердотопливного котла. Цена поставщика, подбор и заказ с подтверждением наличия в KOTLOV.BY.',
+        ]);
+
+        $migration = require database_path('migrations/2026_12_03_570000_clean_supplier_pricelist_product_copy.php');
+        $migration->up();
+        $migration->up();
+        $product->refresh();
+
+        $this->assertSame(
+            '<p>Производительность 200 м³/ч.</p><ul><li>Исполнение: с фланцем.</li></ul><p>Наличие подтвердит менеджер.</p>',
+            $product->content,
+        );
+        $this->assertSame('Вентилятор наддува для твердотопливного котла.', $product->meta_description);
+        $this->assertSame('150.00', $product->price);
+    }
+
     public function test_boiler_only_row_is_relinked_away_from_a_kipi_bundle_and_does_not_change_bundle_price(): void
     {
         $brand = Brand::create(['name' => 'Sakovich', 'slug' => 'sakovich-bundle-guard', 'is_active' => true]);
@@ -178,6 +204,9 @@ class SyncSantehskladPricelistCommandTest extends TestCase
         $this->assertStringContainsString('KIPI Rotary 4–16 кВт', $legacyBurner->product->name);
         $this->assertStringContainsString('KIPI Rotary 5-16 кВт', $legacyBurner->supplier_name);
         $this->assertSame(Product::AVAILABILITY_CHECK, $legacyBurner->product->availability_status);
+        $this->assertStringNotContainsString('прайс', $legacyBurner->product->short_description);
+        $this->assertStringNotContainsString('прайс', $legacyBurner->product->content);
+        $this->assertStringNotContainsString('прайс', $legacyBurner->product->meta_description);
     }
 
     public function test_it_enriches_only_weak_linked_cards_without_changing_price_or_stock(): void
@@ -208,6 +237,8 @@ class SyncSantehskladPricelistCommandTest extends TestCase
 
         $this->assertGreaterThan(700, mb_strlen(strip_tags($standart->content)));
         $this->assertStringContainsString('Назначение и особенности', $standart->content);
+        $this->assertStringNotContainsString('прайс', $standart->content);
+        $this->assertStringNotContainsString('Цена поставщика', $standart->meta_description);
         $this->assertStringContainsString('Твердотопливный', collect($standart->specs)->pluck('value')->implode(' '));
         $this->assertStringContainsString('domtepla.by', $standart->content_source_url);
         $this->assertNotEmpty($standart->images);

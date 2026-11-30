@@ -276,10 +276,8 @@ class SyncSantehskladPricelistCommand extends Command
             'sku' => null,
             'price' => $row['retail'],
             'currency' => 'BYN',
-            'short_description' => 'Позиция из актуального прайса Сантехсклада. Наличие и срок поставки подтверждает менеджер.',
-            'content' => '<p>Цена привязана к прайсу поставщика «Сантехсклад» от '
-                .date('d.m.Y', strtotime((string) $payload['source_date']))
-                .'. Наличие и срок поставки необходимо подтвердить у менеджера перед оформлением.</p>',
+            'short_description' => $name,
+            'content' => '<p>Наличие и срок поставки необходимо подтвердить у менеджера перед оформлением.</p>',
             'specs' => $this->sourceSpecs($row, $payload),
             'is_active' => true,
             'is_archived' => false,
@@ -288,7 +286,7 @@ class SyncSantehskladPricelistCommand extends Command
             'stock_qty' => null,
             'requires_price_confirmation' => false,
             'meta_title' => $name.' — цена и заказ | KOTLOV.BY',
-            'meta_description' => $name.'. Цена по прайсу Сантехсклада; наличие и срок поставки подтверждает менеджер.',
+            'meta_description' => Str::limit($name.'. Наличие и срок поставки подтверждает менеджер.', 170, ''),
         ]);
         $product->forceFill([
             'sku' => $this->uniqueSku($product->id),

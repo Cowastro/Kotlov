@@ -321,7 +321,7 @@ class PublishAtmosCardsCommand extends Command
             $html .= '</ul>';
         }
 
-        return $html."\n<p>Поставка от официального дистрибьютора в Беларуси. Поможем подобрать модель, комплектацию и монтаж; цена и наличие обновляются автоматически.</p>";
+        return $html."\n<p>Поставка от официального дистрибьютора в Беларуси. Поможем подобрать модель, комплектацию и монтаж.</p>";
     }
 
     /** Model photo of the price first, then the series gallery of the product page. @return array<int, string> */

@@ -56,9 +56,7 @@ class SantehskladCatalogContent
             .'<h2>Назначение и особенности</h2><ul>'
             .collect($features)->map(fn (string $feature): string => '<li>'.e($feature).'</li>')->implode('')
             .'</ul><h2>Подбор и заказ</h2><p>'.e($this->selectionText($profile['kind'], $power)).'</p>'
-            .'<p>Цена сформирована по прайсу официального поставщика от '
-            .e(date('d.m.Y', strtotime((string) $payload['source_date'])))
-            .'. Перед заказом менеджер KOTLOV.BY подтвердит наличие, срок поставки и совместимость выбранного исполнения.</p>';
+            .'<p>Перед заказом менеджер KOTLOV.BY подтвердит наличие, срок поставки и совместимость выбранного исполнения.</p>';
 
         $specs = $this->mergeSpecs($product->specs ?: [], array_merge(
             $this->baseSpecs($row, $profile),
@@ -78,7 +76,7 @@ class SantehskladCatalogContent
             'specs' => $specs,
             'service_info' => $serviceInfo,
             'meta_title' => Str::limit($name.' — купить в Минске | KOTLOV.BY', 70, ''),
-            'meta_description' => Str::limit($name.'. '.$profile['meta'].' Цена поставщика, подбор и заказ с подтверждением наличия в KOTLOV.BY.', 170, ''),
+            'meta_description' => Str::limit($name.'. '.$profile['meta'], 170, ''),
         ];
 
         if (blank($product->content_source_url) && $source['url']) {
@@ -266,7 +264,6 @@ class SantehskladCatalogContent
             'meta' => 'Комплектующая для отопительного оборудования.',
             'features' => [
                 'Назначение и совместимость определяются моделью оборудования.',
-                'Оригинальная позиция из актуального прайса поставщика.',
                 'Перед заказом менеджер сверит артикул и требуемую модификацию.',
             ],
             'specs' => [['key' => 'Тип', 'value' => 'Комплектующая']],
@@ -352,7 +349,7 @@ class SantehskladCatalogContent
             return [];
         }
 
-        return ['Исполнение по прайсу производителя: '.rtrim($variant, '.').'.'];
+        return ['Исполнение: '.rtrim($variant, '.').'.'];
     }
 
     private function selectionText(string $kind, ?string $power): string

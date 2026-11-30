@@ -382,7 +382,7 @@ class SyncTeplouchetCommand extends Command
         $sourceName = trim((string) ($row['name'] ?? $name));
         $content = '<h2>'.e($name).'</h2>'
             .'<p>'.e($sourceName).'</p>'
-            .'<p>Цена и срок поставки получены из прайса ООО «ТЕПЛОУЧЁТ». Перед отгрузкой менеджер проверит актуальное наличие и совместимость оборудования.</p>';
+            .'<p>Перед отгрузкой менеджер проверит актуальное наличие и совместимость оборудования.</p>';
 
         return Product::query()->create([
             'category_id' => $this->categoryIdForRow($row),
