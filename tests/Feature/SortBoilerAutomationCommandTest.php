@@ -324,6 +324,10 @@ class SortBoilerAutomationCommandTest extends TestCase
         $flatCollector = $card('Солнечный коллектор Bosch Solar FKC-2S', $solar);
         $tubeCollector = $card('ЯSolar-VU-16', $solar);
         $solarKit = $card('Комплект Vaillant set auroSTEP plus 150 MP HF', $solar);
+        $metalPipes = $section('metallicheskie-truby');
+        $vgpPipe = $card('Труба стальная оцинкованная ВГП Ду 20х2,8 (Дн 26,8) ГОСТ 3262-75 (длина 6 м)', $metalPipes);
+        $weldedPipe = $card('Труба стальная электросварная Дн 108х3,5 (Ду 100) ГОСТ 10705-80 (длина 12 м)', $metalPipes);
+        $inoxPipe = $card('Труба нержавеющая сталь 22х1,2 мм (4 м) MAGNUM', $metalPipes);
         $flexGas = $card('Шланг гибкий гофрированный с присоединительными элементами Ру 0,005 МПа Dn 12-гайка/гайка (1/2") 1,0 м (для газа) ZURFLEX', $flex);
 
         $this->artisan('catalog:sort-boiler-automation')->expectsOutputToContain('metric.status=dry_run')->assertSuccessful();
@@ -596,6 +600,14 @@ class SortBoilerAutomationCommandTest extends TestCase
         $this->assertSame('Без покрытия (чёрные)', $value('Покрытие', $steelElbow));
         $this->assertSame('Ду 300', $value('Диаметр (Ду)', $steelCap));
         $this->assertSame('PE-Xa', $value('Материал', $pexXa));
+        $this->assertSame('Водогазопроводные (ВГП)', $value('Тип', $vgpPipe));
+        $this->assertSame('Оцинкованная', $value('Покрытие', $vgpPipe));
+        $this->assertSame('Ду 20 (3/4")', $value('Диаметр (Ду)', $vgpPipe));
+        $this->assertSame('Электросварные', $value('Тип', $weldedPipe));
+        $this->assertSame('Без покрытия (чёрная)', $value('Покрытие', $weldedPipe));
+        $this->assertSame('Ду 100', $value('Диаметр (Ду)', $weldedPipe));
+        $this->assertSame('Из нержавеющей стали (пресс)', $value('Тип', $inoxPipe));
+        $this->assertNull($value('Диаметр (Ду)', $inoxPipe));
         $this->assertSame('Плоские коллекторы', $value('Тип', $flatCollector));
         $this->assertNull($value('Количество трубок', $flatCollector));
         $this->assertSame('Вакуумные коллекторы', $value('Тип', $tubeCollector));

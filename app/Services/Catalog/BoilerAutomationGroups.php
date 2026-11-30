@@ -278,6 +278,11 @@ final class BoilerAutomationGroups
                 'Для котла мощностью' => [fn (string $title) => self::fanBoilerPower($title), self::FAN_BOILER_POWERS],
             ],
             ...$pumps,
+            self::METAL_PIPES => [
+                'Тип' => [self::METAL_PIPE_TYPES, array_values(array_unique(self::METAL_PIPE_TYPES))],
+                'Покрытие' => [['/оцинк/u' => 'Оцинкованная', '/^труба стальная/u' => 'Без покрытия (чёрная)'], ['Оцинкованная', 'Без покрытия (чёрная)']],
+                'Диаметр (Ду)' => [fn (string $title) => preg_match('/ду\s*(\d{2,3})(?!\d)|(\d{2})а\b/u', mb_strtolower($title), $m) && in_array((int) ($m[1] ?: $m[2]), self::BALL_DNS, true) ? self::dnLabel((int) ($m[1] ?: $m[2])) : null, array_map(fn (int $dn) => self::dnLabel($dn), self::BALL_DNS)],
+            ],
             self::SOLAR_COLLECTORS => [
                 'Тип' => [self::SOLAR_TYPES, array_values(array_unique(self::SOLAR_TYPES))],
                 'Количество трубок' => [fn (string $title) => preg_match('/(?:jmc-5818-|яsolar-vu-)(10|12|16|18|20|24|30)$/iu', trim($title), $m) ? $m[1].($m[1] === '24' ? ' трубки' : ' трубок') : null, ['10 трубок', '12 трубок', '16 трубок', '18 трубок', '20 трубок', '24 трубки', '30 трубок']],
@@ -2654,6 +2659,17 @@ final class BoilerAutomationGroups
         '/^вакуумная трубка/u' => 'Комплектующие',
         '/вакуумн|яsolar|jmc/u' => 'Вакуумные коллекторы',
         '/./u' => 'Плоские коллекторы',
+    ];
+
+    public const METAL_PIPES = 'metallicheskie-truby';
+
+    /** Title pattern => «Тип» inside «Металлические трубы», in filter order; the first match wins. */
+    public const METAL_PIPE_TYPES = [
+        '/вгп/u' => 'Водогазопроводные (ВГП)',
+        '/электросварн/u' => 'Электросварные',
+        '/гофрированн/u' => 'Гофрированные из нержавеющей стали',
+        '/нерж/u' => 'Из нержавеющей стали (пресс)',
+        '/kan-therm steel|оцинкованн/u' => 'Из оцинкованной стали (пресс)',
     ];
 
     public const GAS_HOSES = 'gazovye-shlangi';
