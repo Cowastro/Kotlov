@@ -19,6 +19,7 @@ class CreateKaminovSiteCardsCommand extends Command
 {
     protected $signature = 'supplier:create-100kaminov-cards
         {--apply : Create the cards (default: dry run)}
+        {--brands= : Create cards only for these catalogue brands, comma-separated (others are only reported)}
         {--limit= : Process at most N storefront products}
         {--pages=20 : Max listing pages per section}
         {--sleep=500 : Delay between requests, ms}';
@@ -52,7 +53,7 @@ class CreateKaminovSiteCardsCommand extends Command
 
     private array $stats = [
         'storefront' => 0, 'in_price' => 0, 'linked_existing' => 0, 'other_supplier_brand' => 0,
-        'markdown' => 0, 'create' => 0, 'created' => 0, 'errors' => 0,
+        'markdown' => 0, 'other_brand' => 0, 'create' => 0, 'created' => 0, 'errors' => 0,
     ];
 
     public function handle(): int
@@ -208,6 +209,14 @@ class CreateKaminovSiteCardsCommand extends Command
 
                 return null;
             }
+        }
+
+        $allowed = array_filter(array_map(fn ($b) => $this->lower($b), explode(',', (string) $this->option('brands'))));
+        if ($allowed !== [] && ! in_array($this->lower($brand), $allowed, true)) {
+            $this->audit($item, 'other_brand', $brand, $catalogSlug);
+            $this->stats['other_brand']++;
+
+            return null;
         }
 
         $this->audit($item, 'create', $brand, $catalogSlug);
