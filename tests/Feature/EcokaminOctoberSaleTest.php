@@ -124,7 +124,7 @@ class EcokaminOctoberSaleTest extends TestCase
         $this->get('/pechki')->assertOk()->assertSee('eco-promo-slide__kicker">Камины и печи-камины</span>', false)->assertSee('Рио КР206');
         $this->get('/topki')->assertOk()->assertSee('eco-promo-slide__kicker">Каминные топки</span>', false)->assertSee('Дельта 800 три стекла')->assertSee('Все топки по акции')->assertDontSee('Рио КР206');
 
-        Carbon::setTestNow('2026-12-01 00:05:00');
+        Carbon::setTestNow('2027-01-01 00:05:00');
         $this->assertFalse($rio->fresh()->isPublicSale());
         $this->artisan('catalog:expire-sale-campaigns --apply')->expectsOutputToContain('metric.sale_campaigns.restored=6')->assertSuccessful();
         $rio = $rio->fresh();

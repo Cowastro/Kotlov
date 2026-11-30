@@ -11,7 +11,7 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
 
 /**
- * ЭкоКамин promotion, extended to 30.11.2026: Дельта fireboxes, Мадрид, Рио, Крит,
+ * ЭкоКамин promotion, extended to 31.12.2026 (December prices: catalog:apply-ecokamin-december-sale, do not re-run this one): Дельта fireboxes, Мадрид, Рио, Крит,
  * Эклипс, Родос, Прага (corner models −30%), Мюнхен, Три стекла, the Бавария
  * stove-fireplaces −15% and the corner Дельта 800/1000 from stock −28%; from
  * November also the Вега (−20%) and Альфа (−25% white / −15% black chamotte)
@@ -35,7 +35,7 @@ class ApplyEcokaminOctoberSaleCommand extends Command
 
     public const CAMPAIGN = 'ecokamin-2026-10';
 
-    public const ENDS_AT = '2026-11-30 23:59:59';
+    public const ENDS_AT = '2026-12-31 23:59:59';
 
     /** ecokamin.ru catalogue sections of the promotion. */
     public const SECTIONS = [
