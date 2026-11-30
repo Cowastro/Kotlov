@@ -333,6 +333,10 @@ class SortBoilerAutomationCommandTest extends TestCase
         $drainHose = $card('Шланг сливной для стиральной машины 3,5 ПЭ, AV Engineering', $washerHoses);
         $drainCoil = $card('Шланг сливной для стиральной машины в бухте 50 м, TUBOFLEX', $washerHoses);
         $drainTip = $card('Наконечник для сливного шланга, TUBOFLEX', $washerHoses);
+        $upsSection = $section('istochniki-besperebojnogo-pitaniya');
+        $garant = $card('ИБП Гарант-1500  24В  1500ВА', $upsSection);
+        $smart = $card('ИБП Энергия Smart.2  300W', $upsSection);
+        $battery = $card('Аккумуляторная батарея (АКБ) для ИБП 100А/h (Ventura GPL12-100)', $upsSection);
         $flexGas = $card('Шланг гибкий гофрированный с присоединительными элементами Ру 0,005 МПа Dn 12-гайка/гайка (1/2") 1,0 м (для газа) ZURFLEX', $flex);
 
         $this->artisan('catalog:sort-boiler-automation')->expectsOutputToContain('metric.status=dry_run')->assertSuccessful();
@@ -605,6 +609,13 @@ class SortBoilerAutomationCommandTest extends TestCase
         $this->assertSame('Без покрытия (чёрные)', $value('Покрытие', $steelElbow));
         $this->assertSame('Ду 300', $value('Диаметр (Ду)', $steelCap));
         $this->assertSame('PE-Xa', $value('Материал', $pexXa));
+        $this->assertSame('ИБП для котлов', $value('Тип', $garant));
+        $this->assertSame('1500–2000 ВА/Вт', $value('Мощность ИБП', $garant));
+        $this->assertSame('24 В', $value('Напряжение АКБ', $garant));
+        $this->assertSame('До 600 ВА/Вт', $value('Мощность ИБП', $smart));
+        $this->assertSame('Аккумуляторы', $value('Тип', $battery));
+        $this->assertSame('100 А·ч', $value('Ёмкость АКБ', $battery));
+        $this->assertNull($value('Мощность ИБП', $battery));
         $this->assertSame('Заливные шланги', $value('Тип', $fillHose));
         $this->assertSame('2 м', $value('Длина', $fillHose));
         $this->assertSame('Сливные шланги', $value('Тип', $drainHose));
