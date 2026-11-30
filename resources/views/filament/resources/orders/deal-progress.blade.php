@@ -113,6 +113,8 @@
             @elseif ($checkingFinshop)
                 @if ($order->finshopApplication?->hasPositiveStatus())
                     <p>Finshop дал положительный результат. Сверьте условия выдачи.</p>
+                  @elseif (! $order->finshopApplication && $order->finshop_submission_number)
+                      <p>Проверьте, появилась ли заявка в Finshop.</p>
                 @else
                     <p>{{ $order->finshopApplication ? 'Ожидаем результат Finshop.' : 'Привяжите существующую заявку на рассрочку.' }}</p>
                 @endif
