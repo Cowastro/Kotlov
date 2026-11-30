@@ -34,6 +34,9 @@ class SyncDealByBrandPricesCommand extends Command
     /** Shop items found by the model of the name, linked by hand with --pair. */
     private const MODEL_SUPPLIERS = ['kaminproff', 'akvateploservis', 'metabel'];
 
+    /** ЭкоКамин goods of the shop: series names of the maker (TMF «Альфа» bath stoves excluded). */
+    private const ECOKAMIN_NAME = '/^(?!.*(термофор|tmf)).*(экокамин|ecokamin|дельта|вега|альфа|мадрид|мюнхен|бавари|родос|прага|крит|эклипс|рио|primo|деревеньк|панорама три)/ui';
+
     /** Fireway goods of the shop by their name: no articles, the model decides (Камин-профессионал). */
     private const FIREWAY_NAME = '/fire\s*way|файрвей|паровар|alma/ui';
 
@@ -452,7 +455,7 @@ class SyncDealByBrandPricesCommand extends Command
      */
     private function dealPairs(Collection $localProducts, Collection $remoteProducts): array
     {
-        if (! in_array($this->supplierCode, [...self::MODEL_SUPPLIERS, 'termteplosistem'], true)) {
+        if (! in_array($this->supplierCode, [...self::MODEL_SUPPLIERS, 'termteplosistem', 'sanbusinessgroup'], true)) {
             return [];
         }
         $supplierId = (int) DB::table('suppliers')->where('code', $this->supplierCode)->value('id');
@@ -565,9 +568,10 @@ class SyncDealByBrandPricesCommand extends Command
         $this->line('metric.deal_brand_prices.invalid_remote_price='.$plan['invalid_remote_price']);
 
         // ProMetall and Fireway goods on the shop as they are named there: to link the rest by hand.
-        if (in_array($this->supplierCode, ['prometall', ...self::MODEL_SUPPLIERS], true)) {
+        if (in_array($this->supplierCode, ['prometall', 'sanbusinessgroup', ...self::MODEL_SUPPLIERS], true)) {
             $pattern = match ($this->supplierCode) {
                 'prometall' => '/атмосфер|прометалл|prometall|эйфори|бахт|арктик/ui',
+                'sanbusinessgroup' => self::ECOKAMIN_NAME,
                 'akvateploservis' => self::GALMET_NAME,
                 'metabel' => self::META_NAME,
                 default => self::FIREWAY_NAME,
