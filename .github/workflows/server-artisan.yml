@@ -618,6 +618,12 @@ jobs:
             grep -E '^audit\.metabel_sync\.row=[a-z0-9-]+:[0-9]+:[0-9]+:[0-9]+:[a-z_]+:[a-z0-9_+]+$' "$detail_log" | head -200 || true
             echo "safe_metabel_sync_end"
           fi
+          if [[ "${ARTISAN_ARGV[0]:-}" == "supplier:sync-ligmet" ]]; then
+            echo "safe_ligmet_sync_begin"
+            grep -E '^metric\.ligmet_sync\.[a-z_]+=[0-9]+$' "$detail_log" || true
+            grep -E '^audit\.ligmet_sync\.row=[a-z0-9_]+:[a-z_]+:[a-z_]+:[0-9]+$' "$detail_log" | sort | uniq -c | head -200 || true
+            echo "safe_ligmet_sync_end"
+          fi
           if [[ "${ARTISAN_ARGV[0]:-}" == "supplier:sync-rusklimat" ]]; then
             echo "safe_rusklimat_sync_begin"
             grep -E '^metric\.rusklimat_sync\.[a-z_]+=[0-9]+$' "$detail_log" || true
