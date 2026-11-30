@@ -17,6 +17,18 @@ final class FinshopOrderQueue
         return $order->finshopApplication?->status ?? 'Без заявки';
     }
 
+    public static function statusColor(Order $order): string
+    {
+        $application = $order->finshopApplication;
+
+        return match (true) {
+            in_array($application?->status, self::NEGATIVE_STATUSES, true) => 'danger',
+            filled($application?->sync_error) || self::amountChanged($order) => 'warning',
+            $application === null => 'gray',
+            default => 'info',
+        };
+    }
+
     public static function needsGoodsCheck(Order $order): bool
     {
         return $order->usesGuidedFulfillment() && $order->needsFulfillmentConfirmation();

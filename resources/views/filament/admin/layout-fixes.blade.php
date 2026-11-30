@@ -166,6 +166,17 @@
         white-space: nowrap;
     }
 
+    .order-finshop-badge {
+        min-width: 0;
+        margin-inline-end: auto;
+    }
+
+    .order-finshop-action {
+        font-size: .75rem;
+        text-decoration: underline;
+        text-underline-offset: .15em;
+    }
+
     .order-deal__track {
         display: grid;
         grid-template-columns: repeat(6, minmax(0, 1fr));

@@ -157,7 +157,7 @@ class OrdersTable
                         $date = $record->created_at?->format('d.m.Y H:i') ?? 'Дата не указана';
                         $status = $record->isArchivedAsIrrelevant() ? 'Архив' : ($statusNames[$record->status] ?? $record->status);
                         $finshop = \App\Models\FinshopApplication::supports($record)
-                            ? '<span class="order-summary-status">'.e('Рассрочка · '.\App\Services\Orders\FinshopOrderQueue::status($record)).'</span>'
+                            ? '<span class="order-summary-status">'.view('filament.resources.orders.finshop-badge', ['order' => $record])->render().'</span>'
                                 .'<span class="order-summary-status">'.e(\App\Services\Orders\FinshopOrderQueue::next($record)).'</span>'
                             : '';
 
