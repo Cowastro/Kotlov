@@ -147,14 +147,23 @@ final class QuickOrderAction
                         Select::make('payment_type')->label('Оплата')->options(fn (Get $get): array => $get('delivery_type') === EvropochtaCheckout::METHOD
                                 ? array_intersect_key(Order::PAYMENT_TYPES, array_flip([EvropochtaCheckout::COD_PAYMENT, EvropochtaCheckout::PAYMENT]))
                                 : collect(Order::PAYMENT_TYPES)->except(['invoice_deferred', EvropochtaCheckout::COD_PAYMENT])->all()
-                        )->default('cash')->required()->live()->native(false),
+                        )->default('cash')->required()->live()->native(false)
+                            ->afterStateUpdated(function (?string $state, Set $set): void {
+                                if ($state === 'installment_6') {
+                                    $set('status', 'checking');
+                                }
+                            }),
                         TextInput::make('company_name')->label('Организация')->visible(fn (Get $get): bool => in_array($get('payment_type'), ['invoice', 'bank_transfer'], true)),
                         TextInput::make('company_unp')->label('УНП')->visible(fn (Get $get): bool => in_array($get('payment_type'), ['invoice', 'bank_transfer'], true)),
                     ]),
                 ]),
                 Grid::make(3)->schema([
                     Select::make('status')->label('Статус')->options(array_intersect_key(Order::STATUSES, array_flip(QuickOrderService::START_STATUSES)))
-                        ->default('processing')->required()->native(false),
+                        ->default('processing')->required()->native(false)
+                        ->disabled(fn (Get $get): bool => $get('payment_type') === 'installment_6')
+                        ->helperText(fn (Get $get): ?string => $get('payment_type') === 'installment_6'
+                            ? 'Кнопка «Оформить рассрочку» появится в заказе после подтверждения товаров.'
+                            : null),
                     Textarea::make('comment')->label('Комментарий к заказу')->rows(2)->columnSpan(2),
                 ]),
                 Placeholder::make('order_total')

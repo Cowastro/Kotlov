@@ -4,17 +4,20 @@ namespace Tests\Feature;
 
 use App\Events\NewOrderCreated;
 use App\Filament\Resources\Orders\Pages\ListOrders;
+use App\Filament\Resources\Orders\Pages\ViewOrder;
 use App\Models\Category;
 use App\Models\Order;
 use App\Models\Product;
 use App\Models\Supplier;
 use App\Models\SupplierProduct;
 use App\Models\User;
+use App\Services\Orders\FinshopPortal;
 use App\Services\Orders\QuickOrderService;
 use Filament\Facades\Filament;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Facades\Storage;
 use Livewire\Livewire;
 use RuntimeException;
 use Tests\TestCase;
@@ -248,5 +251,48 @@ class QuickOrderActionTest extends TestCase
         $this->assertSame(1980.0, (float) $order->total);
         $this->assertSame($manager->id, $order->manager_id);
         $this->assertSame(1, $order->items()->count());
+    }
+
+    public function test_quick_installment_order_checks_stock_before_offering_finshop_submission(): void
+    {
+        Event::fake([NewOrderCreated::class]);
+        Storage::fake('local');
+        Http::preventStrayRequests();
+        Http::fake(['*/auth/login' => Http::response(['sessionToken' => 'test-session'])]);
+        app(FinshopPortal::class)->save('test-shop', 'test-password', true);
+
+        $manager = User::factory()->create(['role' => 'manager', 'is_active' => true]);
+        $product = $this->product('QO-FINSHOP', 990);
+        $supplier = Supplier::query()->create(['code' => 'quick-finshop-supplier', 'name' => 'Поставщик', 'is_active' => true]);
+        SupplierProduct::query()->create([
+            'supplier_id' => $supplier->id, 'product_id' => $product->id, 'supplier_article' => 'QO-FINSHOP',
+            'match_confidence' => 'manual_price_list', 'in_stock' => true, 'stock_quantity' => 12,
+            'last_stock_synced_at' => now(), 'price_byn' => 800,
+        ]);
+
+        $this->actingAs($manager);
+        Filament::setCurrentPanel(Filament::getPanel('admin'));
+        $form = Livewire::test(ListOrders::class)->mountAction('quick_order');
+        $row = array_key_first($form->get('mountedActions.0.data.items'));
+        $form->set('mountedActions.0.data.payment_type', 'installment_6')
+            ->assertSet('mountedActions.0.data.status', 'checking')
+            ->set('mountedActions.0.data.customer_name', 'Тестовый Покупатель')
+            ->set('mountedActions.0.data.customer_phone', '+375297778899')
+            ->set("mountedActions.0.data.items.{$row}.product_id", (string) $product->id)
+            ->callMountedAction()->assertHasNoActionErrors();
+
+        $order = Order::query()->sole();
+        $this->assertSame('installment_6', $order->payment_type);
+        $this->assertSame('checking', $order->status);
+
+        $finshopNext = 'data-order-next-action="createFinshopApplication"';
+        Livewire::test(ViewOrder::class, ['record' => $order->id])
+            ->assertDontSeeHtml($finshopNext)
+            ->mountAction('confirmFulfillment')->callMountedAction()->assertHasNoActionErrors()
+            ->assertSeeHtml($finshopNext);
+
+        $this->assertTrue($order->fresh()->hasConfirmedFulfillmentForAllItems());
+        $this->assertDatabaseCount('finshop_applications', 0);
+        Http::assertSentCount(1);
     }
 }
