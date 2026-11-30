@@ -36,16 +36,17 @@ class FinshopSettings extends Page
             Action::make('configureFinshop')
                 ->label('Настроить подключение')
                 ->authorize(fn (): bool => static::canAccess())
-                ->fillForm(fn (): array => ['login' => $portal->loginName(), 'enabled' => $portal->enabled()])
+                ->modalSubmitActionLabel('Сохранить')
+                ->fillForm(fn (): array => ['finshop_login' => $portal->loginName(), 'enabled' => $portal->enabled()])
                 ->schema([
-                    TextInput::make('login')->label('Логин')->required()->maxLength(255),
-                    TextInput::make('password')->label('Пароль')->password()->maxLength(255)
+                    TextInput::make('finshop_login')->label('Логин Finshop')->autocomplete(false)->required()->maxLength(255),
+                    TextInput::make('finshop_password')->label('Пароль Finshop')->password()->autocomplete('new-password')->maxLength(255)
                         ->helperText('При сохранении того же логина пустое поле сохраняет текущий пароль.'),
                     Toggle::make('enabled')->label('Читать статусы заявок автоматически'),
                 ])
                 ->action(function (array $data, Action $action) use ($portal): void {
                     try {
-                        $portal->save($data['login'], $data['password'] ?? null, (bool) $data['enabled']);
+                        $portal->save($data['finshop_login'], $data['finshop_password'] ?? null, (bool) $data['enabled']);
                     } catch (DomainException $error) {
                         Notification::make()->danger()->title($error->getMessage())->send();
                         $action->halt();
