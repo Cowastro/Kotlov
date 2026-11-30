@@ -1177,11 +1177,17 @@ class Enrich100KaminovCommand extends Command
             ],
             'ssl' => ['verify_peer' => false, 'verify_peer_name' => false],
         ]);
-        $body = @file_get_contents($url, false, $ctx);
-        if ($body === false || (! $binary && strlen($body) < 500)) {
-            return null;
+        // The storefront refuses bursts of requests: retry with a growing pause before giving up.
+        foreach ([0, 3, 10, 30] as $pause) {
+            if ($pause > 0) {
+                sleep($pause);
+            }
+            $body = @file_get_contents($url, false, $ctx);
+            if ($body !== false && ($binary || strlen($body) >= 500)) {
+                return $body;
+            }
         }
 
-        return $body;
+        return null;
     }
 }
