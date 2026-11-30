@@ -10,7 +10,6 @@ use App\Models\Order;
 use App\Models\OrderItem;
 use App\Models\User;
 use App\Services\Orders\FinshopOrderSync;
-use App\Services\Orders\FinshopOrderSubmission;
 use App\Services\Orders\FinshopPortal;
 use DomainException;
 use Filament\Facades\Filament;
@@ -101,7 +100,10 @@ class FinshopOrderSyncTest extends TestCase
         }
     }
 
-    public function test_submission_from_order_recovers_accepted_application_without_sending_a_duplicate(): void
+    #[\PHPUnit\Framework\Attributes\TestWith([null], 'Finshop confirms submission')]
+    #[\PHPUnit\Framework\Attributes\TestWith(['manual'], 'Manager recovers after a missing response')]
+    #[\PHPUnit\Framework\Attributes\TestWith(['background'], 'Scheduler recovers after a missing response')]
+    public function test_submission_from_order_links_the_application_without_a_duplicate(?string $recovery): void
     {
         $remote = null;
         $ok = ['errorInfo' => ['error' => '0']];
@@ -129,46 +131,50 @@ class FinshopOrderSyncTest extends TestCase
             '*/order/find' => function () use (&$remote, $ok) {
                 return Http::response($ok + ['order' => $remote]);
             },
-            '*/order/create' => function (Request $request) use (&$remote) {
+            '*/order/create' => function (Request $request) use (&$remote, $ok, $recovery) {
                 $this->assertSame(self::NUMBER, $request['ApplicationNumber']);
                 $this->assertSame('finshop-draft-1', $request['DraftId']);
                 $remote['status'] = 1;
                 $remote['statusText'] = 'Новая';
 
-                return Http::response([], 503);
+                return $recovery === null ? Http::response($ok) : Http::response([], 503);
             },
         ]);
         app(FinshopPortal::class)->save('demo-login', 'test-password', true);
         $order = $this->order();
         $order->update(['delivery_price' => 6.30, 'subtotal' => 2940]);
-        $item = OrderItem::create([
+        OrderItem::create([
             'order_id' => $order->id, 'product_name' => 'Тестовый котёл', 'price' => 1470, 'quantity' => 2, 'total' => 2940,
             'fulfillment_confirmed_at' => now(), 'fulfillment_availability_status' => 'available',
         ]);
         $order->refresh()->load('items');
         Filament::setCurrentPanel(Filament::getPanel('admin'));
         $this->actingAs(User::factory()->create(['role' => 'manager', 'is_active' => true]));
-        Livewire::test(ViewOrder::class, ['record' => $order->id])
+        $page = Livewire::test(ViewOrder::class, ['record' => $order->id])
             ->assertActionVisible('createFinshopApplication')
             ->mountAction('createFinshopApplication')
             ->assertSchemaStateSet(['name' => $order->customer_name, 'expiry' => 7]);
-        $submission = app(FinshopOrderSubmission::class);
-        try {
-            $submission->send($order, [
-                'name' => 'Тестовый Покупатель', 'expiry' => 7, 'signature' => $submission->signature($order),
-                'items' => [['id' => $item->id, 'category' => 1135, 'origin' => 'other', 'vat' => 20, 'days' => 5]],
-            ], null);
-            $this->fail('Finshop response was not confirmed.');
-        } catch (DomainException $error) {
-            $this->assertStringContainsString('Finshop не подтвердил операцию', $error->getMessage());
-        }
+        $form = $page->get('mountedActions.0.data');
+        $key = array_key_first($form['items']);
+        $form['items'][$key] = array_replace($form['items'][$key], ['category' => 1135, 'origin' => 'other', 'vat' => 20, 'days' => 5]);
+        $page->fillForm($form)->callMountedAction()->assertHasNoActionErrors();
         $this->assertSame(self::NUMBER, $order->fresh()->finshop_submission_number);
-        $this->assertDatabaseCount('finshop_applications', 0);
-        $this->travel(3)->minutes();
-        $this->artisan('finshop:sync-applications')->assertSuccessful();
+        if ($recovery !== null) {
+            $page->assertNotified('Finshop не подтвердил операцию. Проверьте данные заявки перед повтором.');
+            $this->assertDatabaseCount('finshop_applications', 0);
+            if ($recovery === 'manual') {
+                Livewire::test(ViewOrder::class, ['record' => $order->id])
+                    ->assertSee('Проверить отправку Finshop')
+                    ->callAction('manageFinshopApplication')->assertHasNoActionErrors();
+            } else {
+                $this->travel(3)->minutes();
+                $this->artisan('finshop:sync-applications')->assertSuccessful();
+            }
+        }
         $this->assertSame('2946.30', $order->finshopApplication()->firstOrFail()->amount);
         $this->assertSame('Новая', $order->finshopApplication()->firstOrFail()->status);
         $this->assertSame('pending', $order->fresh()->payment_status);
+        $this->assertSame(1, $order->statusHistory()->where('comment', 'Finshop №'.self::NUMBER.' · Новая')->count());
         $this->assertCount(1, Http::recorded(fn (Request $request): bool => str_ends_with($request->url(), '/order/create')));
     }
 

@@ -26,7 +26,9 @@ class OrderNextStep
             $this->pendingSupplierReply($order) !== null => ['recordSupplierEmailResponse'],
             FinshopApplication::supports($order) && $order->payment_status === 'pending'
                 && in_array($order->status, ['checking', 'confirmed', 'processing'], true)
-                && app(FinshopPortal::class)->enabled() => ['createFinshopApplication', 'manageFinshopApplication'],
+                && app(FinshopPortal::class)->enabled() => $order->finshop_send_attempted_at
+                    ? ['manageFinshopApplication', 'createFinshopApplication']
+                    : ['createFinshopApplication', 'manageFinshopApplication'],
             $order->needsEvropochtaShipment() => ['createEvropochtaShipment', 'prepareEvropochtaShipment'],
             app(OrderDeliveryPreparation::class)->needsPreparation($order) => ['prepareOrderDelivery'],
             $order->status === 'processing' && blank($order->onec_order_guid) => ['advanceWorkflow', 'onecOrder'],

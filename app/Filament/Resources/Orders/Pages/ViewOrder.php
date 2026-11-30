@@ -216,23 +216,29 @@ class ViewOrder extends ViewRecord
             $this->confirmFulfillmentAction(),
             $this->createFinshopApplicationAction(),
             Action::make('manageFinshopApplication')
-                ->label(fn (): string => $this->record->finshopApplication ? 'Обновить статус Finshop' : 'Привязать заявку Finshop')
+                ->label(fn (): string => match (true) {
+                    $this->record->finshopApplication !== null => 'Обновить статус Finshop',
+                    filled($this->record->finshop_submission_number) => 'Проверить отправку Finshop',
+                    default => 'Привязать заявку Finshop',
+                })
                 ->icon('heroicon-o-credit-card')
                 ->authorize(fn (): bool => OrderResource::canEdit($this->record))
                 ->visible(fn (): bool => FinshopApplication::supports($this->record)
                     && ! in_array($this->record->status, ['cancelled', 'completed', 'delivered'], true))
                 ->disabled(fn (): bool => ! app(FinshopPortal::class)->enabled())
                 ->tooltip(fn (): ?string => app(FinshopPortal::class)->enabled() ? null : 'Подключите Finshop в разделе «Интеграции».')
-                ->schema(fn (): array => $this->record->finshopApplication ? [] : [
+                ->schema(fn (): array => ($this->record->finshopApplication || filled($this->record->finshop_submission_number)) ? [] : [
                     TextInput::make('number')->label('Номер заявки Finshop')->placeholder('000-0000-000000')
                         ->required()->regex(FinshopApplication::NUMBER_PATTERN),
                 ])
                 ->action(function (array $data, Action $action, FinshopOrderSync $sync): void {
                     try {
-                        $application = $sync->refresh($this->record, $this->record->finshopApplication?->number ?? $data['number'], auth()->id());
-                    } catch (\DomainException $error) {
+                        $number = $this->record->finshopApplication?->number ?? $this->record->finshop_submission_number ?? $data['number'];
+                        $application = $sync->refresh($this->record, $number, auth()->id());
+                    } catch (\DomainException|\Illuminate\Contracts\Cache\LockTimeoutException $error) {
                         $this->reloadRecord();
-                        Notification::make()->danger()->title($error->getMessage())->send();
+                        Notification::make()->danger()->title($error instanceof \DomainException
+                            ? $error->getMessage() : 'Заявка уже обрабатывается. Повторите проверку позже.')->send();
                         $action->halt();
                     }
                     $this->reloadRecord();
