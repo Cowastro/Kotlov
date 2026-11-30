@@ -5,7 +5,6 @@ namespace App\Console\Commands;
 use App\Services\AiContentEnricher;
 use Illuminate\Console\Command;
 use Illuminate\Support\Facades\DB;
-use Illuminate\Support\Str;
 
 /**
  * Enrich Лигмет supplier products with photos, specs and AI content
@@ -31,73 +30,82 @@ class Enrich100KaminovCommand extends Command
         {--only-ai     : Only regenerate AI texts, skip images and specs}
         {--only-missing : Skip products that already have images}
         {--only-broken-images : Process only products whose first image is empty or missing on disk}
+        {--publish     : Publish hidden Лигмет cards once they have photos}
         {--apply       : Write to DB (default: dry-run)}
         {--dry-run     : Preview only (default)}';
 
     protected $description = 'Enrich Лигмет brand products with photos/specs/AI from 100kaminov.by';
 
     private const BASE = 'https://100kaminov.by';
+
     private const IMAGE_DIR = 'img/products/ligmet';
+
     private const SUPPLIER_CODE = 'ligmet';
 
     /** Category pages to crawl. Value = our catalog category_id hint (unused for routing, just context). */
     private const CATEGORIES = [
         '/ps1026-top-pechej-kaminov?sort=position' => 61,   // Печи-камины
-        '/ps1025-top-pechej-dlya?sort=position'    => 69,   // Банные печи
-        '/ps1024-top-pechej-dlya?sort=position'    => 69,   // Банные печи (2)
-        '/g6149558-kaminy'                          => 90,   // Камины / топки
+        '/ps1025-top-pechej-dlya?sort=position' => 69,   // Банные печи
+        '/ps1024-top-pechej-dlya?sort=position' => 69,   // Банные печи (2)
+        '/g6149558-kaminy' => 90,   // Камины / топки
         '/g6364208-reshetki-kaminnye-ventilyatsionnye' => 291, // Решётки
     ];
 
     /** Our Лигмет supplier brands — slugs as they appear in 100kaminov.by URLs. */
     private const BRAND_SLUGS = [
-        'kratki'   => 'Kratki',
-        'invicta'  => 'Invicta',
-        'blist'    => 'Blist',
-        'fireway'  => 'FireWay',
+        'kratki' => 'Kratki',
+        'invicta' => 'Invicta',
+        'blist' => 'Blist',
+        'fireway' => 'FireWay',
         'nordflam' => 'Nordflam',
         'panadero' => 'Panadero',
-        'ferguss'  => 'Ferguss',
-        'mbs'      => 'MBS',
-        'ermak'    => 'Ермак',
-        'кпд'      => 'КПД',
+        'ferguss' => 'Ferguss',
+        'mbs' => 'MBS',
+        'ermak' => 'Ермак',
+        'кпд' => 'КПД',
     ];
 
     /** Model-normalization stopwords (mirrors SyncLigmetCommand). */
     private const STOPWORDS = [
-        'ПЕЧЬ','ПЕЧЬ-КАМИН','ПЕЧЬ-КАМИНЫ','КАМИН','КАМИННАЯ','КАМИННЫЙ','ВЕНТИЛЯЦИОННАЯ','ВЕНТИЛЯЦИОННЫЙ','ТОПКА',
-        'ПЕЧНОЙ','ДРОВЯНАЯ','ДРОВЯНОЙ','БАННАЯ','ОТОПИТЕЛЬНАЯ','ВАРОЧНАЯ',
-        'СТАЛЬНАЯ','СТАЛЬНОЙ','ЧУГУННАЯ','ЧУГУННЫЙ',
-        'СЕРАЯ','СЕРЫЙ','СЕРОЕ','СЕРЫЕ','ЧЁРНАЯ','ЧЁРНЫЙ','ЧЁРНОЕ','ЧЕРНАЯ','ЧЕРНЫЙ','ЧЕРНОЕ',
-        'БЕЛАЯ','БЕЛЫЙ','БЕЛОЕ','БЕЖЕВАЯ','БЕЖЕВЫЙ','КРАСНАЯ','КРАСНЫЙ',
-        'КОРИЧНЕВАЯ','КОРИЧНЕВЫЙ','ПАТИНА','АНТРАЦИТ','ГРАФИТ','КРЕМОВАЯ','КРЕМОВЫЙ',
+        'ПЕЧЬ', 'ПЕЧЬ-КАМИН', 'ПЕЧЬ-КАМИНЫ', 'КАМИН', 'КАМИННАЯ', 'КАМИННЫЙ', 'ВЕНТИЛЯЦИОННАЯ', 'ВЕНТИЛЯЦИОННЫЙ', 'ТОПКА',
+        'ПЕЧНОЙ', 'ДРОВЯНАЯ', 'ДРОВЯНОЙ', 'БАННАЯ', 'ОТОПИТЕЛЬНАЯ', 'ВАРОЧНАЯ',
+        'СТАЛЬНАЯ', 'СТАЛЬНОЙ', 'ЧУГУННАЯ', 'ЧУГУННЫЙ',
+        'СЕРАЯ', 'СЕРЫЙ', 'СЕРОЕ', 'СЕРЫЕ', 'ЧЁРНАЯ', 'ЧЁРНЫЙ', 'ЧЁРНОЕ', 'ЧЕРНАЯ', 'ЧЕРНЫЙ', 'ЧЕРНОЕ',
+        'БЕЛАЯ', 'БЕЛЫЙ', 'БЕЛОЕ', 'БЕЖЕВАЯ', 'БЕЖЕВЫЙ', 'КРАСНАЯ', 'КРАСНЫЙ',
+        'КОРИЧНЕВАЯ', 'КОРИЧНЕВЫЙ', 'ПАТИНА', 'АНТРАЦИТ', 'ГРАФИТ', 'КРЕМОВАЯ', 'КРЕМОВЫЙ',
         // English color/finish variants (100kaminov.by naming)
-        'GREY','GRAY','BLACK','WHITE','SATIN','CERAMIC','ECODESIGN','KOZA','HOGAR',
+        'GREY', 'GRAY', 'BLACK', 'WHITE', 'SATIN', 'CERAMIC', 'ECODESIGN', 'KOZA', 'HOGAR',
         // Invicta product-type prefixes (Лигмет column D starts with STOVE/FIREPLACE)
-        'STOVE','FIREPLACE',
+        'STOVE', 'FIREPLACE',
         // Nordflam eco-design suffix; Invicta finish variant
-        'EKO','PATINE',
+        'EKO', 'PATINE',
         // Russian qualifiers that 100kaminov appends: "с духовкой", "с камнем", "с крышкой"
-        'С','ДУХОВКОЙ','КАМНЕМ','КРЫШКОЙ','ВОДЯНЫМ','ВЕНТИЛЯТОРОМ',
+        'С', 'ДУХОВКОЙ', 'КАМНЕМ', 'КРЫШКОЙ', 'ВОДЯНЫМ', 'ВЕНТИЛЯТОРОМ',
         // site-specific noise
-        'КУПИТЬ','МИНСКЕ','ДОСТАВКОЙ','ЦЕНА','ОПИСАНИЕ','ХАРАКТЕРИСТИКИ',
+        'КУПИТЬ', 'МИНСКЕ', 'ДОСТАВКОЙ', 'ЦЕНА', 'ОПИСАНИЕ', 'ХАРАКТЕРИСТИКИ',
         // MBS product-type prefixes ("Плита на дровах MBS ...")
-        'ПЛИТА','НА','ДРОВАХ',
+        'ПЛИТА', 'НА', 'ДРОВАХ',
     ];
 
     private bool $apply;
+
     private int $sleep;
+
     private array $catalogIndex = [];   // [brand_lower][model_key] = ['id'=>,'name'=>,'has_images'=>]
+
+    /** Лигмет price-list article (upper-case) => ['id'=>,'name'=>,'has_images'=>,'brand'=>]; the storefront SKU is the same code. */
+    private array $articleIndex = [];
+
     private array $stats = [
-        'crawled' => 0, 'matched' => 0, 'enriched' => 0,
-        'images'  => 0, 'specs'   => 0, 'ai_done'  => 0,
-        'skipped' => 0, 'errors'  => 0,
+        'crawled' => 0, 'matched' => 0, 'matched_by_article' => 0, 'enriched' => 0,
+        'images' => 0, 'specs' => 0, 'ai_done' => 0, 'published' => 0,
+        'skipped' => 0, 'errors' => 0,
     ];
 
     public function handle(): int
     {
-        $this->apply  = (bool) $this->option('apply') && ! $this->option('dry-run');
-        $this->sleep  = max(200, (int) $this->option('sleep'));
+        $this->apply = (bool) $this->option('apply') && ! $this->option('dry-run');
+        $this->sleep = max(200, (int) $this->option('sleep'));
 
         $this->line($this->apply
             ? '<fg=red;options=bold>APPLY</>'
@@ -122,9 +130,9 @@ class Enrich100KaminovCommand extends Command
         }
 
         $brandFilter = $this->option('brand') ? mb_strtolower((string) $this->option('brand')) : null;
-        $limit       = $this->option('limit') ? (int) $this->option('limit') : PHP_INT_MAX;
-        $maxPages    = (int) $this->option('pages');
-        $enriched    = 0;
+        $limit = $this->option('limit') ? (int) $this->option('limit') : PHP_INT_MAX;
+        $maxPages = (int) $this->option('pages');
+        $enriched = 0;
 
         // Build category list: --source-url overrides defaults (no brand slug filter needed).
         $sourceUrlOpt = $this->option('source-url');
@@ -133,12 +141,12 @@ class Enrich100KaminovCommand extends Command
             $categories = [];
             foreach ($rawPaths as $p) {
                 // Accept full URLs or just paths.
-                $path = str_starts_with($p, 'http') ? parse_url($p, PHP_URL_PATH) . '?' . (parse_url($p, PHP_URL_QUERY) ?? '') : $p;
+                $path = str_starts_with($p, 'http') ? parse_url($p, PHP_URL_PATH).'?'.(parse_url($p, PHP_URL_QUERY) ?? '') : $p;
                 $categories[rtrim($path, '?')] = null;
             }
             $brandSlugFilter = '__scoped_source__'; // URL already scoped; detect brand on product pages.
         } else {
-            $categories      = self::CATEGORIES;
+            $categories = self::CATEGORIES;
             $brandSlugFilter = $brandFilter;
         }
 
@@ -146,7 +154,7 @@ class Enrich100KaminovCommand extends Command
 
         if ($directUrls = $this->directProductUrls()) {
             $this->newLine();
-            $this->info('Direct product links: ' . count($directUrls));
+            $this->info('Direct product links: '.count($directUrls));
             foreach ($directUrls as $productUrl) {
                 if ($enriched >= $limit) {
                     break;
@@ -157,7 +165,7 @@ class Enrich100KaminovCommand extends Command
                     }
                 } catch (\Throwable $e) {
                     $this->stats['errors']++;
-                    $this->warn("  error [{$productUrl}]: " . $e->getMessage());
+                    $this->warn("  error [{$productUrl}]: ".$e->getMessage());
                 }
                 usleep($this->sleep * 1000);
             }
@@ -165,6 +173,7 @@ class Enrich100KaminovCommand extends Command
             $this->newLine();
             $this->table(['metric', 'count'],
                 array_map(fn ($k, $v) => [$k, $v], array_keys($this->stats), array_values($this->stats)));
+            $this->printMetrics();
 
             return $this->stats['errors'] > 0 ? self::FAILURE : self::SUCCESS;
         }
@@ -172,7 +181,7 @@ class Enrich100KaminovCommand extends Command
         if ((bool) $this->option('sitemap')) {
             $links = $this->collectSitemapProductLinks($brandFilter);
             $this->newLine();
-            $this->info('Sitemap product links: ' . count($links));
+            $this->info('Sitemap product links: '.count($links));
 
             foreach ($links as $productUrl) {
                 if ($enriched >= $limit) {
@@ -184,7 +193,7 @@ class Enrich100KaminovCommand extends Command
                     }
                 } catch (\Throwable $e) {
                     $this->stats['errors']++;
-                    $this->warn("  error [{$productUrl}]: " . $e->getMessage());
+                    $this->warn("  error [{$productUrl}]: ".$e->getMessage());
                 }
                 usleep($this->sleep * 1000);
             }
@@ -192,6 +201,7 @@ class Enrich100KaminovCommand extends Command
             $this->newLine();
             $this->table(['metric', 'count'],
                 array_map(fn ($k, $v) => [$k, $v], array_keys($this->stats), array_values($this->stats)));
+            $this->printMetrics();
 
             return $this->stats['errors'] > 0 ? self::FAILURE : self::SUCCESS;
         }
@@ -204,8 +214,7 @@ class Enrich100KaminovCommand extends Command
             $this->info("Category: {$path}");
 
             for ($page = 1; $page <= $maxPages; $page++) {
-                $sep   = str_contains($path, '?') ? '&' : '?';
-                $url   = self::BASE . $path . ($page > 1 ? "{$sep}page={$page}" : '');
+                $url = self::BASE.$this->pagePath($path, $page);
                 $links = $this->collectLinks($url, $brandSlugFilter);
 
                 if ($links === []) {
@@ -231,7 +240,7 @@ class Enrich100KaminovCommand extends Command
                         }
                     } catch (\Throwable $e) {
                         $this->stats['errors']++;
-                        $this->warn("  error [{$productUrl}]: " . $e->getMessage());
+                        $this->warn("  error [{$productUrl}]: ".$e->getMessage());
                     }
                     usleep($this->sleep * 1000);
                 }
@@ -242,6 +251,7 @@ class Enrich100KaminovCommand extends Command
         $this->newLine();
         $this->table(['metric', 'count'],
             array_map(fn ($k, $v) => [$k, $v], array_keys($this->stats), array_values($this->stats)));
+        $this->printMetrics();
 
         return $this->stats['errors'] > 0 ? self::FAILURE : self::SUCCESS;
     }
@@ -250,8 +260,8 @@ class Enrich100KaminovCommand extends Command
 
     private function collectSitemapProductLinks(?string $brandFilter): array
     {
-        $root = $this->fetch(self::BASE . '/sitemap.xml');
-        $mapUrls = [self::BASE . '/sitemap_products-0.xml'];
+        $root = $this->fetch(self::BASE.'/sitemap.xml');
+        $mapUrls = [self::BASE.'/sitemap_products-0.xml'];
         if ($root !== null) {
             preg_match_all('#<loc>\s*(https?://[^<]+)\s*</loc>#i', $root, $maps);
             $mapUrls = array_values(array_unique(array_merge($mapUrls, $maps[1])));
@@ -276,7 +286,8 @@ class Enrich100KaminovCommand extends Command
 
             $xml = $this->fetch($mapUrl);
             if ($xml === null) {
-                $this->warn('Could not fetch sitemap: ' . $mapUrl);
+                $this->warn('Could not fetch sitemap: '.$mapUrl);
+
                 continue;
             }
 
@@ -326,7 +337,7 @@ class Enrich100KaminovCommand extends Command
                 continue;
             }
             if (str_starts_with($url, '/')) {
-                $url = self::BASE . $url;
+                $url = self::BASE.$url;
             }
             if (preg_match('#^https?://100kaminov\.by/p\d[^,\s]+\.html$#i', $url)) {
                 $urls[] = $url;
@@ -363,8 +374,57 @@ class Enrich100KaminovCommand extends Command
         return false;
     }
 
+    private function pagePath(string $path, int $page): string
+    {
+        if ($page <= 1) {
+            return $path;
+        }
+        // Deal.by storefronts paginate as /g123-name/page_2 and ignore ?page=2.
+        [$base, $query] = array_pad(explode('?', $path, 2), 2, null);
+
+        return rtrim($base, '/').'/page_'.$page.($query !== null && $query !== '' ? '?'.$query : '');
+    }
+
+    private function printMetrics(): void
+    {
+        foreach ($this->stats as $key => $value) {
+            $this->line("metric.enrich_100kaminov.{$key}={$value}");
+        }
+    }
+
+    private function buildArticleIndex(): void
+    {
+        $sid = (int) (DB::table('suppliers')->where('code', self::SUPPLIER_CODE)->value('id') ?? 0);
+        if ($sid === 0) {
+            return;
+        }
+        DB::table('supplier_products as sp')
+            ->join('products as p', 'p.id', '=', 'sp.product_id')
+            ->leftJoin('brands as b', 'b.id', '=', 'p.brand_id')
+            ->where('sp.supplier_id', $sid)
+            ->where('p.is_archived', false)
+            ->get(['sp.supplier_article', 'p.id', 'p.name', 'p.images', 'b.name as brand'])
+            ->each(function ($row) {
+                $article = mb_strtoupper(trim((string) $row->supplier_article));
+                if ($article === '' || isset($this->articleIndex[$article])) {
+                    return;
+                }
+                $hasImages = ! empty(json_decode((string) ($row->images ?? '[]'), true));
+                if ($hasImages && $this->option('only-missing')) {
+                    return;
+                }
+                $this->articleIndex[$article] = [
+                    'id' => (int) $row->id,
+                    'name' => (string) $row->name,
+                    'has_images' => $hasImages,
+                    'brand' => (string) ($row->brand ?? ''),
+                ];
+            });
+    }
+
     private function buildCatalogIndex(): void
     {
+        $this->buildArticleIndex();
         $brandFilter = $this->option('brand') ? mb_strtolower((string) $this->option('brand')) : null;
 
         // Load only Лигмет-supplied products (joined via supplier_products).
@@ -411,8 +471,8 @@ class Enrich100KaminovCommand extends Command
                 if ($model !== '') {
                     $hasImages = ! empty(json_decode((string) ($p->images ?? '[]'), true));
                     $this->catalogIndex[$key][$model] = [
-                        'id'         => (int) $p->id,
-                        'name'       => $p->name,
+                        'id' => (int) $p->id,
+                        'name' => $p->name,
                         'has_images' => $hasImages,
                     ];
                 }
@@ -431,7 +491,7 @@ class Enrich100KaminovCommand extends Command
         }
 
         preg_match_all('#href="(/p\d[^"]*\.html)"#', $html, $m);
-        $seen  = [];
+        $seen = [];
         $links = [];
 
         foreach ($m[1] as $href) {
@@ -443,12 +503,14 @@ class Enrich100KaminovCommand extends Command
             // Deal.by storefront product URLs are often generic (/p123-name.html);
             // the real brand is checked on the product page in processProduct().
             if ($brandFilter === '__scoped_source__') {
-                $links[] = self::BASE . $href;
+                $links[] = self::BASE.$href;
+
                 continue;
             }
 
             if ($brandFilter !== null) {
-                $links[] = self::BASE . $href;
+                $links[] = self::BASE.$href;
+
                 continue;
             } else {
                 // Must belong to one of our brands.
@@ -464,10 +526,11 @@ class Enrich100KaminovCommand extends Command
                 }
             }
 
-            $links[] = self::BASE . $href;
+            $links[] = self::BASE.$href;
         }
 
         $this->stats['crawled'] += count($links);
+
         return $links;
     }
 
@@ -478,6 +541,7 @@ class Enrich100KaminovCommand extends Command
         $html = $this->fetch($url);
         if ($html === null) {
             $this->stats['errors']++;
+
             return false;
         }
 
@@ -486,15 +550,25 @@ class Enrich100KaminovCommand extends Command
             return false;
         }
 
-        // Detect brand from card title.
-        $brandKey   = $this->detectBrand($card['name']) ?? $this->detectBrand((string) ($card['brand'] ?? ''));
-        if ($brandKey === null) {
-            return false;
-        }
-        $brandName  = self::BRAND_SLUGS[$brandKey];
-        $modelKey   = $this->model($card['name'], $brandName);
+        $byArticle = $card['sku'] !== '' ? ($this->articleIndex[mb_strtoupper($card['sku'])] ?? null) : null;
+        if ($byArticle !== null) {
+            $entry = $byArticle;
+            $brandName = $byArticle['brand'];
+            $modelKey = 'article:'.$card['sku'];
+            $this->stats['matched_by_article']++;
+        } else {
+            // Detect brand from card title.
+            $brandKey = $this->detectBrand($card['name']) ?? $this->detectBrand((string) ($card['brand'] ?? ''));
+            if ($brandKey === null) {
+                $this->stats['skipped']++;
 
-        [$entry, $matchMode] = $this->matchCatalogEntry($brandName, $modelKey);
+                return false;
+            }
+            $brandName = self::BRAND_SLUGS[$brandKey];
+            $modelKey = $this->model($card['name'], $brandName);
+
+            [$entry, $matchMode] = $this->matchCatalogEntry($brandName, $modelKey);
+        }
 
         $this->line(sprintf('  [%s] %s → model:%s → %s',
             $brandName, mb_substr($card['name'], 0, 40), $modelKey,
@@ -502,6 +576,7 @@ class Enrich100KaminovCommand extends Command
 
         if ($entry === null) {
             $this->stats['skipped']++;
+
             return false;
         }
 
@@ -511,12 +586,13 @@ class Enrich100KaminovCommand extends Command
             foreach (array_slice($card['specs'], 0, 4, true) as $k => $v) {
                 $this->line("    · {$k}: {$v}");
             }
-            $this->line('    · images: ' . count($card['images']));
+            $this->line('    · images: '.count($card['images']));
+
             return true;
         }
 
-        $pid     = $entry['id'];
-        $now     = now();
+        $pid = $entry['id'];
+        $now = now();
         $changed = false;
 
         $onlyAi = (bool) $this->option('only-ai');
@@ -559,8 +635,52 @@ class Enrich100KaminovCommand extends Command
                 ->update(['source_url' => $url, 'updated_at' => $now]);
         }
 
+        if ($this->option('publish')) {
+            $this->publishIfReady($pid, $now);
+        }
+
         $this->stats['enriched']++;
+
         return true;
+    }
+
+    /** A hidden Лигмет card goes live once it has a photo; archived cards stay archived. */
+    private function publishIfReady(int $pid, $now): void
+    {
+        $product = DB::table('products')->where('id', $pid)->first(['is_active', 'is_archived', 'images']);
+        if (! $product || $product->is_active || $product->is_archived) {
+            return;
+        }
+        $images = json_decode((string) ($product->images ?? '[]'), true);
+        if (! is_array($images) || trim((string) ($images[0] ?? '')) === '') {
+            return;
+        }
+        DB::table('products')->where('id', $pid)->update(['is_active' => true, 'updated_at' => $now]);
+        $this->stats['published']++;
+    }
+
+    /** The storefront SKU of the page's own product (not of related products listed on the page). */
+    private function pageSku(string $html, string $url): string
+    {
+        $path = (string) parse_url($url, PHP_URL_PATH);
+        $first = '';
+        preg_match_all('#<script type="application/ld\+json">(.*?)</script>#s', $html, $blocks);
+        foreach ($blocks[1] as $json) {
+            $data = json_decode($json, true);
+            if (! is_array($data) || ($data['@type'] ?? '') !== 'Product') {
+                continue;
+            }
+            $sku = trim((string) ($data['sku'] ?? ''));
+            $offerUrl = (string) parse_url((string) ($data['offers']['url'] ?? ''), PHP_URL_PATH);
+            if ($offerUrl !== '' && $offerUrl === $path) {
+                return $sku;
+            }
+            if ($first === '') {
+                $first = $sku;
+            }
+        }
+
+        return $first;
     }
 
     // ── Parsing ───────────────────────────────────────────────────────────────────
@@ -577,7 +697,7 @@ class Enrich100KaminovCommand extends Command
 
         $brand = '';
         if (preg_match('/"brand"\s*:\s*"([^"]+)"/iu', $html, $brandMatch)) {
-            $brand = trim(json_decode('"' . $brandMatch[1] . '"') ?: $brandMatch[1]);
+            $brand = trim(json_decode('"'.$brandMatch[1].'"') ?: $brandMatch[1]);
         }
 
         // Images: collect all deal.by thumbnails, convert to w640 full-size.
@@ -629,7 +749,9 @@ class Enrich100KaminovCommand extends Command
             $desc = trim($raw);
         }
 
-        return compact('name', 'brand', 'images', 'specs', 'desc');
+        $sku = $this->pageSku($html, $url);
+
+        return compact('name', 'brand', 'images', 'specs', 'desc', 'sku');
     }
 
     private function currentProductVariation(string $html, string $url): array
@@ -638,7 +760,7 @@ class Enrich100KaminovCommand extends Command
             return [];
         }
 
-        $json = json_decode('"' . $match[1] . '"');
+        $json = json_decode('"'.$match[1].'"');
         if (! is_string($json) || $json === '') {
             return [];
         }
@@ -683,6 +805,7 @@ class Enrich100KaminovCommand extends Command
                 return $slug;
             }
         }
+
         return null;
     }
 
@@ -695,7 +818,7 @@ class Enrich100KaminovCommand extends Command
         $n = preg_replace('/\bЛЕВАЯ\b|\bЛЕВЫЙ\b|\bЛЕВОЕ\b/u', 'L', $n) ?? $n;
         $n = preg_replace('/\bПРАВАЯ\b|\bПРАВЫЙ\b|\bПРАВОЕ\b/u', 'P', $n) ?? $n;
         if ($brand !== '') {
-            $n = preg_replace('/' . preg_quote(mb_strtoupper($brand), '/') . '/u', '', $n) ?? $n;
+            $n = preg_replace('/'.preg_quote(mb_strtoupper($brand), '/').'/u', '', $n) ?? $n;
         }
         // Keep only Cyrillic/Latin letters, digits, hyphen. Slash and dot become spaces
         // so Лигмет variants like "RUNA/BLACK" normalise to "RUNA BLACK" → "RUNA" after stopwords.
@@ -707,7 +830,7 @@ class Enrich100KaminovCommand extends Command
         );
         $key = implode(' ', $toks);
         if (mb_strtolower($brand) === 'blist') {
-            $key = trim($key . ' ' . $this->blistColorSuffix($n));
+            $key = trim($key.' '.$this->blistColorSuffix($n));
         }
 
         return $key;
@@ -738,6 +861,7 @@ class Enrich100KaminovCommand extends Command
             $candidateRelaxed = $this->relaxBlistModelKey($candidateKey);
             if ($candidateRelaxed === $relaxed) {
                 $matches[$entry['id']] = $entry;
+
                 continue;
             }
 
@@ -782,7 +906,7 @@ class Enrich100KaminovCommand extends Command
 
         // Allow "NAPOLI <description>" -> "NAPOLI", but never the opposite
         // ("PADOVA" must not enrich "PADOVA E").
-        if (! str_starts_with($sourceKey . ' ', $candidateKey . ' ')) {
+        if (! str_starts_with($sourceKey.' ', $candidateKey.' ')) {
             return false;
         }
 
@@ -848,13 +972,13 @@ class Enrich100KaminovCommand extends Command
             return 0;
         }
 
-        $dir  = public_path(self::IMAGE_DIR);
+        $dir = public_path(self::IMAGE_DIR);
         if (! is_dir($dir)) {
             mkdir($dir, 0755, true);
         }
 
-        $saved   = [];
-        $hashes  = [];
+        $saved = [];
+        $hashes = [];
         $written = 0;
 
         foreach (array_slice($urls, 0, 8) as $url) {
@@ -872,12 +996,12 @@ class Enrich100KaminovCommand extends Command
             }
             $hashes[$md5] = true;
 
-            $ext  = match ($size['mime']) {
+            $ext = match ($size['mime']) {
                 'image/png' => 'png', 'image/webp' => 'webp', default => 'jpg',
             };
-            $file = $pid . '_' . $written . '.' . $ext;
-            file_put_contents($dir . '/' . $file, $body);
-            $saved[] = self::IMAGE_DIR . '/' . $file;
+            $file = $pid.'_'.$written.'.'.$ext;
+            file_put_contents($dir.'/'.$file, $body);
+            $saved[] = self::IMAGE_DIR.'/'.$file;
             $written++;
             usleep(200_000);
         }
@@ -913,15 +1037,15 @@ class Enrich100KaminovCommand extends Command
         }
 
         if (str_starts_with($raw, 'products/')) {
-            return ! file_exists(storage_path('app/public/' . $raw));
+            return ! file_exists(storage_path('app/public/'.$raw));
         }
 
         if (str_starts_with($raw, 'product/')) {
-            return ! file_exists(public_path('images/' . $raw));
+            return ! file_exists(public_path('images/'.$raw));
         }
 
         if (substr_count($raw, '/') >= 2) {
-            return ! file_exists(public_path('images/product/' . $raw));
+            return ! file_exists(public_path('images/product/'.$raw));
         }
 
         return true;
@@ -931,9 +1055,9 @@ class Enrich100KaminovCommand extends Command
 
     private function writeSpecs(int $pid, array $specs): int
     {
-        $catId   = (int) DB::table('products')->where('id', $pid)->value('category_id');
+        $catId = (int) DB::table('products')->where('id', $pid)->value('category_id');
         $written = 0;
-        $now     = now();
+        $now = now();
 
         foreach ($specs as $key => $val) {
             // Find existing attribute for this category.
@@ -947,14 +1071,14 @@ class Enrich100KaminovCommand extends Command
                 // type ENUM is select|value|check — 'value' = plain text/numeric.
                 $attrId = DB::table('attributes')->insertGetId([
                     'category_id' => $catId,
-                    'name'        => $key,
-                    'type'        => 'value',
-                    'in_filter'   => false,
-                    'in_product'  => true,
-                    'in_brief'    => false,
-                    'sort_order'  => 0,
-                    'created_at'  => $now,
-                    'updated_at'  => $now,
+                    'name' => $key,
+                    'type' => 'value',
+                    'in_filter' => false,
+                    'in_product' => true,
+                    'in_brief' => false,
+                    'sort_order' => 0,
+                    'created_at' => $now,
+                    'updated_at' => $now,
                 ]);
             }
 
@@ -1000,7 +1124,7 @@ class Enrich100KaminovCommand extends Command
                 ?: mb_substr(trim(strip_tags($aiContent)), 0, 240);
             if (trim((string) $existing->short_description) === '' || $writeContent) {
                 $updates['short_description'] = mb_substr(trim($short), 0, 240);
-                $updates['meta_description']  = mb_substr(trim($short), 0, 250);
+                $updates['meta_description'] = mb_substr(trim($short), 0, 250);
             }
         }
 
@@ -1017,11 +1141,11 @@ class Enrich100KaminovCommand extends Command
     {
         $ctx = stream_context_create([
             'http' => [
-                'method'          => 'GET',
-                'timeout'         => 30,
+                'method' => 'GET',
+                'timeout' => 30,
                 'follow_location' => 1,
-                'max_redirects'   => 5,
-                'header'          => implode("\r\n", [
+                'max_redirects' => 5,
+                'header' => implode("\r\n", [
                     'User-Agent: Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36',
                     'Accept: text/html,application/xhtml+xml,*/*;q=0.9',
                     'Accept-Language: ru-RU,ru;q=0.9',
@@ -1033,6 +1157,7 @@ class Enrich100KaminovCommand extends Command
         if ($body === false || (! $binary && strlen($body) < 500)) {
             return null;
         }
+
         return $body;
     }
 }
