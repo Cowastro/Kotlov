@@ -17,6 +17,8 @@ final class FinshopPortal
 
     private const SESSION = 'finshop:portal-session';
 
+    private const OPTIONS = 'finshop:submission-options';
+
     public function enabled(): bool
     {
         return (bool) ($this->settings()['enabled'] ?? false);
@@ -46,6 +48,7 @@ final class FinshopPortal
                 throw new DomainException('Не удалось сохранить подключение Finshop.');
             }
             Cache::forget(self::SESSION);
+            Cache::forget(self::OPTIONS);
         });
     }
 
@@ -59,27 +62,21 @@ final class FinshopPortal
     }
 
     /** @return array{number: string, status: string, amount: float, phone: string} */
-    public function find(string $number): array
+    public function find(string $number, bool $requireSubmitted = false): array
     {
-        $token = $this->session();
-        try {
-            $reply = $this->request()->withHeader('session_token', $token)
-                ->post('order/find', ['ApplicationNumber' => $number]);
-        } catch (ConnectionException) {
-            throw new DomainException('Finshop временно не отвечает.');
-        }
-        if (in_array($reply->status(), [401, 403], true)) {
-            Cache::forget(self::SESSION);
-            throw new DomainException('Сеанс Finshop истёк или доступ к заявке закрыт.');
-        }
-        $order = $reply->json('order');
-        if (! $reply->successful() || ! is_array($order) || ($order['applicationNumber'] ?? null) !== $number) {
+        $order = $this->existingOrder($number);
+        if ($order === null) {
             throw new DomainException('Finshop не подтвердил заявку с этим номером.');
+        }
+        if ($requireSubmitted && (int) ($order['status'] ?? 0) < 1) {
+            throw new DomainException('Finshop ещё показывает черновик. Проверьте результат перед повтором.');
         }
         $status = $order['statusText'] ?? null;
         $amount = $order['totalPrice'] ?? null;
+        $shipping = $order['shippingPrice'] ?? 0;
         $phone = is_string($order['clientPhone'] ?? null) ? PhoneNumber::normalize($order['clientPhone']) : null;
-        if (! is_string($status) || blank($status) || mb_strlen($status) > 120 || ! is_numeric($amount) || (float) $amount <= 0) {
+        if (! is_string($status) || blank($status) || mb_strlen($status) > 120
+            || ! is_numeric($amount) || (float) $amount <= 0 || ! is_numeric($shipping) || (float) $shipping < 0) {
             throw new DomainException('Finshop вернул заявку без читаемого статуса или суммы.');
         }
 
@@ -87,7 +84,101 @@ final class FinshopPortal
             throw new DomainException('Finshop не вернул телефон для сверки заказа.');
         }
 
-        return ['number' => $number, 'status' => trim($status), 'amount' => round((float) $amount, 2), 'phone' => $phone];
+        return ['number' => $number, 'status' => trim($status), 'amount' => round((float) $amount + (float) $shipping, 2), 'phone' => $phone];
+    }
+
+    public function existingOrder(string $number): ?array
+    {
+        $reply = $this->send('post', 'order/find', ['ApplicationNumber' => $number]);
+        if ($reply->status() === 400 && (string) $reply->json('errorInfo.error') === '400') {
+            return null;
+        }
+
+        $order = $reply->json('order');
+        if (! $reply->successful() || ! is_array($order) || ($order['applicationNumber'] ?? null) !== $number) {
+            throw new DomainException('Finshop не подтвердил заявку с этим номером.');
+        }
+
+        return $order;
+    }
+
+    public function submissionOptions(): array
+    {
+        return Cache::remember(self::OPTIONS, now()->addMinutes(15), function (): array {
+            $categories = $this->json('post', 'util/categories')['categories'] ?? [];
+            $settings = collect($this->json('get', 'util/settings/get')['questions'] ?? [])->keyBy('id');
+            $allowedTypes = explode(';', (string) data_get($settings->get('SHOP_SETTING_PRODUCT_TYPE'), 'value'));
+            if ($categories === [] || ! in_array('1', $allowedTypes, true)) {
+                throw new DomainException('Finshop не вернул доступные категории или рассрочку для этого кабинета.');
+            }
+
+            return [
+                'categories' => array_column($categories, 'name', 'id'),
+                'days' => (int) data_get($settings->get('SHOP_SETTING_DELIVERY_DAYS'), 'value', 10),
+                'expiry' => (int) data_get($settings->get('SHOP_SETTING_ACTION_TIME'), 'value', 7),
+                'vat' => (string) data_get($settings->get('SHOP_SETTING_VAT'), 'value', '20'),
+            ];
+        });
+    }
+
+    public function reserveNumber(): string
+    {
+        $number = $this->json('post', 'util/uniqId')['id'] ?? null;
+        if (! is_string($number) || ! preg_match(\App\Models\FinshopApplication::NUMBER_PATTERN, $number)) {
+            throw new DomainException('Finshop не выдал номер новой заявки.');
+        }
+
+        return $number;
+    }
+
+    public function writeDraft(array $payload, ?array $draft): array
+    {
+        $profile = $this->json('post', 'setting/info');
+        $payload += ['PhoneShop' => $profile['phoneNumber'] ?? '', 'ShopLogo' => $profile['logoUrl'] ?? '',
+            'ShopName' => $profile['shopName'] ?? ''];
+
+        if ($draft === null) {
+            $this->json('post', 'draft/create', $payload);
+        } else {
+            $this->json('post', 'draft/update', $payload + ['DraftId' => $draft['externalShopOrderId']]);
+        }
+
+        return $payload;
+    }
+
+    public function submitDraft(array $payload, array $draft): void
+    {
+        $this->json('post', 'order/create', $payload + [
+            'DraftId' => $draft['externalShopOrderId'],
+            'ShopURL' => $draft['shopUrlLogo'] ?? '',
+        ]);
+    }
+
+    private function json(string $method, string $path, array $data = []): array
+    {
+        $reply = $this->send($method, $path, $data);
+        $result = $reply->json();
+        if (! $reply->successful() || ! is_array($result) || (string) data_get($result, 'errorInfo.error') !== '0') {
+            throw new DomainException('Finshop не подтвердил операцию. Проверьте данные заявки перед повтором.');
+        }
+
+        return $result;
+    }
+
+    private function send(string $method, string $path, array $data): \Illuminate\Http\Client\Response
+    {
+        $http = $this->request()->withHeader('session_token', $this->session());
+        try {
+            $reply = $method === 'get' ? $http->get($path) : $http->post($path, $data === [] ? new \stdClass : $data);
+        } catch (ConnectionException) {
+            throw new DomainException('Finshop временно не отвечает. Проверьте статус перед повторной отправкой.');
+        }
+        if (in_array($reply->status(), [401, 403], true)) {
+            Cache::forget(self::SESSION);
+            throw new DomainException('Сеанс Finshop истёк или доступ к заявке закрыт.');
+        }
+
+        return $reply;
     }
 
     private function settings(): array

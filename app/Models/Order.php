@@ -241,6 +241,7 @@ class Order extends Model
         'onec_deleted' => 'boolean',
         'onec_checked_at' => 'datetime',
         'archived_at' => 'datetime',
+        'finshop_send_attempted_at' => 'datetime',
         'corrected_at' => 'datetime',
         'procurement_sent_at' => 'datetime',
         'availability_confirmed_at' => 'datetime',

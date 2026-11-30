@@ -21,6 +21,7 @@
     $context = $isTable ? ['table' => true, 'recordKey' => (string) $order->getKey()] : [];
     $preparingDelivery = ($nextAction ?? null)?->getName() === 'prepareOrderDelivery';
     $checkingFinshop = ($nextAction ?? null)?->getName() === 'manageFinshopApplication';
+    $creatingFinshop = ($nextAction ?? null)?->getName() === 'createFinshopApplication';
     $showFinshop = $isTable && \App\Models\FinshopApplication::supports($order);
 @endphp
 <section class="order-deal {{ $isTable ? 'order-deal--compact' : 'order-deal--full' }}"
@@ -107,6 +108,8 @@
                     wire:click="mountAction('recordSupplierEmailResponse', { supplierOrderRequestId: {{ $supplierReply->id }} })">
                     Зафиксировать ответ поставщика
                 </x-filament::button>
+            @elseif ($creatingFinshop)
+                <p>Проверьте данные заявки перед отправкой в Finshop.</p>
             @elseif ($checkingFinshop)
                 @if ($order->finshopApplication?->hasPositiveStatus())
                     <p>Finshop дал положительный результат. Сверьте условия выдачи.</p>
@@ -123,7 +126,7 @@
                     {{ $nextAction->getLabel() }}
                 </x-filament::button>
             @endif
-            @if (! isset($fulfillmentStep) && ! $preparingDelivery && ! $checkingFinshop && ! empty($onecHint) && ! str_contains($order->workflowNextStep(), $onecHint))
+            @if (! isset($fulfillmentStep) && ! $preparingDelivery && ! $checkingFinshop && ! $creatingFinshop && ! empty($onecHint) && ! str_contains($order->workflowNextStep(), $onecHint))
                 <p>{{ $onecHint }}</p>
             @endif
             @if (isset($labelAction))
