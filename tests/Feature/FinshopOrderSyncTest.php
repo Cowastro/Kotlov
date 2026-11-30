@@ -89,6 +89,11 @@ class FinshopOrderSyncTest extends TestCase
         Livewire::test(ViewOrder::class, ['record' => $this->order()->id])
             ->assertSee('Рассрочка Finshop')->assertSee('Заявка не привязана');
         $this->get(FinshopSettings::getUrl())->assertOk();
+        Livewire::test(FinshopSettings::class)
+            ->callAction('configureFinshop', ['finshop_login' => 'demo-login', 'finshop_password' => 'demo-secret', 'enabled' => false])
+            ->assertHasNoActionErrors();
+        Livewire::test(FinshopSettings::class)->mountAction('configureFinshop')
+            ->assertSchemaStateSet(['finshop_login' => 'demo-login', 'finshop_password' => null]);
 
         $this->actingAs(User::factory()->create(['role' => 'manager', 'is_active' => true]));
         $this->get(FinshopSettings::getUrl())->assertForbidden();
