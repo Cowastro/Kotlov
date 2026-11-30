@@ -23,7 +23,7 @@ class SyncDealByBrandPricesCommand extends Command
 {
     private const PAGE_SIZE = 100;
 
-    private const SUPPORTED_SUPPLIERS = ['bania', 'prometall', 'kaminproff', 'akvateploservis', 'teplov', 'metabel', 'termteplosistem'];
+    private const SUPPORTED_SUPPLIERS = ['bania', 'prometall', 'kaminproff', 'akvateploservis', 'teplov', 'metabel', 'termteplosistem', 'ligmet'];
 
     /** Galmet and Apamet goods of the shop by their name (Акватеплосервис). */
     private const GALMET_NAME = '/galmet|apamet|галмет|апамет/ui';
@@ -46,6 +46,7 @@ class SyncDealByBrandPricesCommand extends Command
         {--pair=* : Fireway: a shop item linked by hand, deal id or the slug of its name:card slug (kept on the offer with --apply)}
         {--export-missing= : Fireway: a deal.by import xlsx of the cards missing on the shop, a file name under public/exports}
         {--export-cards= : With --export-missing: export these card ids (comma separated) instead of the missing ones, e.g. to resend photos}
+        {--created-since= : With --export-missing: only cards created on or after this date (Y-m-d), e.g. new goods of a supplier}
         {--apply : Update matched Deal.by product prices}';
 
     /** @var array<int, int> deal.by id => card id, linked by hand */
@@ -99,8 +100,13 @@ class SyncDealByBrandPricesCommand extends Command
             if (filled($this->option('export-missing'))) {
                 $cards = array_filter(array_map('intval', explode(',', (string) $this->option('export-cards'))));
                 // Listed cards are exported whatever their brand or supplier (a one-off: new goods of our own stock).
+                $missing = $localProducts->whereNotIn('id', $plan['matched_local_ids']);
+                if (filled($since = $this->option('created-since'))) {
+                    $fresh = Product::query()->whereIn('id', $missing->pluck('id'))->where('created_at', '>=', $since)->pluck('id')->all();
+                    $missing = $missing->whereIn('id', $fresh);
+                }
                 $this->exportMissing($cards !== [] ? Product::query()->whereIn('id', $cards)->get()
-                    : $localProducts->whereNotIn('id', $plan['matched_local_ids'])->values(), (string) $this->option('export-missing'));
+                    : $missing->values(), (string) $this->option('export-missing'));
             }
 
             if ($this->supplierCode === null) {
