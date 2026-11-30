@@ -23,7 +23,7 @@ class SyncDealByBrandPricesCommand extends Command
 {
     private const PAGE_SIZE = 100;
 
-    private const SUPPORTED_SUPPLIERS = ['bania', 'prometall', 'kaminproff', 'akvateploservis', 'teplov', 'metabel', 'termteplosistem', 'ligmet'];
+    private const SUPPORTED_SUPPLIERS = ['bania', 'prometall', 'kaminproff', 'akvateploservis', 'teplov', 'metabel', 'termteplosistem', 'ligmet', 'sanbusinessgroup'];
 
     /** Galmet and Apamet goods of the shop by their name (Акватеплосервис). */
     private const GALMET_NAME = '/galmet|apamet|галмет|апамет/ui';
@@ -183,8 +183,12 @@ class SyncDealByBrandPricesCommand extends Command
             ->where('price', '>', 0);
 
         if ($this->supplierCode !== null) {
-            $query->whereHas('supplierProducts.supplier', function ($supplier): void {
-                $supplier->where('code', $this->supplierCode)->where('is_active', true);
+            $query->whereHas('supplierProducts', function ($offer): void {
+                $offer->whereHas('supplier', fn ($supplier) => $supplier->where('code', $this->supplierCode)->where('is_active', true));
+                // СанБизнесГруп also sells other goods; its ЭкоКамин offers are the rouble ones.
+                if ($this->supplierCode === 'sanbusinessgroup') {
+                    $offer->where('currency', 'RUB');
+                }
             });
         }
 
@@ -675,7 +679,12 @@ class SyncDealByBrandPricesCommand extends Command
 
     private function normalizeSku(mixed $value): string
     {
-        return mb_strtoupper(trim((string) $value));
+        $sku = mb_strtoupper(trim((string) $value));
+
+        // ЭкоКамин articles mix Cyrillic look-alikes in («TDN800В», «PKN196В»): compare them in Latin.
+        return $this->supplierCode === 'sanbusinessgroup'
+            ? strtr(preg_replace('/\s+/u', '', $sku) ?? $sku, ['А' => 'A', 'В' => 'B', 'С' => 'C', 'Е' => 'E', 'Н' => 'H', 'К' => 'K', 'М' => 'M', 'О' => 'O', 'Р' => 'P', 'Т' => 'T', 'Х' => 'X'])
+            : $sku;
     }
 
     private function normalizeName(mixed $value): string
