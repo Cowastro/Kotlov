@@ -159,6 +159,14 @@
             @endif
         </div>
     @endif
+    @if ($isTable && \App\Models\FinshopApplication::supports($order))
+        <div class="flex flex-wrap items-center gap-x-2 text-xs">
+            <a href="{{ \App\Filament\Resources\Orders\OrderResource::getUrl('view', ['record' => $order]) }}#order-finshop"
+                class="font-semibold underline">Рассрочка · {{ \App\Services\Orders\FinshopOrderQueue::status($order) }}</a>
+            <a href="{{ \App\Services\Orders\FinshopOrderQueue::orderUrl($order) }}"
+                class="underline">{{ \App\Services\Orders\FinshopOrderQueue::next($order) }}</a>
+        </div>
+    @endif
     @foreach ($queueWaitReasons ?? [] as $reason)
         <p class="text-xs text-gray-600 dark:text-gray-300" data-order-queue-wait>
             {{ $reason['label'] }}

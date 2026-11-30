@@ -125,6 +125,7 @@ class OrdersTable
                     'items.product.integrationProducts.source.supplier.crmCounterparty.contactPoints',
                     'items.product.supplierProducts.supplier.crmCounterparty.contactPoints',
                     'manager:id,name',
+                    'finshopApplication:id,order_id,number,status,amount,sync_error',
                     'vamExpressShipments:id,order_id,display_id,carrier_status,checked_at,synced_at',
                     'customerReviews:id,order_id,is_approved,created_at',
                     'statusHistory.user:id,name',
@@ -155,8 +156,13 @@ class OrdersTable
                     ->description(function (Order $record) use ($statusNames): HtmlString {
                         $date = $record->created_at?->format('d.m.Y H:i') ?? 'Дата не указана';
                         $status = $record->isArchivedAsIrrelevant() ? 'Архив' : ($statusNames[$record->status] ?? $record->status);
+                        $finshop = \App\Models\FinshopApplication::supports($record)
+                            ? '<span class="order-summary-status">'.e('Рассрочка · '.\App\Services\Orders\FinshopOrderQueue::status($record)).'</span>'
+                                .'<span class="order-summary-status">'.e(\App\Services\Orders\FinshopOrderQueue::next($record)).'</span>'
+                            : '';
 
                         return new HtmlString(e($date).($record->is_internal ? '<span class="order-summary-status">Внутренний заказ</span>' : '').'<span class="order-summary-status">'.e($status).'</span>'
+                            .$finshop
                             .'<span class="order-summary-total">'.e(self::formatMoney((float) $record->total)).'</span>');
                     })
                     ->width('114px')
@@ -176,7 +182,7 @@ class OrdersTable
                     ->badge()
                     ->state(fn (Order $record): string => match (true) {
                         filled($record->onec_order_guid) && ! $record->onec_deleted => (string) $record->onec_order_number,
-                        filled($record->onec_match_number) => 'найден: '.$record->onec_match_number,
+                        filled($record->onec_match_number) => (string) $record->onec_match_number,
                         default => '—',
                     })
                     ->color(fn (Order $record): string => match (true) {
@@ -190,13 +196,24 @@ class OrdersTable
                         filled($record->onec_match_number) => 'Похоже, заказ уже заведён в 1С ('.$record->onec_match_reasons.'): откройте заказ и свяжите',
                         default => 'Заказа в 1С нет',
                     })
-                    ->description(fn (Order $record): ?string => filled($record->onec_order_guid) && ! $record->onec_deleted
-                        // as 1C lists it: its state and the payment
-                        ? collect([$record->onec_posted ? null : 'Нужно провести в 1С',
-                            OneCOrderStates::label($record->onec_state) ?? ($record->onec_doc_status ? (OneCOrderProfiles::STATUSES[$record->onec_doc_status] ?? $record->onec_doc_status) : null),
-                            OneCOrderStates::paymentLabel($record->onec_paid_percent === null ? null : (float) $record->onec_paid_percent)])->filter()->implode(' · ')
-                        : null)
-                    ->width('120px')
+                    ->description(function (Order $record): ?HtmlString {
+                        if (blank($record->onec_order_guid) || $record->onec_deleted) {
+                            return filled($record->onec_match_number) ? new HtmlString('Найден в 1С') : null;
+                        }
+
+                        $lines = [
+                            $record->onec_posted ? null : 'Нужно провести',
+                            OneCOrderStates::label($record->onec_state) ?? ($record->onec_doc_status
+                                ? (OneCOrderProfiles::STATUSES[$record->onec_doc_status] ?? $record->onec_doc_status) : null),
+                            OneCOrderStates::paymentLabel($record->onec_paid_percent === null ? null : (float) $record->onec_paid_percent),
+                        ];
+
+                        return new HtmlString(implode('', array_map(
+                            fn (string $line): string => '<span class="order-onec-line">'.e($line).'</span>',
+                            array_filter($lines),
+                        )));
+                    })
+                    ->width('108px')
                     ->grow(false)
                     ->toggleable(),
 
