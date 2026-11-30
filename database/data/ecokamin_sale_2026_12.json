@@ -60,14 +60,20 @@
   "name": "Камин МАДРИД на дровнике Гигант центральный",
   "regular_rub": 274990.0,
   "promo_rub": 206243.0,
-  "percent": 25
+  "percent": 25,
+  "slugs": [
+   "kamin-madrid-na-drovnike-gigant-tsentralnyiy-podovyiy"
+  ]
  },
  {
   "article": "KM210CВ",
   "name": "Камин МАДРИД на дровнике Гигант центральный, шамот черный",
   "regular_rub": 274990.0,
   "promo_rub": 206243.0,
-  "percent": 25
+  "percent": 25,
+  "slugs": [
+   "kamin-madrid-na-drovnike-gigant-centralnyi-cernyi-samot-podovyi"
+  ]
  },
  {
   "article": "KRN800BW",
@@ -634,7 +640,10 @@
   "name": "Топка ВЕГА 1600 подовая",
   "regular_rub": 659990.0,
   "promo_rub": 493993.0,
-  "percent": 25
+  "percent": 25,
+  "slugs": [
+   "kaminnaya-topka-ekokamin-vega-1600-podovoe-gorenie"
+  ]
  },
  {
   "article": "TBN800к",

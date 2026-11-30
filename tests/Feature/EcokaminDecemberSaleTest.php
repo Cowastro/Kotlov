@@ -46,9 +46,12 @@ class EcokaminDecemberSaleTest extends TestCase
         $vega = $make('Топка ВЕГА 1000K футеровка под кирпич', 11912, 'TBN1000KК');
         $prague = $make('Камин ПРАГА УГЛОВОЙ правый черный', 6036, 'KP196R');
         $alfa = $make('Каминная топка Альфа 01/100', 2000, 'AL100');
+        // No usable article on the link: the data file names the card by slug.
+        $vega1600 = $make('Каминная топка ЭкоКамин Вега 1600 подовое горение', 24000, 'ВЕГА 1600');
+        $vega1600->forceFill(['slug' => 'kaminnaya-topka-ekokamin-vega-1600-podovoe-gorenie'])->save();
         $alfa->forceFill(['price' => 1500, 'price_old' => 2000, 'is_sale' => true, 'sale_campaign' => ApplyEcokaminOctoberSaleCommand::CAMPAIGN, 'sale_ends_at' => '2026-11-30 20:59:59'])->save();
 
-        $this->artisan('catalog:apply-ecokamin-december-sale')->expectsOutputToContain('metric.ecokamin_sale.promo=3')->assertSuccessful();
+        $this->artisan('catalog:apply-ecokamin-december-sale')->expectsOutputToContain('metric.ecokamin_sale.promo=4')->assertSuccessful();
         $this->assertNull($munich->fresh()->price_old);
 
         $this->artisan('catalog:apply-ecokamin-december-sale --apply')->expectsOutputToContain('metric.ecokamin_sale.kept_november=1')->assertSuccessful();
@@ -67,6 +70,7 @@ class EcokaminDecemberSaleTest extends TestCase
         $this->assertSame('1500.00', (string) $alfa->price);
         $this->assertSame('2026-12-31 20:59:59', $alfa->sale_ends_at->utc()->format('Y-m-d H:i:s'));
         $this->assertSame('TDN800B', ApplyEcokaminDecemberSaleCommand::article('TDN800В'));
+        $this->assertEqualsWithDelta(493993 * $rate, (float) $vega1600->fresh()->price, 0.01);
         // ЭкоКамин sells 25% below the promotional price: the link carries that purchase price.
         $this->assertEqualsWithDelta(round(123743 * $rate, 2) * 0.75, (float) DB::table('supplier_products')->where('product_id', $munich->id)->value('price_byn'), 0.02);
         $this->assertEqualsWithDelta(1125, (float) DB::table('supplier_products')->where('product_id', $alfa->id)->value('price_byn'), 0.01);
