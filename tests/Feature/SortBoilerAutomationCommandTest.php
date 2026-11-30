@@ -337,6 +337,10 @@ class SortBoilerAutomationCommandTest extends TestCase
         $garant = $card('ИБП Гарант-1500  24В  1500ВА', $upsSection);
         $smart = $card('ИБП Энергия Smart.2  300W', $upsSection);
         $battery = $card('Аккумуляторная батарея (АКБ) для ИБП 100А/h (Ventura GPL12-100)', $upsSection);
+        $pePipes = $section('polietilenovye-truby');
+        $drinkPipe = $card('Труба 25х2 ПЭ100 SDR13,6 Ру 12,5 питьевая (100 м) ИЗПИ', $pePipes);
+        $techPipe = $card('Труба ПЭ ТПТ 20 100м, AV Engineering', $pePipes);
+        $bigPipe = $card('Труба полиэтиленовая техническая Дн 110х6,3 (6 м) ЮстаПласт', $pePipes);
         $flexGas = $card('Шланг гибкий гофрированный с присоединительными элементами Ру 0,005 МПа Dn 12-гайка/гайка (1/2") 1,0 м (для газа) ZURFLEX', $flex);
 
         $this->artisan('catalog:sort-boiler-automation')->expectsOutputToContain('metric.status=dry_run')->assertSuccessful();
@@ -609,6 +613,15 @@ class SortBoilerAutomationCommandTest extends TestCase
         $this->assertSame('Без покрытия (чёрные)', $value('Покрытие', $steelElbow));
         $this->assertSame('Ду 300', $value('Диаметр (Ду)', $steelCap));
         $this->assertSame('PE-Xa', $value('Материал', $pexXa));
+        $this->assertSame('25 мм', $value('Диаметр трубы', $drinkPipe));
+        $this->assertSame('Питьевая', $value('Назначение', $drinkPipe));
+        $this->assertSame('Ру 12,5', $value('Давление (Ру)', $drinkPipe));
+        $this->assertSame('100 м', $value('Длина', $drinkPipe));
+        $this->assertSame('20 мм', $value('Диаметр трубы', $techPipe));
+        $this->assertSame('Техническая', $value('Назначение', $techPipe));
+        $this->assertSame('100 м', $value('Длина', $techPipe));
+        $this->assertSame('110 мм', $value('Диаметр трубы', $bigPipe));
+        $this->assertSame('6 м', $value('Длина', $bigPipe));
         $this->assertSame('ИБП для котлов', $value('Тип', $garant));
         $this->assertSame('1500–2000 ВА/Вт', $value('Мощность ИБП', $garant));
         $this->assertSame('24 В', $value('Напряжение АКБ', $garant));
