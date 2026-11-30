@@ -26,6 +26,7 @@ class Enrich100KaminovCommand extends Command
         {--sleep=800   : Delay between HTTP requests, ms}
         {--sitemap     : Collect product URLs from 100kaminov sitemap instead of listing pages}
         {--overwrite-images : Replace existing images}
+        {--created-since= : Only cards created on or after this date (Y-m-d)}
         {--skip-ai     : Skip AI description/SEO generation}
         {--only-ai     : Only regenerate AI texts, skip images and specs}
         {--only-missing : Skip products that already have images}
@@ -403,6 +404,7 @@ class Enrich100KaminovCommand extends Command
             ->leftJoin('brands as b', 'b.id', '=', 'p.brand_id')
             ->where('sp.supplier_id', $sid)
             ->where('p.is_archived', false)
+            ->when($this->option('created-since'), fn ($q, $since) => $q->where('p.created_at', '>=', $since))
             ->get(['sp.supplier_article', 'sp.source_url', 'p.id', 'p.name', 'p.images', 'b.name as brand'])
             ->each(function ($row) {
                 $article = mb_strtoupper(trim((string) $row->supplier_article));
@@ -458,6 +460,10 @@ class Enrich100KaminovCommand extends Command
                     ->whereNotNull('product_id')
                     ->pluck('product_id');
                 $query->whereIn('id', $pids);
+            }
+
+            if ($this->option('created-since')) {
+                $query->where('created_at', '>=', $this->option('created-since'));
             }
 
             if ($this->option('only-missing')) {
@@ -649,6 +655,12 @@ class Enrich100KaminovCommand extends Command
         return true;
     }
 
+    /** «https://images.deal.by/305002379_w640_h640_otopitelnaya-pech-stoker.jpg» => «otopitelnaya-pech-stoker». */
+    private function imageSlug(string $url): string
+    {
+        return preg_match('#/\d+(?:_w\d+_h\d+)?_([^/?]+?)\.\w+(?:\?|$)#', $url, $m) ? mb_strtolower($m[1]) : '';
+    }
+
     /** A hidden Лигмет card goes live once it has a photo; archived cards stay archived. */
     private function publishIfReady(int $pid, $now): void
     {
@@ -707,12 +719,19 @@ class Enrich100KaminovCommand extends Command
 
         // Images: collect all deal.by thumbnails, convert to w640 full-size.
         $images = [];
+        $ownSlug = null;
         if (preg_match('#<meta[^>]+property=["\']og:image["\'][^>]+content=["\'](https://images\.deal\.by/[^"\']+)["\']#iu', $html, $og)
             || preg_match('#<meta[^>]+content=["\'](https://images\.deal\.by/[^"\']+)["\'][^>]+property=["\']og:image["\']#iu', $html, $og)) {
             $images[] = preg_replace('#_w\d+_h\d+_#', '_w640_h640_', $og[1]);
+            $ownSlug = $this->imageSlug($og[1]);
         }
         preg_match_all('#(https://images\.deal\.by/\d+_w\d+_h\d+_[^\s"\']+\.jpg)#i', $html, $im);
         foreach (array_unique($im[1]) as $thumb) {
+            // The page also shows the shop logo («ooo-ligmet-grupp») and related products: keep only this product's
+            // gallery, whose files share the og:image name.
+            if ($ownSlug !== null ? $this->imageSlug($thumb) !== $ownSlug : str_contains($thumb, 'ligmet')) {
+                continue;
+            }
             $images[] = preg_replace('#_w\d+_h\d+_#', '_w640_h640_', $thumb);
         }
         $images = array_values(array_unique(array_filter($images)));

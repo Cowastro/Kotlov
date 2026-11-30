@@ -1175,9 +1175,18 @@ class SyncLigmetCommand extends Command
         );
     }
 
+    /** «Stoker» + «Stoker 150-G» => «Stoker 150-G»; the brand is prepended only when the price-list name lacks it. */
+    public static function cardName(string $brand, string $name): string
+    {
+        $name = trim($name);
+        $plain = fn (string $s) => mb_strtolower(str_replace(['ё', 'Ё'], 'е', $s));
+
+        return $brand !== '' && ! str_contains($plain($name), $plain($brand)) ? trim($brand.' '.$name) : $name;
+    }
+
     private function createProduct(array $r, $now): int
     {
-        $name = trim($r['brand'].' '.$r['name']);
+        $name = self::cardName($r['brand'], $r['name']);
         $retail = $r['retail_price'] ?? 0;
 
         return (int) DB::table('products')->insertGetId([
