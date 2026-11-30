@@ -44,6 +44,10 @@ class CreateKaminovSiteCardsCommand extends Command
         'comfortprom' => 'ComfortProm', 'kratki' => 'Kratki', 'invicta' => 'Invicta', 'mbs' => 'MBS',
         'blist' => 'Blist', 'nordflam' => 'Nordflam', 'fireway' => 'FireWay', 'panadero' => 'Panadero',
         'пегас' => 'Pegas', 'pegas' => 'Pegas', 'ермак' => 'Ермак', 'ermak' => 'Ермак',
+        'plamen' => 'Plamen', 'bella thalia' => 'Bella Thalia', 'thalia' => 'Bella Thalia', 'astov' => 'Astov',
+        'согрей' => 'Согрей', 'ферингер' => 'Ферингер', 'everest' => 'Эверест', 'эверест' => 'Эверест',
+        'везувий' => 'Везувий', 'теплодар' => 'Теплодар', 'термофор' => 'Термофор', 'tmf' => 'TMF',
+        'мета' => 'МЕТА-БЕЛ', 'этна' => 'Этна', 'термокрафт' => 'Термокрафт', 'ildnord' => 'Ildnord',
     ];
 
     private const GENERIC_WORDS = [
@@ -53,7 +57,7 @@ class CreateKaminovSiteCardsCommand extends Command
 
     private array $stats = [
         'storefront' => 0, 'in_price' => 0, 'linked_existing' => 0, 'other_supplier_brand' => 0,
-        'markdown' => 0, 'other_brand' => 0, 'create' => 0, 'created' => 0, 'errors' => 0,
+        'markdown' => 0, 'no_brand' => 0, 'other_brand' => 0, 'create' => 0, 'created' => 0, 'errors' => 0,
     ];
 
     public function handle(): int
@@ -179,7 +183,7 @@ class CreateKaminovSiteCardsCommand extends Command
         $brand = $this->brandFromName($item['name']) ?? $this->pageBrand($item['url']);
         if ($brand === null || $brand === '') {
             $this->audit($item, 'no_brand', '', $catalogSlug);
-            $this->stats['errors']++;
+            $this->stats['no_brand']++;
 
             return null;
         }
@@ -406,8 +410,17 @@ class CreateKaminovSiteCardsCommand extends Command
                 'header' => "User-Agent: Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36\r\nAccept-Language: ru-RU,ru;q=0.9",
             ],
         ]);
-        $body = @file_get_contents($url, false, $ctx);
+        // The storefront refuses bursts of requests: retry with a growing pause before giving up.
+        foreach ([0, 3, 10, 30] as $pause) {
+            if ($pause > 0) {
+                sleep($pause);
+            }
+            $body = @file_get_contents($url, false, $ctx);
+            if ($body !== false && strlen($body) >= 500) {
+                return $body;
+            }
+        }
 
-        return $body === false || strlen($body) < 500 ? null : $body;
+        return null;
     }
 }
