@@ -18,7 +18,8 @@ class SyncEcokaminFireboxesCommand extends Command
         {--only=* : Only fireboxes whose name contains this text, case ignored («ДЕЛЬТА ПРАЙМ»)}
         {--no-images : Do not download product images}
         {--enrich : Generate AI descriptions for products that have none (DeepSeek)}
-        {--sleep=150 : Delay between product requests in milliseconds}';
+        {--sleep=150 : Delay between product requests in milliseconds}
+        {--only-new : Create cards that do not exist yet and never touch existing ones (prices of running promotions stay)}';
 
     protected $description = 'Scrape ecokamin.ru fireboxes (кроме Invicta) and sync prices, cards, photos and attributes.';
 
@@ -130,6 +131,13 @@ class SyncEcokaminFireboxesCommand extends Command
                 $product = $this->findProduct($merged, $supplierId);
                 $isNew = ! $product;
                 $images = [];
+
+                if ($product && (bool) $this->option('only-new')) {
+                    $stats['skipped_existing'] = ($stats['skipped_existing'] ?? 0) + 1;
+                    $this->line('  skipped: card exists (--only-new)');
+
+                    continue;
+                }
 
                 // Enrich with AI only if product has no description yet
                 $productHasContent = $product
