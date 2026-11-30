@@ -356,6 +356,13 @@ Schedule::command('deal:sync-brand-prices --supplier=metabel --apply')
     ->runInBackground()
     ->appendOutputTo(storage_path('logs/deal-metabel-prices.log'));
 
+// sbg.by (deal.by) keeps the Лигмет prices of kotlov.by, after the 09:30 price-list sync and the 10:15 enrichment.
+Schedule::command('deal:sync-brand-prices --supplier=ligmet --apply')
+    ->dailyAt('10:40')
+    ->withoutOverlapping(60)
+    ->runInBackground()
+    ->appendOutputTo(storage_path('logs/deal-ligmet-prices.log'));
+
 // sbg.by (deal.by) keeps the ProMetall prices of kotlov.by: shop items found by the manufacturer article.
 Schedule::command('deal:sync-brand-prices --supplier=prometall --apply')
     ->dailyAt('07:40')
