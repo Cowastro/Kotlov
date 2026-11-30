@@ -21,12 +21,19 @@
     $context = $isTable ? ['table' => true, 'recordKey' => (string) $order->getKey()] : [];
     $preparingDelivery = ($nextAction ?? null)?->getName() === 'prepareOrderDelivery';
     $checkingFinshop = ($nextAction ?? null)?->getName() === 'manageFinshopApplication';
+    $showFinshop = $isTable && \App\Models\FinshopApplication::supports($order);
 @endphp
 <section class="order-deal {{ $isTable ? 'order-deal--compact' : 'order-deal--full' }}"
     wire:key="order-deal-layout-v4-{{ $order->getKey() }}-{{ $isAttention ? 'attention' : ($isTable ? 'table' : 'card') }}-{{ $order->effectiveDealStage() }}"
     style="display:block;flex:none;{{ $isTable && ! $isAttention ? 'width:384px;min-width:384px;max-width:384px;' : 'width:100%;min-width:0;' }}">
     <div class="order-deal__heading">
         <strong title="Исполнение заказа · {{ \App\Models\Order::STATUSES[$order->status] ?? $order->status }}">{{ $order->status === 'cancelled' ? 'Закрыт с причиной' : $stages[$order->effectiveDealStage()] }}</strong>
+        @if ($showFinshop)
+            <a href="{{ \App\Filament\Resources\Orders\OrderResource::getUrl('view', ['record' => $order]) }}#order-finshop"
+                class="order-finshop-badge">
+                @include('filament.resources.orders.finshop-badge', ['order' => $order])
+            </a>
+        @endif
         @unless ($isAttention)
             <span>{{ $currentIndex + 1 }} / {{ count($stages) }}</span>
         @endunless
@@ -159,12 +166,10 @@
             @endif
         </div>
     @endif
-    @if ($isTable && \App\Models\FinshopApplication::supports($order))
-        <div class="flex flex-wrap items-center gap-x-2 text-xs">
-            <a href="{{ \App\Filament\Resources\Orders\OrderResource::getUrl('view', ['record' => $order]) }}#order-finshop"
-                class="font-semibold underline">Рассрочка · {{ \App\Services\Orders\FinshopOrderQueue::status($order) }}</a>
+    @if ($showFinshop)
+        <div>
             <a href="{{ \App\Services\Orders\FinshopOrderQueue::orderUrl($order) }}"
-                class="underline">{{ \App\Services\Orders\FinshopOrderQueue::next($order) }}</a>
+                class="order-finshop-action">{{ \App\Services\Orders\FinshopOrderQueue::next($order) }}</a>
         </div>
     @endif
     @foreach ($queueWaitReasons ?? [] as $reason)

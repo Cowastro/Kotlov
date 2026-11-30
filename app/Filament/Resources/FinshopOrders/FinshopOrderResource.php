@@ -61,7 +61,9 @@ class FinshopOrderResource extends Resource
                     ->url(fn (Order $record): ?string => $record->finshopApplication?->portalUrl())
                     ->openUrlInNewTab(),
                 TextColumn::make('finshop_status')->label('Статус Finshop')->badge()
-                    ->state(fn (Order $record): string => FinshopOrderQueue::status($record)),
+                    ->state(fn (Order $record): string => FinshopOrderQueue::status($record))
+                    ->color(fn (Order $record): string => FinshopOrderQueue::statusColor($record))
+                    ->icon('heroicon-m-credit-card'),
                 TextColumn::make('finshop_next')->label('Что сделать')->wrap()
                     ->state(fn (Order $record): string => FinshopOrderQueue::next($record))
                     ->url(fn (Order $record): ?string => OrderResource::canView($record)
