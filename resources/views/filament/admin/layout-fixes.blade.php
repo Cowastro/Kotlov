@@ -637,7 +637,23 @@
         container: product-list / inline-size;
     }
 
+    .product-list-return-link {
+        display: none;
+    }
+
     @media (width < 640px) {
+        .product-list-return-link {
+            display: inline-flex;
+            align-items: center;
+            min-height: 2rem;
+            color: var(--primary-600);
+            font-size: .8125rem;
+        }
+
+        .dark .product-list-return-link {
+            color: var(--primary-400);
+        }
+
         .fi-layout:has(.products-workspace) .fi-topbar-end > nav[aria-label="Рабочий режим"] {
             display: none !important;
         }
