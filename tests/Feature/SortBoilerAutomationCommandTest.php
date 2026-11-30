@@ -341,6 +341,7 @@ class SortBoilerAutomationCommandTest extends TestCase
         $drinkPipe = $card('Труба 25х2 ПЭ100 SDR13,6 Ру 12,5 питьевая (100 м) ИЗПИ', $pePipes);
         $techPipe = $card('Труба ПЭ ТПТ 20 100м, AV Engineering', $pePipes);
         $bigPipe = $card('Труба полиэтиленовая техническая Дн 110х6,3 (6 м) ЮстаПласт', $pePipes);
+        $pipe63 = $card('Труба ПЭ 63х3,8 (75 м) питьевая', $pePipes);
         $flexGas = $card('Шланг гибкий гофрированный с присоединительными элементами Ру 0,005 МПа Dn 12-гайка/гайка (1/2") 1,0 м (для газа) ZURFLEX', $flex);
 
         $this->artisan('catalog:sort-boiler-automation')->expectsOutputToContain('metric.status=dry_run')->assertSuccessful();
@@ -621,6 +622,8 @@ class SortBoilerAutomationCommandTest extends TestCase
         $this->assertSame('Техническая', $value('Назначение', $techPipe));
         $this->assertSame('100 м', $value('Длина', $techPipe));
         $this->assertSame('110 мм', $value('Диаметр трубы', $bigPipe));
+        $this->assertSame('63 мм', $value('Диаметр трубы', $pipe63));
+        $this->assertNull($value('Длина', $pipe63));
         $this->assertSame('6 м', $value('Длина', $bigPipe));
         $this->assertSame('ИБП для котлов', $value('Тип', $garant));
         $this->assertSame('1500–2000 ВА/Вт', $value('Мощность ИБП', $garant));

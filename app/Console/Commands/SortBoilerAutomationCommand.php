@@ -119,7 +119,7 @@ class SortBoilerAutomationCommand extends Command
         $valued = [];
         foreach ($products->whereIn('category_id', [$sectionId, ...($this->members[$sectionId] ?? [])]) as $product) {
             $group = $fallback ? Groups::group($product->name, $rules) : Groups::match($product->name, $rules);
-            if ($group === null) {
+            if ($group === null || ! isset($options[$group])) {
                 continue;
             }
             $valued[] = $product->id;
