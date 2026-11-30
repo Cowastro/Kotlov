@@ -341,6 +341,7 @@ class SortBoilerAutomationCommandTest extends TestCase
         $drinkPipe = $card('Труба 25х2 ПЭ100 SDR13,6 Ру 12,5 питьевая (100 м) ИЗПИ', $pePipes);
         $techPipe = $card('Труба ПЭ ТПТ 20 100м, AV Engineering', $pePipes);
         $bigPipe = $card('Труба полиэтиленовая техническая Дн 110х6,3 (6 м) ЮстаПласт', $pePipes);
+        $pipe63 = $card('Труба ПЭ 63х3,8 (75 м) питьевая', $pePipes);
         $compression = $section('kompressionnye-fitingi');
         $ekFitting = $card('Резьбозажимное соединение (фитинг евроконус) Varmega VM09206, 3/4"EK для труб PE-X, PE-RT 16.2х2.6 мм', $compression);
         $copperFitting = $card('Соединитель Varmega VM09301, 15 x 1/2", для подключения медной трубки', $compression);
@@ -639,6 +640,8 @@ class SortBoilerAutomationCommandTest extends TestCase
         $this->assertSame('Техническая', $value('Назначение', $techPipe));
         $this->assertSame('100 м', $value('Длина', $techPipe));
         $this->assertSame('110 мм', $value('Диаметр трубы', $bigPipe));
+        $this->assertSame('63 мм', $value('Диаметр трубы', $pipe63));
+        $this->assertNull($value('Длина', $pipe63));
         $this->assertSame('6 м', $value('Длина', $bigPipe));
         $this->assertSame('ИБП для котлов', $value('Тип', $garant));
         $this->assertSame('1500–2000 ВА/Вт', $value('Мощность ИБП', $garant));
