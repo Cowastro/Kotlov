@@ -278,6 +278,10 @@ final class BoilerAutomationGroups
                 'Для котла мощностью' => [fn (string $title) => self::fanBoilerPower($title), self::FAN_BOILER_POWERS],
             ],
             ...$pumps,
+            self::WASHER_HOSES => [
+                'Тип' => [['/^наконечник/u' => 'Комплектующие', '/заливн/u' => 'Заливные шланги', '/сливн.*бухт/u' => 'Сливные шланги в бухте', '/сливн/u' => 'Сливные шланги', '/./u' => 'Комплектующие'], ['Заливные шланги', 'Сливные шланги', 'Сливные шланги в бухте', 'Комплектующие']],
+                'Длина' => [fn (string $title) => self::hoseLength($title), ['1 м', '1,5 м', '2 м', '2,5 м', '3 м', '3,5 м', '4 м', '4,5 м', '5 м', '50 м']],
+            ],
             self::METAL_PIPES => [
                 'Тип' => [self::METAL_PIPE_TYPES, array_values(array_unique(self::METAL_PIPE_TYPES))],
                 'Покрытие' => [['/оцинк/u' => 'Оцинкованная', '/^труба стальная/u' => 'Без покрытия (чёрная)'], ['Оцинкованная', 'Без покрытия (чёрная)']],
@@ -2671,6 +2675,19 @@ final class BoilerAutomationGroups
         '/нерж/u' => 'Из нержавеющей стали (пресс)',
         '/kan-therm steel|оцинкованн/u' => 'Из оцинкованной стали (пресс)',
     ];
+
+    public const WASHER_HOSES = 'shlangi-i-soediniteli';
+
+    /** «… 1,5 м, SUS», «… 2,0 ПЭ», «в бухте 50 м» => «1,5 м» / «2 м» / «50 м». */
+    public static function hoseLength(string $title): ?string
+    {
+        if (! preg_match('/(\d{1,2}(?:,\d)?)\s*(?:м\b|пэ\b)/u', mb_strtolower($title), $m)) {
+            return null;
+        }
+        $length = preg_replace('/,0$/', '', $m[1]);
+
+        return $length.' м';
+    }
 
     public const GAS_HOSES = 'gazovye-shlangi';
 

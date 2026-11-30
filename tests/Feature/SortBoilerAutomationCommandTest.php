@@ -328,6 +328,11 @@ class SortBoilerAutomationCommandTest extends TestCase
         $vgpPipe = $card('Труба стальная оцинкованная ВГП Ду 20х2,8 (Дн 26,8) ГОСТ 3262-75 (длина 6 м)', $metalPipes);
         $weldedPipe = $card('Труба стальная электросварная Дн 108х3,5 (Ду 100) ГОСТ 10705-80 (длина 12 м)', $metalPipes);
         $inoxPipe = $card('Труба нержавеющая сталь 22х1,2 мм (4 м) MAGNUM', $metalPipes);
+        $washerHoses = $section('shlangi-i-soediniteli');
+        $fillHose = $card('Шланг заливной для стиральной машины 2,0 м, SUS, AV Engineering', $washerHoses);
+        $drainHose = $card('Шланг сливной для стиральной машины 3,5 ПЭ, AV Engineering', $washerHoses);
+        $drainCoil = $card('Шланг сливной для стиральной машины в бухте 50 м, TUBOFLEX', $washerHoses);
+        $drainTip = $card('Наконечник для сливного шланга, TUBOFLEX', $washerHoses);
         $flexGas = $card('Шланг гибкий гофрированный с присоединительными элементами Ру 0,005 МПа Dn 12-гайка/гайка (1/2") 1,0 м (для газа) ZURFLEX', $flex);
 
         $this->artisan('catalog:sort-boiler-automation')->expectsOutputToContain('metric.status=dry_run')->assertSuccessful();
@@ -600,6 +605,14 @@ class SortBoilerAutomationCommandTest extends TestCase
         $this->assertSame('Без покрытия (чёрные)', $value('Покрытие', $steelElbow));
         $this->assertSame('Ду 300', $value('Диаметр (Ду)', $steelCap));
         $this->assertSame('PE-Xa', $value('Материал', $pexXa));
+        $this->assertSame('Заливные шланги', $value('Тип', $fillHose));
+        $this->assertSame('2 м', $value('Длина', $fillHose));
+        $this->assertSame('Сливные шланги', $value('Тип', $drainHose));
+        $this->assertSame('3,5 м', $value('Длина', $drainHose));
+        $this->assertSame('Сливные шланги в бухте', $value('Тип', $drainCoil));
+        $this->assertSame('50 м', $value('Длина', $drainCoil));
+        $this->assertSame('Комплектующие', $value('Тип', $drainTip));
+        $this->assertNull($value('Длина', $drainTip));
         $this->assertSame('Водогазопроводные (ВГП)', $value('Тип', $vgpPipe));
         $this->assertSame('Оцинкованная', $value('Покрытие', $vgpPipe));
         $this->assertSame('Ду 20 (3/4")', $value('Диаметр (Ду)', $vgpPipe));
