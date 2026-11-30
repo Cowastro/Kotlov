@@ -96,6 +96,42 @@ class SyncLigmetCommand extends Command
         'pegas' => 'Pegas',
     ];
 
+    /**
+     * Brands read only inside stove, fireplace-insert and sauna-stove sections («02) ПЕЧИ/1)…», «02) ПЕЧИ/2)…»,
+     * «03) КАМИНЫ/1)…», «04) БАНИ/01)…»): the same names also label chimneys, tanks and cast iron elsewhere.
+     * Keys are matched against the lower-cased section path; values are catalogue brand names.
+     */
+    private const STOVE_BRAND_MAP = [
+        'stoker' => 'Stoker',
+        'варвара' => 'Варвара',
+        'comfortprom' => 'ComfortProm',
+        'омега' => 'Омега',
+        'ildnord' => 'Ildnord',
+        'abx' => 'ABX',
+        'plamen' => 'Plamen',
+        'bella thalia' => 'Bella Thalia',
+        'kfd' => 'KFD',
+        'everest' => 'Эверест',
+        'aston' => 'ASTON',
+        'согрей' => 'Согрей',
+        'татра' => 'Татра',
+        'prometall' => 'Prometall',
+        'технолит' => 'Технолит Полоцк',
+        'tmf' => 'TMF',
+        'везувий' => 'Везувий',
+        'мета-бел' => 'МЕТА-БЕЛ',
+        'теплодар' => 'Теплодар',
+        'экокамин' => 'Экокамин',
+    ];
+
+    private const STOVE_SECTION = '/^(02\) печи\/[12]\)|03\) камины\/1\)|04\) бани\/01\))/u';
+
+    /**
+     * Brands whose cards come from their own supplier: Лигмет rows are only linked to an existing card as an extra
+     * offer. They never create a card and never overwrite the retail price set by the main supplier.
+     */
+    private const LINK_ONLY_BRANDS = ['TMF', 'Везувий', 'МЕТА-БЕЛ', 'Теплодар', 'Экокамин', 'Prometall', 'Технолит Полоцк'];
+
     /** Section-path keyword → KOTLOV category_id (checked in order). */
     private const CATEGORY_MAP = [
         'топк' => 90,  // Каминные топки
@@ -548,6 +584,9 @@ class SyncLigmetCommand extends Command
             if ($brand === null) {
                 continue; // not one of the requested brands
             }
+            if (in_array($brand, self::STOVE_BRAND_MAP, true) && preg_match('/^(тэн|конвектор|бак|сетка|теплообменник)/u', mb_strtolower($name))) {
+                continue; // a heating element or a tank filed under a stove brand
+            }
             $category = $this->categoryFromSection($section);
             if (! $this->option('all-categories') && ! in_array($category, self::ALLOWED_CATEGORIES, true)) {
                 continue; // stoves/fireplaces/sauna only by default
@@ -614,6 +653,13 @@ class SyncLigmetCommand extends Command
                 return $canonical;
             }
         }
+        if (preg_match(self::STOVE_SECTION, $low)) {
+            foreach (self::STOVE_BRAND_MAP as $needle => $canonical) {
+                if (mb_strpos($low, $needle) !== false) {
+                    return $canonical;
+                }
+            }
+        }
 
         return null;
     }
@@ -621,6 +667,12 @@ class SyncLigmetCommand extends Command
     private function categoryFromSection(string $section): int
     {
         $low = mb_strtolower($section);
+        if (str_contains($low, 'отопительные печи')) {
+            $heating = DB::table('categories')->where('slug', 'peci-drovianye-otopitelnye')->value('id');
+            if ($heating) {
+                return (int) $heating;
+            }
+        }
         foreach (self::CATEGORY_MAP as $kw => $cat) {
             if (mb_strpos($low, $kw) !== false) {
                 return $cat;
@@ -808,6 +860,14 @@ class SyncLigmetCommand extends Command
             }
         }
 
+        $this->line('metric.ligmet_sync.rows='.count($rows));
+        $this->line('metric.ligmet_sync.matched='.($actions['matched'] ?? 0));
+        $this->line('metric.ligmet_sync.create_candidate='.($actions['create_candidate'] ?? 0));
+        foreach ($rows as $r) {
+            $key = trim((string) preg_replace('/[^a-z0-9]+/', '_', Str::lower(Str::ascii((string) $r['brand']))), '_');
+            $link = in_array($r['brand'], self::LINK_ONLY_BRANDS, true) ? 'link_only' : 'create';
+            $this->line("audit.ligmet_sync.row={$key}:{$r['action']}:{$link}:".(int) $r['resolved_category_id']);
+        }
         $this->newLine();
         $this->table(['метрика', 'кол-во'], [
             ['строк (товары)', count($rows)],
@@ -1021,11 +1081,13 @@ class SyncLigmetCommand extends Command
             try {
                 if ($r['matched_product_id'] !== null) {
                     $pid = (int) $r['matched_product_id'];
-                    $this->setRetail($pid, $r['retail_price'], $now, $stats);
+                    if (! in_array($r['brand'], self::LINK_ONLY_BRANDS, true)) {
+                        $this->setRetail($pid, $r['retail_price'], $now, $stats);
+                    }
                     $this->upsertSupplierProduct($r, $pid, (string) $r['matched_sku'], $sid, $syncId, $now);
                     $touchedProductIds[] = $pid;
                     $stats['matched']++;
-                } elseif ($createNew) {
+                } elseif ($createNew && ! in_array($r['brand'], self::LINK_ONLY_BRANDS, true)) {
                     $r['resolved_brand_id'] = $r['resolved_brand_id'] ?? $this->findOrCreateBrand($r['brand']);
                     $pid = $this->createProduct($r, $now);
                     $sku = $this->sku($pid);
@@ -1049,6 +1111,9 @@ class SyncLigmetCommand extends Command
         }
 
         app(SupplierProductAvailabilityService::class)->refreshMany($touchedProductIds, $now);
+        foreach ($stats as $key => $value) {
+            $this->line("metric.ligmet_sync.{$key}={$value}");
+        }
 
         $this->newLine();
         $this->table(['метрика', 'кол-во'], array_map(fn ($k, $v) => [$k, $v], array_keys($stats), array_values($stats)));
