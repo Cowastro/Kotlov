@@ -67,5 +67,8 @@ class EcokaminDecemberSaleTest extends TestCase
         $this->assertSame('1500.00', (string) $alfa->price);
         $this->assertSame('2026-12-31 20:59:59', $alfa->sale_ends_at->utc()->format('Y-m-d H:i:s'));
         $this->assertSame('TDN800B', ApplyEcokaminDecemberSaleCommand::article('TDN800В'));
+        // ЭкоКамин sells 25% below the promotional price: the link carries that purchase price.
+        $this->assertEqualsWithDelta(round(123743 * $rate, 2) * 0.75, (float) DB::table('supplier_products')->where('product_id', $munich->id)->value('price_byn'), 0.02);
+        $this->assertEqualsWithDelta(1125, (float) DB::table('supplier_products')->where('product_id', $alfa->id)->value('price_byn'), 0.01);
     }
 }

@@ -29,6 +29,9 @@ class ApplyEcokaminDecemberSaleCommand extends Command
 
     private const DATA = 'database/data/ecokamin_sale_2026_12.json';
 
+    /** ЭкоКамин sells to us 25% below any retail price, the promotional one included. */
+    public const DEALER_DISCOUNT = 25;
+
     public function handle(): int
     {
         $apply = (bool) $this->option('apply');
@@ -45,8 +48,10 @@ class ApplyEcokaminDecemberSaleCommand extends Command
         }
 
         $productByArticle = [];
+        $allArticles = [];
         foreach (EcokaminChannel::links($supplierId)->whereNotNull('product_id')->get(['product_id', 'supplier_article']) as $link) {
             $key = self::article((string) $link->supplier_article);
+            $allArticles[$key] = true;
             if (isset($byArticle[$key])) {
                 $productByArticle[$key][] = (int) $link->product_id;
             }
@@ -55,13 +60,16 @@ class ApplyEcokaminDecemberSaleCommand extends Command
         $endsAt = CarbonImmutable::parse(ApplyEcokaminOctoberSaleCommand::ENDS_AT, 'Europe/Minsk')->utc();
         $campaign = ApplyEcokaminOctoberSaleCommand::CAMPAIGN;
 
-        $stats = ['price_rows' => count($byArticle), 'rows_on_site' => 0, 'rows_missing' => 0, 'promo' => 0, 'kept_november' => 0, 'low_margin' => 0, 'changed' => 0];
+        $stats = ['price_rows' => count($byArticle), 'rows_on_site' => 0, 'rows_missing' => 0, 'promo' => 0, 'kept_november' => 0, 'low_margin' => 0, 'changed' => 0, 'purchase_set' => 0];
         $writes = [];
         foreach ($byArticle as $key => $row) {
             $ids = array_values(array_unique($productByArticle[$key] ?? []));
             if ($ids === []) {
                 $stats['rows_missing']++;
-                $this->line('audit.ecokamin_sale.missing='.strtolower(preg_replace('/[^A-Z0-9]+/', '-', $key)));
+                // Linked articles of the same model (the first six characters) hint at a differently written article.
+                $hints = array_slice(array_filter(array_keys($allArticles), fn (string $a): bool => str_starts_with($a, substr($key, 0, 6))), 0, 4);
+                $slug = fn (string $a): string => strtolower(trim((string) preg_replace('/[^A-Z0-9]+/', '-', $a), '-'));
+                $this->line('audit.ecokamin_sale.missing='.$slug($key).($hints ? '--'.implode('--', array_map($slug, $hints)) : ''));
 
                 continue;
             }
@@ -77,8 +85,6 @@ class ApplyEcokaminDecemberSaleCommand extends Command
             ->where(fn ($q) => $q->whereIn('id', array_keys($writes))->orWhere('sale_campaign', $campaign))
             ->where('is_archived', false)
             ->get();
-        $purchase = DB::table('supplier_products')->whereIn('product_id', $products->pluck('id'))
-            ->where('price_byn', '>', 0)->groupBy('product_id')->selectRaw('product_id, MIN(price_byn) as cost')->pluck('cost', 'product_id');
         foreach ($products as $product) {
             if (! isset($writes[$product->id])) {
                 // Not in the December lists: the November promotion simply runs on.
@@ -90,7 +96,7 @@ class ApplyEcokaminDecemberSaleCommand extends Command
             }
             $stats['promo']++;
             $w = $writes[$product->id];
-            $cost = (float) ($purchase[$product->id] ?? 0);
+            $cost = round($w['price'] * (100 - self::DEALER_DISCOUNT) / 100, 2);
             $margin = $cost > 0 ? (int) round(($w['price'] - $cost) / $w['price'] * 100) : null;
             if ($margin !== null && $margin < 10) {
                 $stats['low_margin']++;
@@ -100,13 +106,18 @@ class ApplyEcokaminDecemberSaleCommand extends Command
         }
 
         if ($apply) {
-            DB::transaction(function () use ($writes, $products, &$stats): void {
+            DB::transaction(function () use ($writes, $products, &$stats, $supplierId, $rate): void {
                 foreach ($products as $product) {
                     $product->forceFill($writes[$product->id]);
                     if ($product->isDirty()) {
                         $product->save();
                         $stats['changed']++;
                     }
+                    // Purchase = sale price − 25%: the ЭкоКамин link carried the retail price, so every promo looked unprofitable.
+                    $costByn = round((float) $product->price * (100 - self::DEALER_DISCOUNT) / 100, 2);
+                    $stats['purchase_set'] += EcokaminChannel::links($supplierId)->where('product_id', $product->id)
+                        ->where(fn ($q) => $q->whereNull('price_byn')->orWhere('price_byn', '!=', $costByn))
+                        ->update(['price_byn' => $costByn, 'price' => round($costByn / $rate, 2), 'updated_at' => now()]);
                 }
             });
             Cache::forget('home:data:v6');
