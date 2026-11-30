@@ -5,6 +5,9 @@ namespace App\Providers\Filament;
 use App\Filament\GlobalSearch\ClientPhoneGlobalSearchProvider;
 use App\Filament\Pages\Auth\EditProfile;
 use App\Filament\Pages\Dashboard;
+use App\Filament\Resources\Products\Pages\EditProduct;
+use App\Filament\Resources\Products\Pages\ListProducts;
+use App\Filament\Resources\Products\Pages\ViewProduct;
 use App\Services\StaffCatalogWorkspace;
 use Filament\Http\Middleware\Authenticate;
 use Filament\Http\Middleware\AuthenticateSession;
@@ -38,6 +41,16 @@ class AdminPanelProvider extends PanelProvider
             ->renderHook(
                 PanelsRenderHook::HEAD_END,
                 fn () => view('filament.admin.layout-fixes'),
+            )
+            ->renderHook(
+                PanelsRenderHook::BODY_END,
+                fn () => view('filament.admin.product-list-return-script'),
+                [ListProducts::class, ViewProduct::class, EditProduct::class],
+            )
+            ->renderHook(
+                PanelsRenderHook::PAGE_HEADER_HEADING_BEFORE,
+                fn () => view('filament.admin.product-list-return-link'),
+                [ViewProduct::class, EditProduct::class],
             )
             ->databaseNotifications()
             ->globalSearch(ClientPhoneGlobalSearchProvider::class)
