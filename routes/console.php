@@ -462,17 +462,20 @@ Schedule::command('supplier:reconcile-availability --apply')
 // Лигмет: печи, которых нет в прайсе, но есть на витрине 100kaminov.by, — только
 // бренды, которых нет в прайсе (у Kratki/MBS/Blist/Panadero на витрине цветовые
 // варианты уже существующих карточек). Карточка скрытая, enrich ниже её публикует.
-Schedule::command('supplier:create-100kaminov-cards --apply --sleep=300 --brands=Берёзка,Stoker,Plamen,Bella_Thalia,Astov,Согрей,Ферингер,Feringer,Омега,Эверест,Everest,Варвара')
+Schedule::command('supplier:create-100kaminov-cards --apply --sleep=3000 --snapshot-fallback=database/data/100kaminov_snapshot.json --brands=Берёзка,Stoker,Plamen,Bella_Thalia,Astov,Согрей,Ферингер,Feringer,Омега,Эверест,Everest,Варвара')
     ->dailyAt('09:50')
     ->timezone($supplierSyncTimezone)
     ->withoutOverlapping()
     ->runInBackground()
     ->appendOutputTo(storage_path('logs/create-100kaminov-cards.log'));
 
+// Витрина банит частые запросы с нашего сервера: раз в сутки пробуем живой сайт
+// с паузой 3 с, при отказе — снимок database/data/100kaminov_snapshot.json
+// (пересобирается локально: supplier:enrich-100kaminov --write-snapshot=…).
 // Лигмет: новые карточки из прайса создаются скрытыми; с витрины 100kaminov.by
 // (по артикулу прайса) берём фото, характеристики и описание и публикуем
 // карточку, как только у неё появилось фото.
-Schedule::command('supplier:enrich-100kaminov --apply --publish --only-missing --sleep=500 --pages=20 --source-url=/g6149555-pechi-dlya-dachi,/g768157-pechi-kaminy,/g941406-kaminnye-topki,/g5487986-pechi-dlya-bani')
+Schedule::command('supplier:enrich-100kaminov --apply --publish --pending --sleep=3000 --snapshot=database/data/100kaminov_snapshot.json')
     ->dailyAt('10:15')
     ->timezone($supplierSyncTimezone)
     ->withoutOverlapping()

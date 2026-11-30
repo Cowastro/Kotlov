@@ -27,6 +27,7 @@ class Enrich100KaminovCommand extends Command
         {--sitemap     : Collect product URLs from 100kaminov sitemap instead of listing pages}
         {--overwrite-images : Replace existing images}
         {--created-since= : Only cards created on or after this date (Y-m-d)}
+        {--pending     : Only the storefront pages of hidden or photo-less Лигмет cards (few live requests a day)}
         {--snapshot=   : Read product pages from this snapshot JSON instead of the storefront (it blocks bursts from our server)}
         {--write-snapshot= : Parse the --urls pages and store them in this snapshot JSON; writes nothing to the DB}
         {--skip-ai     : Skip AI description/SEO generation}
@@ -341,6 +342,9 @@ class Enrich100KaminovCommand extends Command
     private function directProductUrls(): array
     {
         $raw = trim((string) $this->option('urls'));
+        if ($raw === '' && $this->option('pending')) {
+            return $this->pendingUrls();
+        }
         if ($raw === '' && $this->snapshotCards !== []) {
             return array_keys($this->snapshotCards);
         }
@@ -420,6 +424,41 @@ class Enrich100KaminovCommand extends Command
         $this->info(count($data['cards']).' cards in '.$path);
 
         return self::SUCCESS;
+    }
+
+    /**
+     * Storefront pages of Лигмет cards that still lack a photo or are unpublished: the page stored with the offer, or the
+     * snapshot page with the same SKU as the price-list article. Snapshot pages are read from the file, others live.
+     */
+    private function pendingUrls(): array
+    {
+        $sid = (int) (DB::table('suppliers')->where('code', self::SUPPLIER_CODE)->value('id') ?? 0);
+        if ($sid === 0) {
+            return [];
+        }
+        $bySku = [];
+        foreach ($this->snapshotCards as $url => $card) {
+            if (($card['sku'] ?? '') !== '') {
+                $bySku[mb_strtoupper((string) $card['sku'])] = $url;
+            }
+        }
+        $urls = [];
+        DB::table('supplier_products as sp')
+            ->join('products as p', 'p.id', '=', 'sp.product_id')
+            ->where('sp.supplier_id', $sid)
+            ->where('p.is_archived', false)
+            ->where(fn ($q) => $q->where('p.is_active', false)->orWhereNull('p.images')->orWhere('p.images', '')->orWhere('p.images', '[]'))
+            ->get(['sp.supplier_article', 'sp.source_url'])
+            ->each(function ($row) use (&$urls, $bySku) {
+                $source = (string) $row->source_url;
+                if (preg_match('#^https://100kaminov\.by/p\d[^\s]*\.html$#', $source)) {
+                    $urls[] = $source;
+                } elseif (isset($bySku[mb_strtoupper(trim((string) $row->supplier_article))])) {
+                    $urls[] = $bySku[mb_strtoupper(trim((string) $row->supplier_article))];
+                }
+            });
+
+        return array_values(array_unique($urls));
     }
 
     private function pagePath(string $path, int $page): string

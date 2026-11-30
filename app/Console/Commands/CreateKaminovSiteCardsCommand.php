@@ -23,7 +23,9 @@ class CreateKaminovSiteCardsCommand extends Command
         {--limit= : Process at most N storefront products}
         {--pages=20 : Max listing pages per section}
         {--sleep=500 : Delay between requests, ms}
-        {--snapshot= : Read listings and page brands from this snapshot JSON instead of the storefront}';
+        {--snapshot= : Read listings and page brands from this snapshot JSON instead of the storefront}
+        {--snapshot-fallback= : Try the live storefront first; if it refuses our server, read this snapshot instead}
+        {--max-page-fetches=40 : Live product pages fetched for an unknown brand per run (the storefront bans bursts)}';
 
     protected $description = 'Create hidden Лигмет cards for 100kaminov.by stoves that are missing from the price list';
 
@@ -58,16 +60,24 @@ class CreateKaminovSiteCardsCommand extends Command
 
     private array $stats = [
         'storefront' => 0, 'in_price' => 0, 'linked_existing' => 0, 'other_supplier_brand' => 0,
-        'markdown' => 0, 'no_brand' => 0, 'other_brand' => 0, 'create' => 0, 'created' => 0, 'errors' => 0,
+        'snapshot_sections' => 0, 'markdown' => 0, 'no_brand' => 0, 'other_brand' => 0, 'create' => 0, 'created' => 0, 'errors' => 0,
     ];
 
     /** @var array{listings?:array<string,list<array>>,cards?:array<string,array>}|null */
     private ?array $snapshot = null;
 
+    /** Snapshot read only when the live storefront fails (--snapshot-fallback). */
+    private ?array $fallback = null;
+
+    private int $pageFetches = 0;
+
     public function handle(): int
     {
         if ($source = $this->option('snapshot')) {
             $this->snapshot = json_decode((string) file_get_contents(base_path((string) $source)), true) ?: [];
+        }
+        if ($source = $this->option('snapshot-fallback')) {
+            $this->fallback = json_decode((string) file_get_contents(base_path((string) $source)), true) ?: [];
         }
         $apply = (bool) $this->option('apply');
         $limit = $this->option('limit') !== null ? (int) $this->option('limit') : PHP_INT_MAX;
@@ -124,6 +134,19 @@ class CreateKaminovSiteCardsCommand extends Command
         if ($this->snapshot !== null) {
             return array_values($this->snapshot['listings'][$path] ?? []);
         }
+        $live = $this->liveListing($path);
+        if ($live === [] && $this->fallback !== null) {
+            $this->warn("storefront refused {$path}: using the snapshot");
+            $this->stats['snapshot_sections']++;
+
+            return array_values($this->fallback['listings'][$path] ?? []);
+        }
+
+        return $live;
+    }
+
+    private function liveListing(string $path): array
+    {
         $items = [];
         for ($page = 1; $page <= (int) $this->option('pages'); $page++) {
             $html = $this->fetch(self::BASE.$path.($page > 1 ? '/page_'.$page : ''));
@@ -276,6 +299,13 @@ class CreateKaminovSiteCardsCommand extends Command
             $brand = trim((string) ($this->snapshot['cards'][self::BASE.$url]['brand'] ?? ''));
 
             return $brand !== '' ? $brand : null;
+        }
+        $known = trim((string) ($this->fallback['cards'][self::BASE.$url]['brand'] ?? ''));
+        if ($known !== '') {
+            return $known;
+        }
+        if ($this->pageFetches++ >= (int) $this->option('max-page-fetches')) {
+            return null;
         }
         $html = $this->fetch(self::BASE.$url);
         usleep((int) $this->option('sleep') * 1000);
