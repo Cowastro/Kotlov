@@ -403,7 +403,7 @@ class Enrich100KaminovCommand extends Command
             ->leftJoin('brands as b', 'b.id', '=', 'p.brand_id')
             ->where('sp.supplier_id', $sid)
             ->where('p.is_archived', false)
-            ->get(['sp.supplier_article', 'p.id', 'p.name', 'p.images', 'b.name as brand'])
+            ->get(['sp.supplier_article', 'sp.source_url', 'p.id', 'p.name', 'p.images', 'b.name as brand'])
             ->each(function ($row) {
                 $article = mb_strtoupper(trim((string) $row->supplier_article));
                 if ($article === '' || isset($this->articleIndex[$article])) {
@@ -419,6 +419,10 @@ class Enrich100KaminovCommand extends Command
                     'has_images' => $hasImages,
                     'brand' => (string) ($row->brand ?? ''),
                 ];
+                $path = (string) parse_url((string) $row->source_url, PHP_URL_PATH);
+                if (str_starts_with($path, '/p')) {
+                    $this->articleIndex['URL:'.$path] = $this->articleIndex[$article];
+                }
             });
     }
 
@@ -550,7 +554,8 @@ class Enrich100KaminovCommand extends Command
             return false;
         }
 
-        $byArticle = $card['sku'] !== '' ? ($this->articleIndex[mb_strtoupper($card['sku'])] ?? null) : null;
+        $byArticle = ($card['sku'] !== '' ? ($this->articleIndex[mb_strtoupper($card['sku'])] ?? null) : null)
+            ?? ($this->articleIndex['URL:'.parse_url($url, PHP_URL_PATH)] ?? null);
         if ($byArticle !== null) {
             $entry = $byArticle;
             $brandName = $byArticle['brand'];
