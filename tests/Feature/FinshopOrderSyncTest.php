@@ -63,6 +63,21 @@ class FinshopOrderSyncTest extends TestCase
         $this->assertSame('pending', $order->fresh()->payment_status);
         $this->assertSame('checking', $order->fresh()->status);
         Http::assertNotSent(fn (Request $request): bool => str_contains($request->url(), '/order/create'));
+
+        $status = 'Утверждена';
+        $this->travel(16)->minutes();
+        $this->artisan('finshop:sync-applications')->assertSuccessful();
+        $this->assertSame('Утверждена', $order->finshopApplication()->firstOrFail()->status);
+
+        $requests = Http::recorded()->count();
+        $this->travel(16)->minutes();
+        $this->artisan('finshop:sync-applications')->assertSuccessful();
+        $sync->refresh($order, self::NUMBER, background: true);
+        Http::assertSentCount($requests);
+
+        $status = 'Подписана';
+        $this->assertSame('Подписана', $sync->refresh($order, self::NUMBER)->status);
+        $this->assertSame('pending', $order->fresh()->payment_status);
     }
 
     public function test_mismatched_application_stays_unlinked(): void

@@ -11,6 +11,9 @@ class FinshopApplication extends Model
 
     public const NUMBER_PATTERN = '/^\d{3}-\d{4}-\d{6}$/D';
 
+    // Finshop status dictionary: 4, 10, 11.
+    public const POSITIVE_STATUSES = ['Подписана', 'Утверждена', 'В ожидании доставки'];
+
     protected $fillable = ['number', 'status', 'amount', 'checked_at', 'attempted_at', 'sync_error'];
 
     protected $casts = ['amount' => 'decimal:2', 'checked_at' => 'datetime', 'attempted_at' => 'datetime'];
@@ -23,6 +26,11 @@ class FinshopApplication extends Model
     public function order(): BelongsTo
     {
         return $this->belongsTo(Order::class);
+    }
+
+    public function hasPositiveStatus(): bool
+    {
+        return in_array($this->status, self::POSITIVE_STATUSES, true);
     }
 
     public function portalUrl(): string

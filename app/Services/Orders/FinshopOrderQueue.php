@@ -53,6 +53,7 @@ final class FinshopOrderQueue
             filled($application?->sync_error) => 'Проверить синхронизацию',
             self::needsGoodsCheck($order) => 'Проверить товар',
             $application === null => 'Оформить или привязать заявку',
+            $application->hasPositiveStatus() => 'Сверить условия выдачи',
             default => 'Ждём результат Finshop',
         };
     }

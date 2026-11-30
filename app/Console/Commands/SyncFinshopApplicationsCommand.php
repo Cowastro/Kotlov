@@ -22,13 +22,14 @@ class SyncFinshopApplicationsCommand extends Command
 
         $applications = FinshopApplication::query()
             ->where('attempted_at', '<=', now()->subMinutes(15))
+            ->whereNotIn('status', FinshopApplication::POSITIVE_STATUSES)
             ->whereHas('order', fn ($query) => $query->where('payment_type', 'installment_6')
                 ->where('payment_status', 'pending')->whereNotIn('status', ['cancelled', 'completed', 'delivered']))
             ->with('order')->oldest('attempted_at')->limit(5)->get();
 
         foreach ($applications as $application) {
             try {
-                $sync->refresh($application->order, $application->number);
+                $sync->refresh($application->order, $application->number, background: true);
             } catch (DomainException) {
                 $this->warn('Finshop check failed for order '.$application->order_id);
 

@@ -14,7 +14,12 @@
         <span>{{ number_format((float) ($application?->amount ?? $order->total), 2, ',', ' ') }} BYN</span>
     </div>
     @if ($application)
-        <p class="text-gray-500">Проверено {{ $application->checked_at->timezone('Europe/Minsk')->format('d.m.Y H:i') }} (Минск)</p>
+        <p class="text-gray-500">
+            Проверено {{ $application->checked_at->timezone('Europe/Minsk')->format('d.m.Y H:i') }} (Минск)
+            @if ($application->hasPositiveStatus())
+                · Автопроверка завершена
+            @endif
+        </p>
     @endif
     @if ($application?->sync_error)
         <p class="text-warning-600">{{ $application->sync_error }}</p>

@@ -108,7 +108,11 @@
                     Зафиксировать ответ поставщика
                 </x-filament::button>
             @elseif ($checkingFinshop)
-                <p>{{ $order->finshopApplication ? 'Ожидаем результат Finshop.' : 'Привяжите существующую заявку на рассрочку.' }}</p>
+                @if ($order->finshopApplication?->hasPositiveStatus())
+                    <p>Finshop дал положительный результат. Сверьте условия выдачи.</p>
+                @else
+                    <p>{{ $order->finshopApplication ? 'Ожидаем результат Finshop.' : 'Привяжите существующую заявку на рассрочку.' }}</p>
+                @endif
             @else
                 <p>{{ $order->workflowNextStep() }}</p>
             @endif
