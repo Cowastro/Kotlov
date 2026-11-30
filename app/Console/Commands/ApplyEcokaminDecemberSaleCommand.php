@@ -56,6 +56,12 @@ class ApplyEcokaminDecemberSaleCommand extends Command
                 $productByArticle[$key][] = (int) $link->product_id;
             }
         }
+        // Cards whose ЭкоКамин link carries no usable article are named by slug in the data file.
+        foreach ($byArticle as $key => $row) {
+            foreach (Product::query()->whereIn('slug', (array) ($row['slugs'] ?? []))->pluck('id') as $id) {
+                $productByArticle[$key][] = (int) $id;
+            }
+        }
         $rate = EcokaminChannel::rubRate();
         $endsAt = CarbonImmutable::parse(ApplyEcokaminOctoberSaleCommand::ENDS_AT, 'Europe/Minsk')->utc();
         $campaign = ApplyEcokaminOctoberSaleCommand::CAMPAIGN;
