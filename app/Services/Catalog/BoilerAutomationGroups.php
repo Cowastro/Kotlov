@@ -280,7 +280,7 @@ final class BoilerAutomationGroups
             ...$pumps,
             self::SOLAR_COLLECTORS => [
                 'Тип' => [self::SOLAR_TYPES, array_values(array_unique(self::SOLAR_TYPES))],
-                'Количество трубок' => [fn (string $title) => preg_match('/(?:jmc-5818-|яsolar-vu-)(\d{2})$/u', mb_strtolower(trim($title)), $m) ? $m[1].($m[1] === '24' ? ' трубки' : ' трубок') : null, ['10 трубок', '12 трубок', '16 трубок', '18 трубок', '20 трубок', '24 трубки', '30 трубок']],
+                'Количество трубок' => [fn (string $title) => preg_match('/(?:jmc-5818-|яsolar-vu-)(10|12|16|18|20|24|30)$/iu', trim($title), $m) ? $m[1].($m[1] === '24' ? ' трубки' : ' трубок') : null, ['10 трубок', '12 трубок', '16 трубок', '18 трубок', '20 трубок', '24 трубки', '30 трубок']],
             ],
             self::FOAMS_CHEMISTRY => [
                 'Тип' => [self::FOAM_TYPES, array_values(array_unique(self::FOAM_TYPES))],
