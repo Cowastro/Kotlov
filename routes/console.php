@@ -459,6 +459,16 @@ Schedule::command('supplier:reconcile-availability --apply')
     ->runInBackground()
     ->appendOutputTo(storage_path('logs/supplier-availability-reconcile.log'));
 
+// Лигмет: новые карточки из прайса создаются скрытыми; с витрины 100kaminov.by
+// (по артикулу прайса) берём фото, характеристики и описание и публикуем
+// карточку, как только у неё появилось фото.
+Schedule::command('supplier:enrich-100kaminov --apply --publish --only-missing --sleep=500 --pages=20 --source-url=/g6149555-pechi-dlya-dachi,/g768157-pechi-kaminy,/g941406-kaminnye-topki,/g5487986-pechi-dlya-bani')
+    ->dailyAt('10:15')
+    ->timezone($supplierSyncTimezone)
+    ->withoutOverlapping()
+    ->runInBackground()
+    ->appendOutputTo(storage_path('logs/enrich-100kaminov.log'));
+
 // ТСК Насосы: ежедневно обновляем цены и наличие насосного оборудования.
 Schedule::command('supplier:sync-tsk-nasosy --apply')
     ->dailyAt('08:20')
