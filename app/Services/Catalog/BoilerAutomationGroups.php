@@ -278,6 +278,12 @@ final class BoilerAutomationGroups
                 'Для котла мощностью' => [fn (string $title) => self::fanBoilerPower($title), self::FAN_BOILER_POWERS],
             ],
             ...$pumps,
+            self::UPS => [
+                'Тип' => [['/^аккумулятор/u' => 'Аккумуляторы', '/^модуль/u' => 'Модули и аксессуары', '/ибп/u' => 'ИБП для котлов'], ['ИБП для котлов', 'Аккумуляторы', 'Модули и аксессуары']],
+                'Мощность ИБП' => [fn (string $title) => self::upsPower($title), ['До 600 ВА/Вт', '750–1000 ВА/Вт', '1500–2000 ВА/Вт', '3400–5000 ВА/Вт']],
+                'Напряжение АКБ' => [['/^(?!аккумулятор).*(?<!\d)12\s?(в|v)\b/u' => '12 В', '/^(?!аккумулятор).*(?<!\d)24\s?(в|v)\b/u' => '24 В'], ['12 В', '24 В']],
+                'Ёмкость АКБ' => [['/^аккумулятор.*100\s?а/u' => '100 А·ч', '/^аккумулятор.*65\s?а/u' => '65 А·ч'], ['65 А·ч', '100 А·ч']],
+            ],
             self::WASHER_HOSES => [
                 'Тип' => [['/^наконечник/u' => 'Комплектующие', '/заливн/u' => 'Заливные шланги', '/сливн.*бухт/u' => 'Сливные шланги в бухте', '/сливн/u' => 'Сливные шланги', '/./u' => 'Комплектующие'], ['Заливные шланги', 'Сливные шланги', 'Сливные шланги в бухте', 'Комплектующие']],
                 'Длина' => [fn (string $title) => self::hoseLength($title), ['1 м', '1,5 м', '2 м', '2,5 м', '3 м', '3,5 м', '4 м', '4,5 м', '5 м', '50 м']],
@@ -2687,6 +2693,25 @@ final class BoilerAutomationGroups
         $length = preg_replace('/,0$/', '', $m[1]);
 
         return $length.' м';
+    }
+
+    public const UPS = 'istochniki-besperebojnogo-pitaniya';
+
+    /** Rated power of a UPS: «Гарант-1000 … 1000ВА», «Smart.2 600W», «Pro-3400 24V». */
+    public static function upsPower(string $title): ?string
+    {
+        $t = mb_strtolower($title);
+        if (! str_contains($t, 'ибп') || ! preg_match('/(?:(\d{3,4})\s?(?:ва|w)\b|(?:гарант|pro)-(\d{3,4}))/u', $t, $m)) {
+            return null;
+        }
+        $power = (int) ($m[1] ?: $m[2]);
+
+        return match (true) {
+            $power <= 600 => 'До 600 ВА/Вт',
+            $power <= 1000 => '750–1000 ВА/Вт',
+            $power <= 2000 => '1500–2000 ВА/Вт',
+            default => '3400–5000 ВА/Вт',
+        };
     }
 
     public const GAS_HOSES = 'gazovye-shlangi';
