@@ -637,6 +637,185 @@
         container: product-list / inline-size;
     }
 
+    @media (width < 640px) {
+        .fi-layout:has(.products-workspace) .fi-topbar-end > nav[aria-label="Рабочий режим"] {
+            display: none !important;
+        }
+
+        .fi-layout:has(.products-workspace) .fi-topbar-end {
+            gap: .5rem;
+            min-width: 0;
+        }
+
+        .fi-resource-products.fi-resource-list-records-page .fi-page-header-main-ctn {
+            gap: .625rem;
+            padding-block: .625rem;
+        }
+
+        .fi-resource-products.fi-resource-list-records-page .fi-header {
+            flex-direction: row;
+            flex-wrap: wrap;
+            align-items: center;
+            gap: .375rem .625rem;
+        }
+
+        .fi-resource-products.fi-resource-list-records-page .fi-header-heading {
+            font-size: 1.125rem;
+            line-height: 1.5rem;
+        }
+
+        .fi-resource-products.fi-resource-list-records-page .fi-header-actions-ctn .fi-btn {
+            font-size: .75rem;
+            padding: .375rem .5rem;
+        }
+
+        .fi-resource-products.fi-resource-list-records-page .fi-page-header-main-ctn > .fi-sc {
+            gap: .5rem;
+        }
+
+        .fi-resource-products.fi-resource-list-records-page .fi-tabs {
+            padding: .25rem;
+        }
+
+        .fi-resource-products.fi-resource-list-records-page .fi-tabs-item {
+            padding: .375rem .5rem;
+            white-space: nowrap;
+        }
+
+        .products-workspace .fi-ta-header-toolbar {
+            gap: .25rem;
+            padding: .5rem;
+        }
+
+        .products-workspace .fi-ta-header-toolbar > .fi-ta-actions:not(:has(> :not([style*="display: none"]))) {
+            display: none;
+        }
+
+        .products-workspace .fi-ta-header-toolbar > :has(.fi-ta-search-field) {
+            flex: 1 1 100%;
+            gap: .375rem;
+            min-width: 0;
+        }
+
+        .products-workspace .fi-ta-search-field {
+            flex: 1;
+            min-width: 0;
+        }
+
+        .products-workspace .fi-ta-search-field input {
+            font-size: 16px;
+        }
+
+        .products-workspace .fi-ta-table-stacked-header-cell {
+            padding: .25rem .5rem;
+        }
+
+        .products-workspace .fi-ta-table.fi-ta-table-stacked-on-mobile > tbody > .fi-ta-row {
+            display: grid;
+            grid-template-columns: 2.25rem minmax(0, 1fr) minmax(0, 1fr) 2rem;
+            grid-template-areas:
+                "select name name name"
+                "photo sku code actions"
+                "photo price status actions";
+            align-items: center;
+            gap: .125rem .375rem;
+            padding: .25rem .5rem;
+        }
+
+        .products-workspace .fi-ta-table.fi-ta-table-stacked-on-mobile > tbody > .fi-ta-row > .fi-ta-cell {
+            display: none;
+            min-width: 0;
+            width: auto !important;
+            padding: 0;
+        }
+
+        .products-workspace .fi-ta-table.fi-ta-table-stacked-on-mobile > tbody > .fi-ta-row > :is(
+            .fi-ta-cell-images, .fi-ta-cell-name, .fi-ta-cell-sku, .fi-ta-cell-onec-link, .fi-ta-cell-price,
+            .fi-ta-cell-operational-status, .fi-ta-selection-cell, .fi-ta-cell:has(> .fi-ta-actions)
+        ) {
+            display: block;
+        }
+
+        .products-workspace .fi-ta-row .fi-ta-cell-images { grid-area: photo; }
+        .products-workspace .fi-ta-row .fi-ta-cell-name { grid-area: name; }
+        .products-workspace .fi-ta-row .fi-ta-cell-sku { grid-area: sku; }
+        .products-workspace .fi-ta-row .fi-ta-cell-onec-link { grid-area: code; }
+        .products-workspace .fi-ta-row .fi-ta-cell-price { grid-area: price; }
+        .products-workspace .fi-ta-row .fi-ta-cell-operational-status { grid-area: status; }
+
+        .products-workspace .fi-ta-row > .fi-ta-selection-cell {
+            grid-area: select;
+            position: static;
+            justify-self: center;
+        }
+
+        .products-workspace .fi-ta-row > .fi-ta-cell:has(> .fi-ta-actions) {
+            grid-area: actions;
+        }
+
+        .products-workspace .fi-ta-row .fi-ta-actions {
+            justify-content: center;
+        }
+
+        .products-workspace .fi-ta-row .fi-ta-actions > :not(.fi-dropdown) {
+            display: none;
+        }
+
+        .products-workspace .fi-ta-row .fi-ta-cell-label,
+        .products-workspace .fi-ta-row .fi-ta-text-description {
+            display: none;
+        }
+
+        .products-workspace .fi-ta-row .fi-ta-text,
+        .products-workspace .fi-ta-row .fi-ta-icon,
+        .products-workspace .fi-ta-row .fi-ta-image {
+            min-width: 0;
+            padding: 0;
+        }
+
+        .products-workspace .fi-ta-row .fi-ta-image img {
+            width: 2.25rem !important;
+            height: 2.25rem !important;
+            object-fit: contain;
+        }
+
+        .products-workspace .fi-ta-row .fi-ta-text-item {
+            font-size: .75rem;
+            line-height: 1rem;
+        }
+
+        .products-workspace .fi-ta-row .fi-ta-cell-sku .fi-ta-text-item {
+            display: block;
+            overflow: hidden;
+            text-overflow: ellipsis;
+            white-space: nowrap;
+        }
+
+        .products-workspace .fi-ta-row .fi-badge {
+            display: inline-block;
+            max-width: 100%;
+            overflow: hidden;
+            text-overflow: ellipsis;
+            vertical-align: middle;
+            white-space: nowrap;
+            font-size: .6875rem;
+            line-height: .875rem;
+        }
+
+        .products-workspace .fi-ta-row .fi-ta-text-has-descriptions {
+            gap: 0;
+        }
+
+        .products-workspace .fi-ta-row .fi-ta-cell-name .fi-ta-text-item {
+            display: -webkit-box;
+            -webkit-box-orient: vertical;
+            -webkit-line-clamp: 2;
+            overflow: hidden;
+            font-size: .8125rem;
+            line-height: 1.05rem;
+        }
+    }
+
     /* On laptops the sidebar can leave less room than a full table row.
        Use the same labelled cells, with sorting and bulk selection above. */
     @media (min-width: 640px) {
