@@ -14,19 +14,22 @@ final class FinshopOrderSync
 {
     public function __construct(private readonly FinshopPortal $portal) {}
 
-    public function refresh(Order $order, string $number, ?int $actorId = null): FinshopApplication
+    public function refresh(Order $order, string $number, ?int $actorId = null, bool $background = false): FinshopApplication
     {
         if (! preg_match(FinshopApplication::NUMBER_PATTERN, $number)) {
             throw new DomainException('Укажите номер заявки из Finshop.');
         }
 
-        return Cache::lock('finshop:order:'.$order->id, 45)->block(3, function () use ($order, $number, $actorId): FinshopApplication {
+        return Cache::lock('finshop:order:'.$order->id, 45)->block(3, function () use ($order, $number, $actorId, $background): FinshopApplication {
             $current = $order->fresh(['finshopApplication']);
             if (! $current || ! FinshopApplication::supports($current)
                 || in_array($current->status, ['cancelled', 'completed', 'delivered'], true)) {
                 throw new DomainException('Заявка Finshop доступна для действующих заказов с рассрочкой.');
             }
             $linked = $current->finshopApplication;
+            if ($background && $linked?->number === $number && $linked->hasPositiveStatus()) {
+                return $linked;
+            }
             if (($linked && $linked->number !== $number) || FinshopApplication::query()
                 ->where('number', $number)->where('order_id', '!=', $current->id)->exists()) {
                 throw new DomainException('Номер уже привязан. Проверьте заявку и заказ.');
