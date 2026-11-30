@@ -316,6 +316,10 @@ class SortBoilerAutomationCommandTest extends TestCase
         $forgedSet = $card('Набор каминный кованный Везувий N310B', $fireplaceSets);
         $setRack = $card('Дровница кованная D110 Везувий', $fireplaceSets);
         $setHearth = $card('Очаг (чаша для костра, кострище) ЧК1', $fireplaceSets);
+        $foams = $section('peny-germetiki-i-khimiya');
+        $mountingFoam = $card('Клей-пена полиуретановая професс. 750 мл (выход до 45 л) PROFPUR', $foams);
+        $tieWire = $card('Проволока стальная оцинкованная вязальная термообработанная 1,2 мм М3 (бухта 3 кг)', $foams);
+        $electrodes = $card('Электроды МР-3 3 мм зеленая обмазка (упаковка 2,5 кг) Континент', $foams);
         $flexGas = $card('Шланг гибкий гофрированный с присоединительными элементами Ру 0,005 МПа Dn 12-гайка/гайка (1/2") 1,0 м (для газа) ZURFLEX', $flex);
 
         $this->artisan('catalog:sort-boiler-automation')->expectsOutputToContain('metric.status=dry_run')->assertSuccessful();
@@ -588,6 +592,11 @@ class SortBoilerAutomationCommandTest extends TestCase
         $this->assertSame('Без покрытия (чёрные)', $value('Покрытие', $steelElbow));
         $this->assertSame('Ду 300', $value('Диаметр (Ду)', $steelCap));
         $this->assertSame('PE-Xa', $value('Материал', $pexXa));
+        $this->assertSame('Монтажная пена', $value('Тип', $mountingFoam));
+        $this->assertSame('Вязальная проволока', $value('Тип', $tieWire));
+        $this->assertSame('1,2 мм', $value('Диаметр проволоки', $tieWire));
+        $this->assertSame('Прочее', $value('Тип', $electrodes));
+        $this->assertNull($value('Диаметр проволоки', $electrodes));
         $this->assertSame('Кованые', $value('Исполнение', $forgedSet));
         $this->assertSame($firewood->id, $setRack->fresh()->category_id);
         $this->assertSame('Дровницы', $value('Тип', $setRack));

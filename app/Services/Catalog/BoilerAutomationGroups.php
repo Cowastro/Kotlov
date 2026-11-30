@@ -278,6 +278,10 @@ final class BoilerAutomationGroups
                 'Для котла мощностью' => [fn (string $title) => self::fanBoilerPower($title), self::FAN_BOILER_POWERS],
             ],
             ...$pumps,
+            self::FOAMS_CHEMISTRY => [
+                'Тип' => [self::FOAM_TYPES, array_values(array_unique(self::FOAM_TYPES))],
+                'Диаметр проволоки' => [fn (string $title) => preg_match('/^проволока.*?(0,8|1,0|1,2) мм/u', mb_strtolower($title), $m) ? $m[1].' мм' : null, ['0,8 мм', '1,0 мм', '1,2 мм']],
+            ],
             self::FIREPLACE_SETS => [
                 'Исполнение' => [['/кованн/u' => 'Кованые', '/русский лес/u' => 'Серия «Русский лес»'], ['Кованые', 'Серия «Русский лес»']],
             ],
@@ -2625,6 +2629,18 @@ final class BoilerAutomationGroups
     ];
 
     public const FIREPLACE_SETS = 'kaminnye-nabory';
+
+    public const FOAMS_CHEMISTRY = 'peny-germetiki-i-khimiya';
+
+    /** Title pattern => «Тип» inside «Пены, герметики и химия», in filter order; the first match wins. */
+    public const FOAM_TYPES = [
+        '/^(пена|клей-пена)/u' => 'Монтажная пена',
+        '/^герметик/u' => 'Герметики',
+        '/^смазка/u' => 'Сантехнические смазки',
+        '/^проволока/u' => 'Вязальная проволока',
+        '/^(гипс|грунтовка|фибра)/u' => 'Строительные смеси и добавки',
+        '/./u' => 'Прочее',
+    ];
 
     public const GAS_HOSES = 'gazovye-shlangi';
 
