@@ -682,6 +682,28 @@
             white-space: nowrap;
         }
 
+        .products-workspace .fi-ta-ctn {
+            overflow: visible;
+        }
+
+        .products-workspace .fi-ta-header-ctn {
+            position: sticky;
+            top: var(--topbar-height, 4rem);
+            z-index: 20;
+            border-radius: .75rem .75rem 0 0;
+            background-color: white;
+        }
+
+        .dark .products-workspace .fi-ta-header-ctn {
+            background-color: var(--gray-900);
+        }
+
+        .products-workspace .fi-ta-filters-dropdown > .fi-dropdown-panel {
+            max-height: 60dvh;
+            overflow-y: auto;
+            overscroll-behavior-y: contain;
+        }
+
         .products-workspace .fi-ta-header-toolbar {
             gap: .25rem;
             padding: .5rem;
