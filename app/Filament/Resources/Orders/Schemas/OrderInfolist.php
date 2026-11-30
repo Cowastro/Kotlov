@@ -133,7 +133,9 @@ class OrderInfolist
                             ->label('Статус оплаты')
                             ->badge()
                             ->color(fn (Order $record): string => $record->paymentStatusColor())
-                            ->formatStateUsing(fn (?string $state, Order $record): string => $record->paymentStatusLabel()),
+                            ->formatStateUsing(fn (?string $state, Order $record): string => $record->paymentStatusLabel())
+                            ->helperText(fn (Order $record): ?string => \App\Models\FinshopApplication::supports($record)
+                                ? 'Рассрочка · Finshop · '.\App\Services\Orders\FinshopOrderQueue::status($record) : null),
 
                         TextEntry::make('manager.name')
                             ->label('Ответственный')
@@ -180,6 +182,7 @@ class OrderInfolist
 
                     Section::make('Рассрочка Finshop')
                         ->icon('heroicon-o-credit-card')->columnSpanFull()->compact()
+                        ->extraAttributes(['id' => 'order-finshop', 'style' => 'scroll-margin-top: 6rem'])
                         ->visible(fn (Order $record): bool => \App\Models\FinshopApplication::supports($record))
                         ->schema([
                             ViewEntry::make('finshop_status')->hiddenLabel()
@@ -190,6 +193,7 @@ class OrderInfolist
                         ->icon('heroicon-o-shopping-bag')
                         ->columnSpanFull()
                         ->compact()
+                        ->extraAttributes(['id' => 'order-items', 'style' => 'scroll-margin-top: 6rem'])
                         ->schema([
                             RepeatableEntry::make('items')
                                 ->hiddenLabel()

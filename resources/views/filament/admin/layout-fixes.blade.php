@@ -382,6 +382,15 @@
         text-align: start;
     }
 
+    .orders-workspace .order-onec-line {
+        display: block;
+        width: max-content;
+        max-width: 6.75rem;
+        white-space: normal;
+        line-height: 1.15;
+        overflow-wrap: anywhere;
+    }
+
     .orders-workspace .order-cell-details > summary {
         cursor: pointer;
         line-height: 1.1rem;

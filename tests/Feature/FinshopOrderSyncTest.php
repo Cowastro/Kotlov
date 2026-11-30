@@ -3,8 +3,11 @@
 namespace Tests\Feature;
 
 use App\Filament\Pages\FinshopSettings;
+use App\Filament\Resources\FinshopOrders\Pages\ListFinshopOrders;
+use App\Filament\Resources\Orders\Pages\ListOrders;
 use App\Filament\Resources\Orders\Pages\ViewOrder;
 use App\Models\Order;
+use App\Models\OrderItem;
 use App\Models\User;
 use App\Services\Orders\FinshopOrderSync;
 use App\Services\Orders\FinshopPortal;
@@ -98,6 +101,42 @@ class FinshopOrderSyncTest extends TestCase
         $this->actingAs(User::factory()->create(['role' => 'manager', 'is_active' => true]));
         $this->get(FinshopSettings::getUrl())->assertForbidden();
         Http::assertNothingSent();
+    }
+
+    public function test_installment_queue_prioritizes_goods_checks_and_keeps_normal_wait_out_of_attention(): void
+    {
+        Filament::setCurrentPanel(Filament::getPanel('admin'));
+        $this->actingAs(User::factory()->create(['role' => 'manager', 'is_active' => true]));
+
+        $needsCheck = $this->order();
+        OrderItem::create([
+            'order_id' => $needsCheck->id, 'product_name' => 'Котёл',
+            'price' => 2946.30, 'quantity' => 1, 'total' => 2946.30,
+        ]);
+        $waiting = $needsCheck->replicate();
+        $waiting->number = 'ORD-FINSHOP-WAIT';
+        $waiting->save();
+        $cash = $needsCheck->replicate();
+        $cash->number = 'ORD-CASH-TEST';
+        $cash->payment_type = 'cash';
+        $cash->save();
+        foreach ([$needsCheck, $waiting] as $order) {
+            $order->finshopApplication()->create([
+                'number' => '610-2611-'.str_pad((string) $order->id, 6, '0', STR_PAD_LEFT),
+                'status' => 'Новая', 'amount' => 2946.30, 'checked_at' => now(), 'attempted_at' => now(),
+            ]);
+        }
+
+        Livewire::test(ListOrders::class)
+            ->assertSee('Рассрочка · Новая')->assertSee('Проверить товар');
+        Livewire::test(ViewOrder::class, ['record' => $needsCheck->id])->assertSee('Рассрочка · Finshop · Новая');
+        Livewire::test(ListFinshopOrders::class)
+            ->assertCanSeeTableRecords([$needsCheck, $waiting])
+            ->assertCanNotSeeTableRecords([$cash])
+            ->assertSee('Ждём результат Finshop')
+            ->set('activeTab', 'attention')
+            ->assertCanSeeTableRecords([$needsCheck])
+            ->assertCanNotSeeTableRecords([$waiting]);
     }
 
     private function order(): Order
