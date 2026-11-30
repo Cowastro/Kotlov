@@ -618,6 +618,12 @@ jobs:
             grep -E '^audit\.metabel_sync\.row=[a-z0-9-]+:[0-9]+:[0-9]+:[0-9]+:[a-z_]+:[a-z0-9_+]+$' "$detail_log" | head -200 || true
             echo "safe_metabel_sync_end"
           fi
+          if [[ "${ARTISAN_ARGV[0]:-}" == "supplier:create-100kaminov-cards" ]]; then
+            echo "safe_k100_cards_begin"
+            grep -E '^metric\.k100_cards\.[a-z_]+=[0-9]+$' "$detail_log" || true
+            grep -E '^audit\.k100_cards\.row=[0-9]+:[a-z_]+:[a-z0-9_]+:[a-z0-9-]+$' "$detail_log" | head -600 || true
+            echo "safe_k100_cards_end"
+          fi
           if [[ "${ARTISAN_ARGV[0]:-}" == "supplier:enrich-100kaminov" ]]; then
             echo "safe_enrich_100kaminov_begin"
             grep -E '^metric\.enrich_100kaminov\.[a-z_]+=[0-9]+$' "$detail_log" || true
