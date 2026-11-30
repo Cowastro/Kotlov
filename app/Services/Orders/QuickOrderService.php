@@ -124,7 +124,11 @@ class QuickOrderService
             EvropochtaCheckout::METHOD => (float) ($quote['customer_price'] ?? 0),
             default => round(max(0, (float) ($data['delivery_price'] ?? 0)), 2),
         };
-        $status = in_array($data['status'] ?? '', self::START_STATUSES, true) ? $data['status'] : 'processing';
+        $status = match (true) {
+            $data['payment_type'] === 'installment_6' => 'checking',
+            in_array($data['status'] ?? '', self::START_STATUSES, true) => $data['status'],
+            default => 'processing',
+        };
         $withCompany = in_array($data['payment_type'], ['invoice', 'bank_transfer'], true);
 
         $created = false;
