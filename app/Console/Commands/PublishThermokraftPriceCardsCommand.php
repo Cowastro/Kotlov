@@ -177,7 +177,7 @@ class PublishThermokraftPriceCardsCommand extends Command
             default => '',
         };
 
-        return $html.'<p>Гарантия производителя — '.$e((string) $item['warranty']).' мес. Цена и наличие обновляются автоматически по прайсу официального дистрибьютора в Беларуси.</p>';
+        return $html.'<p>Гарантия производителя — '.$e((string) $item['warranty']).' мес.</p>';
     }
 
     private function uniqueSku(array $item): string

@@ -940,7 +940,7 @@
                                   return false;
                               }
 
-                              if ($normalizedKey === 'диапазон мощности для фильтра') {
+                              if (in_array($normalizedKey, ['диапазон мощности для фильтра', 'дата прайса'], true)) {
                                   return false;
                               }
 
