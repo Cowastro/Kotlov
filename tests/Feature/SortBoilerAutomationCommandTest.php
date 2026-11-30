@@ -341,6 +341,10 @@ class SortBoilerAutomationCommandTest extends TestCase
         $drinkPipe = $card('Труба 25х2 ПЭ100 SDR13,6 Ру 12,5 питьевая (100 м) ИЗПИ', $pePipes);
         $techPipe = $card('Труба ПЭ ТПТ 20 100м, AV Engineering', $pePipes);
         $bigPipe = $card('Труба полиэтиленовая техническая Дн 110х6,3 (6 м) ЮстаПласт', $pePipes);
+        $compression = $section('kompressionnye-fitingi');
+        $ekFitting = $card('Резьбозажимное соединение (фитинг евроконус) Varmega VM09206, 3/4"EK для труб PE-X, PE-RT 16.2х2.6 мм', $compression);
+        $copperFitting = $card('Соединитель Varmega VM09301, 15 x 1/2", для подключения медной трубки', $compression);
+        $hansaFitting = $card('Компрессионные фитинги (евроконус) HANSA d20 x 2', $compression);
         $flexGas = $card('Шланг гибкий гофрированный с присоединительными элементами Ру 0,005 МПа Dn 12-гайка/гайка (1/2") 1,0 м (для газа) ZURFLEX', $flex);
 
         $this->artisan('catalog:sort-boiler-automation')->expectsOutputToContain('metric.status=dry_run')->assertSuccessful();
@@ -613,6 +617,13 @@ class SortBoilerAutomationCommandTest extends TestCase
         $this->assertSame('Без покрытия (чёрные)', $value('Покрытие', $steelElbow));
         $this->assertSame('Ду 300', $value('Диаметр (Ду)', $steelCap));
         $this->assertSame('PE-Xa', $value('Материал', $pexXa));
+        $this->assertSame('Пластиковой и металлопластиковой', $value('Для трубы', $ekFitting));
+        $this->assertSame('16 мм', $value('Диаметр трубы', $ekFitting));
+        $this->assertSame('3/4" евроконус', $value('Резьба', $ekFitting));
+        $this->assertSame('Медной', $value('Для трубы', $copperFitting));
+        $this->assertSame('15 мм', $value('Диаметр трубы', $copperFitting));
+        $this->assertSame('1/2"', $value('Резьба', $copperFitting));
+        $this->assertSame('20 мм', $value('Диаметр трубы', $hansaFitting));
         $this->assertSame('25 мм', $value('Диаметр трубы', $drinkPipe));
         $this->assertSame('Питьевая', $value('Назначение', $drinkPipe));
         $this->assertSame('Ру 12,5', $value('Давление (Ру)', $drinkPipe));

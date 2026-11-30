@@ -278,6 +278,11 @@ final class BoilerAutomationGroups
                 'Для котла мощностью' => [fn (string $title) => self::fanBoilerPower($title), self::FAN_BOILER_POWERS],
             ],
             ...$pumps,
+            self::COMPRESSION_FITTINGS => [
+                'Для трубы' => [['/медн/u' => 'Медной', '/pe-x|pe-rt|\d{2}\s?[хx]\s?\d|\(\d,\d\)|d\d{2}/u' => 'Пластиковой и металлопластиковой'], ['Пластиковой и металлопластиковой', 'Медной']],
+                'Диаметр трубы' => [fn (string $title) => preg_match('/(?<![\d.,])(15|16|16\.2|20)\s?(?:[хx(]|мм|\s?x)/u', str_replace('d', ' ', mb_strtolower($title)), $m) ? ((int) $m[1]).' мм' : null, ['15 мм', '16 мм', '20 мм']],
+                'Резьба' => [['/1\/2"/u' => '1/2"', '/3\/4|евроконус|ek\b/u' => '3/4" евроконус'], ['3/4" евроконус', '1/2"']],
+            ],
             self::PE_PIPES => [
                 'Диаметр трубы' => [fn (string $title) => preg_match('/(?:^труба |пэ |тпт |дн )(\d{2,3})(?=[х\s])/u', mb_strtolower($title), $m) ? $m[1].' мм' : null, ['20 мм', '25 мм', '32 мм', '40 мм', '50 мм', '90 мм', '110 мм']],
                 'Назначение' => [['/питьев/u' => 'Питьевая', '/технич|тпт/u' => 'Техническая'], ['Питьевая', 'Техническая']],
@@ -2721,6 +2726,8 @@ final class BoilerAutomationGroups
     }
 
     public const PE_PIPES = 'polietilenovye-truby';
+
+    public const COMPRESSION_FITTINGS = 'kompressionnye-fitingi';
 
     public const GAS_HOSES = 'gazovye-shlangi';
 
