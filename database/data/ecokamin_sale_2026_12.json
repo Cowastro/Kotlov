@@ -1146,5 +1146,19 @@
   "regular_rub": 659990.0,
   "promo_rub": 527992.0,
   "percent": 20
+ },
+ {
+  "article": "KRN800BG",
+  "name": "Камин РОДОС 800 (артикул карточки kotlov.by)",
+  "regular_rub": 549990.0,
+  "promo_rub": 412493.0,
+  "percent": 25
+ },
+ {
+  "article": "KRN800BK",
+  "name": "Камин РОДОС 800 (артикул карточки kotlov.by)",
+  "regular_rub": 549990.0,
+  "promo_rub": 412493.0,
+  "percent": 25
  }
 ]
