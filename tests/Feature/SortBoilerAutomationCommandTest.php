@@ -342,6 +342,14 @@ class SortBoilerAutomationCommandTest extends TestCase
         $techPipe = $card('Труба ПЭ ТПТ 20 100м, AV Engineering', $pePipes);
         $bigPipe = $card('Труба полиэтиленовая техническая Дн 110х6,3 (6 м) ЮстаПласт', $pePipes);
         $pipe63 = $card('Труба ПЭ 63х3,8 (75 м) питьевая', $pePipes);
+        $compression = $section('kompressionnye-fitingi');
+        $ekFitting = $card('Резьбозажимное соединение (фитинг евроконус) Varmega VM09206, 3/4"EK для труб PE-X, PE-RT 16.2х2.6 мм', $compression);
+        $copperFitting = $card('Соединитель Varmega VM09301, 15 x 1/2", для подключения медной трубки', $compression);
+        $hansaFitting = $card('Компрессионные фитинги (евроконус) HANSA d20 x 2', $compression);
+        $mobileAc = $section('mobilnye-kondicionery');
+        $acSmall = $card('Ballu BPAC-07 EPW/N6 white', $mobileAc);
+        $acBig = $card('Мобильный кондиционер Electrolux Cool Power EACM-16 HP/N3', $mobileAc);
+        $acNine = $card('Мобильный кондиционер Electrolux EACM-9 CG/N3', $mobileAc);
         $flexGas = $card('Шланг гибкий гофрированный с присоединительными элементами Ру 0,005 МПа Dn 12-гайка/гайка (1/2") 1,0 м (для газа) ZURFLEX', $flex);
 
         $this->artisan('catalog:sort-boiler-automation')->expectsOutputToContain('metric.status=dry_run')->assertSuccessful();
@@ -614,6 +622,16 @@ class SortBoilerAutomationCommandTest extends TestCase
         $this->assertSame('Без покрытия (чёрные)', $value('Покрытие', $steelElbow));
         $this->assertSame('Ду 300', $value('Диаметр (Ду)', $steelCap));
         $this->assertSame('PE-Xa', $value('Материал', $pexXa));
+        $this->assertSame('До 20 м² (07)', $value('Площадь помещения', $acSmall));
+        $this->assertSame('До 45 м² (16–18)', $value('Площадь помещения', $acBig));
+        $this->assertSame('До 25 м² (09)', $value('Площадь помещения', $acNine));
+        $this->assertSame('Пластиковой и металлопластиковой', $value('Для трубы', $ekFitting));
+        $this->assertSame('16 мм', $value('Диаметр трубы', $ekFitting));
+        $this->assertSame('3/4" евроконус', $value('Резьба', $ekFitting));
+        $this->assertSame('Медной', $value('Для трубы', $copperFitting));
+        $this->assertSame('15 мм', $value('Диаметр трубы', $copperFitting));
+        $this->assertSame('1/2"', $value('Резьба', $copperFitting));
+        $this->assertSame('20 мм', $value('Диаметр трубы', $hansaFitting));
         $this->assertSame('25 мм', $value('Диаметр трубы', $drinkPipe));
         $this->assertSame('Питьевая', $value('Назначение', $drinkPipe));
         $this->assertSame('Ру 12,5', $value('Давление (Ру)', $drinkPipe));
