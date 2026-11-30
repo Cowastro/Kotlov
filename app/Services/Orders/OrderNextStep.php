@@ -5,6 +5,7 @@ namespace App\Services\Orders;
 use App\Filament\Resources\OneCAgentTasks\OneCAgentTaskResource;
 use App\Filament\Resources\Orders\OrderResource;
 use App\Models\OneCAgentTask;
+use App\Models\FinshopApplication;
 use App\Models\Order;
 use App\Models\OrderItem;
 use App\Models\SupplierOrderRequest;
@@ -23,6 +24,9 @@ class OrderNextStep
         return match (true) {
             $order->usesGuidedFulfillment() && $order->needsFulfillmentConfirmation() => ['confirmFulfillment', 'confirmItemFulfillment'],
             $this->pendingSupplierReply($order) !== null => ['recordSupplierEmailResponse'],
+            FinshopApplication::supports($order) && $order->payment_status === 'pending'
+                && in_array($order->status, ['checking', 'confirmed', 'processing'], true)
+                && app(FinshopPortal::class)->enabled() => ['manageFinshopApplication'],
             $order->needsEvropochtaShipment() => ['createEvropochtaShipment', 'prepareEvropochtaShipment'],
             app(OrderDeliveryPreparation::class)->needsPreparation($order) => ['prepareOrderDelivery'],
             $order->status === 'processing' && blank($order->onec_order_guid) => ['advanceWorkflow', 'onecOrder'],

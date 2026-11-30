@@ -178,6 +178,14 @@ class OrderInfolist
                                 ]),
                         ]),
 
+                    Section::make('Рассрочка Finshop')
+                        ->icon('heroicon-o-credit-card')->columnSpanFull()->compact()
+                        ->visible(fn (Order $record): bool => \App\Models\FinshopApplication::supports($record))
+                        ->schema([
+                            ViewEntry::make('finshop_status')->hiddenLabel()
+                                ->view('filament.resources.orders.finshop-status'),
+                        ]),
+
                     Section::make('Товары заказа')
                         ->icon('heroicon-o-shopping-bag')
                         ->columnSpanFull()
