@@ -20,6 +20,7 @@
     }
     $context = $isTable ? ['table' => true, 'recordKey' => (string) $order->getKey()] : [];
     $preparingDelivery = ($nextAction ?? null)?->getName() === 'prepareOrderDelivery';
+    $checkingFinshop = ($nextAction ?? null)?->getName() === 'manageFinshopApplication';
 @endphp
 <section class="order-deal {{ $isTable ? 'order-deal--compact' : 'order-deal--full' }}"
     wire:key="order-deal-layout-v4-{{ $order->getKey() }}-{{ $isAttention ? 'attention' : ($isTable ? 'table' : 'card') }}-{{ $order->effectiveDealStage() }}"
@@ -99,6 +100,8 @@
                     wire:click="mountAction('recordSupplierEmailResponse', { supplierOrderRequestId: {{ $supplierReply->id }} })">
                     Зафиксировать ответ поставщика
                 </x-filament::button>
+            @elseif ($checkingFinshop)
+                <p>{{ $order->finshopApplication ? 'Ожидаем результат Finshop.' : 'Привяжите существующую заявку на рассрочку.' }}</p>
             @else
                 <p>{{ $order->workflowNextStep() }}</p>
             @endif
@@ -109,7 +112,7 @@
                     {{ $nextAction->getLabel() }}
                 </x-filament::button>
             @endif
-            @if (! isset($fulfillmentStep) && ! $preparingDelivery && ! empty($onecHint) && ! str_contains($order->workflowNextStep(), $onecHint))
+            @if (! isset($fulfillmentStep) && ! $preparingDelivery && ! $checkingFinshop && ! empty($onecHint) && ! str_contains($order->workflowNextStep(), $onecHint))
                 <p>{{ $onecHint }}</p>
             @endif
             @if (isset($labelAction))

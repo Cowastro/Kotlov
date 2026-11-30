@@ -839,6 +839,11 @@ class Order extends Model
         return $this->hasOne(B2bOrder::class, 'legacy_order_id');
     }
 
+    public function finshopApplication(): HasOne
+    {
+        return $this->hasOne(FinshopApplication::class);
+    }
+
     public function statusHistory(): HasMany
     {
         return $this->hasMany(OrderStatusHistory::class);

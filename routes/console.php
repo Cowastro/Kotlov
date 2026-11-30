@@ -18,6 +18,8 @@ use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\Schedule;
 use Illuminate\Support\Facades\Storage;
 
+Schedule::command('finshop:sync-applications')->everyFiveMinutes()->withoutOverlapping(5)->runInBackground();
+
 Schedule::command('shipping:sync-evropochta-status')
     ->everyFiveMinutes()->withoutOverlapping(5)->runInBackground();
 

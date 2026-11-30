@@ -14,6 +14,7 @@ use App\Filament\Resources\Orders\Actions\OneCOrderExportAction;
 use App\Filament\Resources\Orders\Actions\OneCOrderLinkAction;
 use App\Filament\Resources\Orders\Actions\OneCSupplierOrdersAction;
 use App\Models\Order;
+use App\Models\FinshopApplication;
 use App\Models\OrderAccountingRequest;
 use App\Models\OrderItem;
 use App\Models\Supplier;
@@ -21,6 +22,8 @@ use App\Models\SupplierOrderRequest;
 use App\Services\CrmMail\CrmMailSender;
 use App\Services\CrmMail\SupplierRequestMailDraftService;
 use App\Services\Orders\OrderAvailabilityConfirmation;
+use App\Services\Orders\FinshopOrderSync;
+use App\Services\Orders\FinshopPortal;
 use App\Services\Orders\OrderItemFulfillmentManager;
 use App\Services\Orders\OrderItemFulfillmentPicker;
 use App\Services\Orders\OrderNextStep;
@@ -98,6 +101,7 @@ class ViewOrder extends ViewRecord
             'accountingRequests.requestedBy',
             'accountingRequests.completedBy',
             'statusHistory.user',
+            'finshopApplication',
             'customerReviews:id,order_id,is_approved,created_at',
             'managerComments.user',
             'user',
@@ -207,6 +211,29 @@ class ViewOrder extends ViewRecord
     {
         return [
             $this->confirmFulfillmentAction(),
+            Action::make('manageFinshopApplication')
+                ->label(fn (): string => $this->record->finshopApplication ? 'Обновить статус Finshop' : 'Привязать заявку Finshop')
+                ->icon('heroicon-o-credit-card')
+                ->authorize(fn (): bool => OrderResource::canEdit($this->record))
+                ->visible(fn (): bool => FinshopApplication::supports($this->record)
+                    && ! in_array($this->record->status, ['cancelled', 'completed', 'delivered'], true))
+                ->disabled(fn (): bool => ! app(FinshopPortal::class)->enabled())
+                ->tooltip(fn (): ?string => app(FinshopPortal::class)->enabled() ? null : 'Подключите Finshop в разделе «Интеграции».')
+                ->schema(fn (): array => $this->record->finshopApplication ? [] : [
+                    TextInput::make('number')->label('Номер заявки Finshop')->placeholder('000-0000-000000')
+                        ->required()->regex(FinshopApplication::NUMBER_PATTERN),
+                ])
+                ->action(function (array $data, Action $action, FinshopOrderSync $sync): void {
+                    try {
+                        $application = $sync->refresh($this->record, $this->record->finshopApplication?->number ?? $data['number'], auth()->id());
+                    } catch (\DomainException $error) {
+                        $this->reloadRecord();
+                        Notification::make()->danger()->title($error->getMessage())->send();
+                        $action->halt();
+                    }
+                    $this->reloadRecord();
+                    Notification::make()->success()->title('Finshop · '.$application->status)->send();
+                }),
             Action::make('advanceWorkflow')
                 ->label(fn (): string => app(OrderWorkflow::class)->step($this->record)['label'] ?? 'Следующий этап')
                 ->icon(fn (): string => app(OrderWorkflow::class)->step($this->record)['icon'] ?? 'heroicon-o-arrow-right')
@@ -1157,6 +1184,7 @@ class ViewOrder extends ViewRecord
     private function reloadRecord(): void
     {
         $this->record->refresh()->load([
+            'finshopApplication',
             'items.fulfillmentConfirmedBy',
             'items.fulfillmentSupplier',
             'statusHistory.user',
