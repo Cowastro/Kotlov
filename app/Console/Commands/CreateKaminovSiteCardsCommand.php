@@ -22,7 +22,8 @@ class CreateKaminovSiteCardsCommand extends Command
         {--brands= : Create cards only for these catalogue brands, comma-separated (others are only reported)}
         {--limit= : Process at most N storefront products}
         {--pages=20 : Max listing pages per section}
-        {--sleep=500 : Delay between requests, ms}';
+        {--sleep=500 : Delay between requests, ms}
+        {--snapshot= : Read listings and page brands from this snapshot JSON instead of the storefront}';
 
     protected $description = 'Create hidden Лигмет cards for 100kaminov.by stoves that are missing from the price list';
 
@@ -60,8 +61,14 @@ class CreateKaminovSiteCardsCommand extends Command
         'markdown' => 0, 'no_brand' => 0, 'other_brand' => 0, 'create' => 0, 'created' => 0, 'errors' => 0,
     ];
 
+    /** @var array{listings?:array<string,list<array>>,cards?:array<string,array>}|null */
+    private ?array $snapshot = null;
+
     public function handle(): int
     {
+        if ($source = $this->option('snapshot')) {
+            $this->snapshot = json_decode((string) file_get_contents(base_path((string) $source)), true) ?: [];
+        }
         $apply = (bool) $this->option('apply');
         $limit = $this->option('limit') !== null ? (int) $this->option('limit') : PHP_INT_MAX;
         $sid = (int) (DB::table('suppliers')->where('code', self::SUPPLIER_CODE)->value('id') ?? 0);
@@ -114,6 +121,9 @@ class CreateKaminovSiteCardsCommand extends Command
     /** @return list<array{deal_id:string,name:string,sku:string,price:float,url:string,in_stock:bool}> */
     private function listing(string $path): array
     {
+        if ($this->snapshot !== null) {
+            return array_values($this->snapshot['listings'][$path] ?? []);
+        }
         $items = [];
         for ($page = 1; $page <= (int) $this->option('pages'); $page++) {
             $html = $this->fetch(self::BASE.$path.($page > 1 ? '/page_'.$page : ''));
@@ -262,6 +272,11 @@ class CreateKaminovSiteCardsCommand extends Command
 
     private function pageBrand(string $url): ?string
     {
+        if ($this->snapshot !== null) {
+            $brand = trim((string) ($this->snapshot['cards'][self::BASE.$url]['brand'] ?? ''));
+
+            return $brand !== '' ? $brand : null;
+        }
         $html = $this->fetch(self::BASE.$url);
         usleep((int) $this->option('sleep') * 1000);
         if ($html !== null && preg_match('/"brand"\s*:\s*"((?:\\\\.|[^"\\\\])*)"/u', $html, $m)) {

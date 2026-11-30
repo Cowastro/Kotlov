@@ -27,6 +27,8 @@ class Enrich100KaminovCommand extends Command
         {--sitemap     : Collect product URLs from 100kaminov sitemap instead of listing pages}
         {--overwrite-images : Replace existing images}
         {--created-since= : Only cards created on or after this date (Y-m-d)}
+        {--snapshot=   : Read product pages from this snapshot JSON instead of the storefront (it blocks bursts from our server)}
+        {--write-snapshot= : Parse the --urls pages and store them in this snapshot JSON; writes nothing to the DB}
         {--skip-ai     : Skip AI description/SEO generation}
         {--only-ai     : Only regenerate AI texts, skip images and specs}
         {--only-missing : Skip products that already have images}
@@ -94,6 +96,9 @@ class Enrich100KaminovCommand extends Command
 
     private array $catalogIndex = [];   // [brand_lower][model_key] = ['id'=>,'name'=>,'has_images'=>]
 
+    /** url => parsed card, from --snapshot. */
+    private array $snapshotCards = [];
+
     /** Лигмет price-list article (upper-case) => ['id'=>,'name'=>,'has_images'=>,'brand'=>]; the storefront SKU is the same code. */
     private array $articleIndex = [];
 
@@ -111,6 +116,14 @@ class Enrich100KaminovCommand extends Command
         $this->line($this->apply
             ? '<fg=red;options=bold>APPLY</>'
             : '<fg=yellow;options=bold>DRY RUN</>');
+
+        if ($target = $this->option('write-snapshot')) {
+            return $this->writeSnapshot((string) $target);
+        }
+        if ($source = $this->option('snapshot')) {
+            $data = json_decode((string) file_get_contents(base_path((string) $source)), true);
+            $this->snapshotCards = is_array($data['cards'] ?? null) ? $data['cards'] : [];
+        }
 
         $this->buildCatalogIndex();
         $this->info(sprintf('Catalog index: %d brands, %d products total',
@@ -328,6 +341,9 @@ class Enrich100KaminovCommand extends Command
     private function directProductUrls(): array
     {
         $raw = trim((string) $this->option('urls'));
+        if ($raw === '' && $this->snapshotCards !== []) {
+            return array_keys($this->snapshotCards);
+        }
         if ($raw === '') {
             return [];
         }
@@ -373,6 +389,37 @@ class Enrich100KaminovCommand extends Command
         }
 
         return false;
+    }
+
+    /** Parses the --urls product pages into the snapshot file, keeping its other keys (the storefront listings). */
+    private function writeSnapshot(string $target): int
+    {
+        $path = str_starts_with($target, '/') || preg_match('#^[A-Za-z]:#', $target) ? $target : base_path($target);
+        $data = is_file($path) ? (json_decode((string) file_get_contents($path), true) ?: []) : [];
+        $data['cards'] ??= [];
+        $urls = array_values(array_unique(array_merge($this->directProductUrls(), $data['todo'] ?? [])));
+        unset($data['todo']);
+        foreach ($urls as $i => $url) {
+            if (isset($data['cards'][$url])) {
+                continue;
+            }
+            $html = $this->fetch($url);
+            if ($html === null) {
+                $this->warn('failed: '.$url);
+
+                continue;
+            }
+            $data['cards'][$url] = $this->parseCard($html, $url);
+            if ($i % 20 === 0) {
+                file_put_contents($path, json_encode($data, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES));
+                $this->line(($i + 1).' pages');
+            }
+            usleep($this->sleep * 1000);
+        }
+        file_put_contents($path, json_encode($data, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES));
+        $this->info(count($data['cards']).' cards in '.$path);
+
+        return self::SUCCESS;
     }
 
     private function pagePath(string $path, int $page): string
@@ -548,14 +595,18 @@ class Enrich100KaminovCommand extends Command
 
     private function processProduct(string $url): bool
     {
-        $html = $this->fetch($url);
-        if ($html === null) {
-            $this->stats['errors']++;
+        if (isset($this->snapshotCards[$url])) {
+            $card = $this->snapshotCards[$url] + ['name' => '', 'brand' => '', 'images' => [], 'specs' => [], 'desc' => '', 'sku' => ''];
+        } else {
+            $html = $this->fetch($url);
+            if ($html === null) {
+                $this->stats['errors']++;
 
-            return false;
+                return false;
+            }
+
+            $card = $this->parseCard($html, $url);
         }
-
-        $card = $this->parseCard($html, $url);
         if ($card['name'] === '') {
             return false;
         }
@@ -655,6 +706,11 @@ class Enrich100KaminovCommand extends Command
         return true;
     }
 
+    private function imageId(string $url): ?string
+    {
+        return preg_match('#/(\d+)_#', $url, $m) ? $m[1] : null;
+    }
+
     /** «https://images.deal.by/305002379_w640_h640_otopitelnaya-pech-stoker.jpg» => «otopitelnaya-pech-stoker». */
     private function imageSlug(string $url): string
     {
@@ -720,16 +776,22 @@ class Enrich100KaminovCommand extends Command
         // Images: collect all deal.by thumbnails, convert to w640 full-size.
         $images = [];
         $ownSlug = null;
+        $ownId = null;
         if (preg_match('#<meta[^>]+property=["\']og:image["\'][^>]+content=["\'](https://images\.deal\.by/[^"\']+)["\']#iu', $html, $og)
             || preg_match('#<meta[^>]+content=["\'](https://images\.deal\.by/[^"\']+)["\'][^>]+property=["\']og:image["\']#iu', $html, $og)) {
             $images[] = preg_replace('#_w\d+_h\d+_#', '_w640_h640_', $og[1]);
             $ownSlug = $this->imageSlug($og[1]);
+            $ownId = $this->imageId($og[1]);
         }
         preg_match_all('#(https://images\.deal\.by/\d+_w\d+_h\d+_[^\s"\']+\.jpg)#i', $html, $im);
         foreach (array_unique($im[1]) as $thumb) {
             // The page also shows the shop logo («ooo-ligmet-grupp») and related products: keep only this product's
             // gallery, whose files share the og:image name.
             if ($ownSlug !== null ? $this->imageSlug($thumb) !== $ownSlug : str_contains($thumb, 'ligmet')) {
+                continue;
+            }
+            // Gallery thumbnails are 67×65; 400×400 and other sizes of other ids are sibling models of the series.
+            if ($ownId !== null && ! str_contains($thumb, '_w67_h65_') && $this->imageId($thumb) !== $ownId) {
                 continue;
             }
             $images[] = preg_replace('#_w\d+_h\d+_#', '_w640_h640_', $thumb);
