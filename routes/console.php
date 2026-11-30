@@ -462,7 +462,7 @@ Schedule::command('supplier:reconcile-availability --apply')
 // Лигмет: печи, которых нет в прайсе, но есть на витрине 100kaminov.by, — только
 // бренды, которых нет в прайсе (у Kratki/MBS/Blist/Panadero на витрине цветовые
 // варианты уже существующих карточек). Карточка скрытая, enrich ниже её публикует.
-Schedule::command('supplier:create-100kaminov-cards --apply --sleep=300 --brands=Берёзка,Stoker,Plamen,Bella Thalia,Astov,Согрей,Ферингер,Feringer,Омега,Эверест,Everest,Варвара')
+Schedule::command('supplier:create-100kaminov-cards --apply --sleep=300 --brands=Берёзка,Stoker,Plamen,Bella_Thalia,Astov,Согрей,Ферингер,Feringer,Омега,Эверест,Everest,Варвара')
     ->dailyAt('09:50')
     ->timezone($supplierSyncTimezone)
     ->withoutOverlapping()
