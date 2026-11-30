@@ -363,6 +363,13 @@ Schedule::command('deal:sync-brand-prices --supplier=ligmet --apply')
     ->runInBackground()
     ->appendOutputTo(storage_path('logs/deal-ligmet-prices.log'));
 
+// sbg.by (deal.by) keeps the ЭкоКамин prices of kotlov.by, promotional ones included (rouble offers of СанБизнесГруп).
+Schedule::command('deal:sync-brand-prices --supplier=sanbusinessgroup --apply')
+    ->dailyAt('10:50')
+    ->withoutOverlapping(60)
+    ->runInBackground()
+    ->appendOutputTo(storage_path('logs/deal-ecokamin-prices.log'));
+
 // sbg.by (deal.by) keeps the ProMetall prices of kotlov.by: shop items found by the manufacturer article.
 Schedule::command('deal:sync-brand-prices --supplier=prometall --apply')
     ->dailyAt('07:40')
