@@ -23,6 +23,7 @@ use App\Services\CrmMail\CrmMailSender;
 use App\Services\CrmMail\SupplierRequestMailDraftService;
 use App\Services\Orders\OrderAvailabilityConfirmation;
 use App\Services\Orders\FinshopOrderSync;
+use App\Services\Orders\FinshopOrderSubmission;
 use App\Services\Orders\FinshopPortal;
 use App\Services\Orders\OrderItemFulfillmentManager;
 use App\Services\Orders\OrderItemFulfillmentPicker;
@@ -40,7 +41,9 @@ use Filament\Actions\EditAction;
 use Filament\Forms\Components\DatePicker;
 use Filament\Forms\Components\Checkbox;
 use Filament\Forms\Components\FileUpload;
+use Filament\Forms\Components\Hidden;
 use Filament\Forms\Components\Placeholder;
+use Filament\Forms\Components\Repeater;
 use Filament\Forms\Components\Select;
 use Filament\Forms\Components\Textarea;
 use Filament\Forms\Components\TextInput;
@@ -211,6 +214,7 @@ class ViewOrder extends ViewRecord
     {
         return [
             $this->confirmFulfillmentAction(),
+            $this->createFinshopApplicationAction(),
             Action::make('manageFinshopApplication')
                 ->label(fn (): string => $this->record->finshopApplication ? 'Обновить статус Finshop' : 'Привязать заявку Finshop')
                 ->icon('heroicon-o-credit-card')
@@ -1179,6 +1183,79 @@ class ViewOrder extends ViewRecord
             'manager_id' => $this->record->manager_id ?: $user?->id,
             'assigned_to' => $this->record->assigned_to ?: '@'.($user?->telegram_username ?: $user?->name),
         ];
+    }
+
+    private function createFinshopApplicationAction(): Action
+    {
+        $submission = app(FinshopOrderSubmission::class);
+        $options = null;
+        $loadOptions = static function () use (&$options): array {
+            try {
+                return $options ??= app(FinshopPortal::class)->submissionOptions();
+            } catch (\DomainException) {
+                return $options = ['categories' => [], 'days' => null, 'expiry' => null, 'vat' => null];
+            }
+        };
+
+        return Action::make('createFinshopApplication')
+            ->label(fn (): string => $this->record->finshop_submission_number ? 'Продолжить оформление рассрочки' : 'Оформить рассрочку')
+            ->icon('heroicon-o-credit-card')
+            ->color('primary')
+            ->authorize(fn (): bool => OrderResource::canEdit($this->record))
+            ->visible(fn (): bool => FinshopApplication::supports($this->record) && $this->record->finshopApplication === null
+                && $this->record->payment_status === 'pending' && ! $this->record->archived_at
+                && in_array($this->record->status, ['checking', 'confirmed', 'processing'], true))
+            ->disabled(fn (): bool => $submission->blocker($this->record) !== null)
+            ->tooltip(fn (): ?string => $submission->blocker($this->record))
+            ->modalHeading('Оформить рассрочку Finshop')
+            ->modalDescription(fn (): string => 'В Finshop будут переданы товары, ФИО, телефон и адрес. Телефон '
+                .$this->record->customer_phone.' · Итого '.number_format((float) $this->record->total, 2, ',', ' ').' BYN.')
+            ->modalSubmitActionLabel('Отправить заявку в Finshop')
+            ->fillForm(function () use ($submission, $loadOptions): array {
+                $order = $this->record->fresh(['items']);
+                $options = $loadOptions();
+
+                return [
+                    'name' => $order->customer_name,
+                    'address' => mb_substr(collect([$order->delivery_city, $order->delivery_address])->filter()->implode(', '), 0, 100),
+                    'expiry' => $options['expiry'],
+                    'signature' => $submission->signature($order),
+                    'items' => $order->items->map(fn (OrderItem $item): array => [
+                        'id' => $item->id, 'caption' => $item->product_name.' · '.$item->quantity.' шт.',
+                        'vat' => $options['vat'], 'days' => $item->supply_delivery_days ?? $options['days'],
+                    ])->all(),
+                ];
+            })
+            ->schema(fn (): array => [
+                Hidden::make('signature'),
+                TextInput::make('name')->label('ФИО покупателя')->required()->minLength(5)->maxLength(100),
+                TextInput::make('address')->label('Адрес доставки')->maxLength(100),
+                TextInput::make('expiry')->label('Заявка действует, дней')->integer()->minValue(1)->maxValue(14)->required(),
+                Repeater::make('items')->label('Товары')->addable(false)->deletable(false)->reorderable(false)
+                    ->itemLabel(fn (array $state): ?string => $state['caption'] ?? null)
+                    ->columns(2)->schema([
+                        Hidden::make('id'),
+                        Hidden::make('caption')->dehydrated(false),
+                        Select::make('category')->label('Категория Finshop')->required()->searchable()
+                            ->options(fn (): array => $loadOptions()['categories'])
+                            ->helperText(fn (): ?string => $loadOptions()['categories'] === [] ? 'Справочник Finshop недоступен. Откройте форму позже.' : null),
+                        Select::make('origin')->label('Происхождение')->required()->options(['BY' => 'Беларусь', 'other' => 'Другая страна']),
+                        TextInput::make('vat')->label('НДС, %')->required()->numeric()->minValue(0)->maxValue(100),
+                        TextInput::make('days')->label('Срок доставки, дней')->required()->integer()->minValue(0)->maxValue(90),
+                    ]),
+            ])
+            ->action(function (array $data, Action $action) use ($submission): void {
+                try {
+                    $application = $submission->send($this->record, $data, auth()->id());
+                } catch (\DomainException|\Illuminate\Contracts\Cache\LockTimeoutException $error) {
+                    $this->reloadRecord();
+                    Notification::make()->danger()->title($error instanceof \DomainException
+                        ? $error->getMessage() : 'Заявка уже обрабатывается. Повторите проверку позже.')->send();
+                    $action->halt();
+                }
+                $this->reloadRecord();
+                Notification::make()->success()->title('Finshop №'.$application->number.' · '.$application->status)->send();
+            });
     }
 
     private function reloadRecord(): void

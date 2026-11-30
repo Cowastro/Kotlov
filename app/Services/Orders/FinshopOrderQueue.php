@@ -14,7 +14,11 @@ final class FinshopOrderQueue
 
     public static function status(Order $order): string
     {
-        return $order->finshopApplication?->status ?? 'Без заявки';
+        return $order->finshopApplication?->status ?? match (true) {
+            $order->finshop_send_attempted_at !== null => 'Отправка проверяется',
+            $order->finshop_submission_number !== null => 'Черновик',
+            default => 'Без заявки',
+        };
     }
 
     public static function statusColor(Order $order): string
@@ -52,6 +56,7 @@ final class FinshopOrderQueue
             in_array($application?->status, self::NEGATIVE_STATUSES, true) => 'Уточнить способ оплаты',
             filled($application?->sync_error) => 'Проверить синхронизацию',
             self::needsGoodsCheck($order) => 'Проверить товар',
+            $application === null && filled($order->finshop_submission_number) => 'Проверить отправку заявки',
             $application === null => 'Оформить или привязать заявку',
             $application->hasPositiveStatus() => 'Сверить условия выдачи',
             default => 'Ждём результат Finshop',

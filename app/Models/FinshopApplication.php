@@ -35,6 +35,11 @@ class FinshopApplication extends Model
 
     public function portalUrl(): string
     {
-        return 'https://shop.finshop.by/app/order/details/'.rawurlencode($this->number);
+        return self::detailsUrl($this->number);
+    }
+
+    public static function detailsUrl(string $number): string
+    {
+        return 'https://shop.finshop.by/app/order/details/'.rawurlencode($number);
     }
 }

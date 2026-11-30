@@ -2,14 +2,15 @@
     $order = $getRecord();
     $application = $order->finshopApplication;
     $enabled = app(\App\Services\Orders\FinshopPortal::class)->enabled();
+    $number = $application?->number ?? $order->finshop_submission_number;
 @endphp
 <div class="space-y-2 text-sm">
     <div class="flex flex-wrap items-center gap-x-3 gap-y-2">
         <x-filament::badge :color="$application?->sync_error ? 'warning' : 'gray'">
-            {{ $application?->status ?? 'Заявка не привязана' }}
+            {{ $number ? \App\Services\Orders\FinshopOrderQueue::status($order) : 'Заявка не привязана' }}
         </x-filament::badge>
-        <x-filament::link :href="$application?->portalUrl() ?? \App\Models\FinshopApplication::PORTAL_LIST" target="_blank" rel="noopener noreferrer">
-            {{ $application ? '№ '.$application->number : 'Открыть Finshop' }}
+        <x-filament::link :href="$number ? \App\Models\FinshopApplication::detailsUrl($number) : \App\Models\FinshopApplication::PORTAL_LIST" target="_blank" rel="noopener noreferrer">
+            {{ $number ? '№ '.$number : 'Открыть Finshop' }}
         </x-filament::link>
         <span>{{ number_format((float) ($application?->amount ?? $order->total), 2, ',', ' ') }} BYN</span>
     </div>
