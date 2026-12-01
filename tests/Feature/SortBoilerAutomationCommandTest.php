@@ -371,6 +371,9 @@ class SortBoilerAutomationCommandTest extends TestCase
         $butterflies = $section('zatvory-diskovye');
         $handleValve = $card('Затвор чугунный поворотный дисковый Ру 16 Ду 125 с рукояткой (диск чуг.+EPDM)', $butterflies);
         $switchValve = $card('Затвор чугунный поворотный дисковый Ру 16 Ду 150 ЗПВС FL(w)-3-150-MN-E с ручкой, с 2-мя концев. выключ. A5401 EMAS ГРАНВЭЛ', $butterflies);
+        $evChargers = $section('zaryadnye-stantsii-dlya-elektromobiley');
+        $twinCharger = $card('Зарядная станция НЗС MАКС 2*22 GT', $evChargers);
+        $compactCharger = $card('Зарядная станция НЗС Компакт 7,4 Т', $evChargers);
         $flexGas = $card('Шланг гибкий гофрированный с присоединительными элементами Ру 0,005 МПа Dn 12-гайка/гайка (1/2") 1,0 м (для газа) ZURFLEX', $flex);
 
         $this->artisan('catalog:sort-boiler-automation')->expectsOutputToContain('metric.status=dry_run')->assertSuccessful();
@@ -643,6 +646,11 @@ class SortBoilerAutomationCommandTest extends TestCase
         $this->assertSame('Без покрытия (чёрные)', $value('Покрытие', $steelElbow));
         $this->assertSame('Ду 300', $value('Диаметр (Ду)', $steelCap));
         $this->assertSame('PE-Xa', $value('Материал', $pexXa));
+        $this->assertSame('2 × 22 кВт', $value('Мощность зарядки', $twinCharger));
+        $this->assertSame('2 автомобиля', $value('Количество постов', $twinCharger));
+        $this->assertSame('Розетка и кабель', $value('Подключение', $twinCharger));
+        $this->assertSame('7,4 кВт', $value('Мощность зарядки', $compactCharger));
+        $this->assertSame('Кабель Type 2', $value('Подключение', $compactCharger));
         $this->assertSame('Ду 125', $value('Диаметр (Ду)', $handleValve));
         $this->assertSame('Ру 16', $value('Давление (Ру)', $handleValve));
         $this->assertSame('Рукоятка', $value('Управление', $handleValve));
