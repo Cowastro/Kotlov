@@ -278,6 +278,10 @@ final class BoilerAutomationGroups
                 'Для котла мощностью' => [fn (string $title) => self::fanBoilerPower($title), self::FAN_BOILER_POWERS],
             ],
             ...$pumps,
+            self::HEATER_PARTS => [
+                'Тип' => [['/wi-?fi|bec\//u' => 'Wi-Fi модули', '/блок управления|ech\/tu|bct\//u' => 'Блоки управления', '/шасси|опор|eft\/|bft\/|efa\b/u' => 'Шасси и опоры', '/./u' => 'Прочее'], ['Блоки управления', 'Wi-Fi модули', 'Шасси и опоры', 'Прочее']],
+                'Для серии' => [['/air gate|eft\/ag/u' => 'Electrolux Air Gate Transformer', '/rapid|eft\/r/u' => 'Electrolux Rapid Transformer', '/ech\/tu|transformer/u' => 'Electrolux Transformer', '/evu/u' => 'Ballu Evolution'], ['Electrolux Transformer', 'Electrolux Air Gate Transformer', 'Electrolux Rapid Transformer', 'Ballu Evolution']],
+            ],
             self::FLEX_DUCTS => [
                 'Материал' => [['/нерж/u' => 'Нержавеющая сталь', '/алюмин/u' => 'Алюминий'], ['Алюминий', 'Нержавеющая сталь']],
                 'Диаметр' => [fn (string $title) => preg_match('/[øØ]\s?(\d{2,3})\s?мм/u', $title, $m) ? $m[1].' мм' : null, array_map(fn (int $d) => $d.' мм', [80, 90, 100, 110, 115, 120, 125, 130, 135, 140, 150, 160, 180, 200, 250])],
@@ -2755,6 +2759,8 @@ final class BoilerAutomationGroups
     public const STAINLESS_CORRUGATED = 'gofrirovannye-truby-iz-nerzhaveyushchej-stali';
 
     public const FLEX_DUCTS = 'gibkie-vozduhovody';
+
+    public const HEATER_PARTS = 'komplektuyushchie-dlya-obogrevateley';
 
     public const GAS_HOSES = 'gazovye-shlangi';
 
