@@ -278,6 +278,11 @@ final class BoilerAutomationGroups
                 'Для котла мощностью' => [fn (string $title) => self::fanBoilerPower($title), self::FAN_BOILER_POWERS],
             ],
             ...$pumps,
+            self::STAINLESS_CORRUGATED => [
+                'Диаметр (Ду)' => [fn (string $title) => preg_match('/(?<![\d])(\d{2})\s?[аa](?![a-zа-я])|dn\s?(\d{2})/u', mb_strtolower($title), $m) ? self::dnLabel((int) ($m[1] ?: $m[2])) : null, array_map(fn (int $dn) => self::dnLabel($dn), [10, 12, 13, 15, 16, 18, 20, 25, 32, 40, 50])],
+                'Исполнение' => [['/duo|solarflex/u' => 'Двойная для солнечных коллекторов', '/неотожж/u' => 'Неотожжённая', '/отожж/u' => 'Отожжённая (мягкая)'], ['Отожжённая (мягкая)', 'Неотожжённая', 'Двойная для солнечных коллекторов']],
+                'Оболочка' => [['/в оболочке/u' => 'В защитной оболочке'], ['В защитной оболочке']],
+            ],
             self::MOBILE_AC => [
                 'Площадь помещения' => [fn (string $title) => preg_match('/(?:eacm|bpac)-?\s?0?(\d{1,2})/u', mb_strtolower($title), $m) ? match (true) {
                     (int) $m[1] <= 7 => 'До 20 м² (07)',
@@ -2741,6 +2746,8 @@ final class BoilerAutomationGroups
     public const COMPRESSION_FITTINGS = 'kompressionnye-fitingi';
 
     public const MOBILE_AC = 'mobilnye-kondicionery';
+
+    public const STAINLESS_CORRUGATED = 'gofrirovannye-truby-iz-nerzhaveyushchej-stali';
 
     public const GAS_HOSES = 'gazovye-shlangi';
 
