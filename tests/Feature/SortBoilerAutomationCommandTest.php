@@ -374,6 +374,11 @@ class SortBoilerAutomationCommandTest extends TestCase
         $evChargers = $section('zaryadnye-stantsii-dlya-elektromobiley');
         $twinCharger = $card('Зарядная станция НЗС MАКС 2*22 GT', $evChargers);
         $compactCharger = $card('Зарядная станция НЗС Компакт 7,4 Т', $evChargers);
+        $tanks = $section('kupeli');
+        $pipeTank = $card('Бак печной овальный ТиС Стандарт 60, D115/115 (304)', $tanks);
+        $remoteTank = $card('Бак для воды Ferrum Комфорт (201/1.0) горизонтальный эллипс 95л (выносной, для теплообменника)', $tanks);
+        $wallTank = $card('Бак навесной ТиС Феррит 60 вертикальный (201-0,8)', $tanks);
+        $superheater = $card('ППШ-МБ 430-0,8 L500 D90/160/260 (АЛТ) без завихрителя Штуцера 30 гр', $tanks);
         $flexGas = $card('Шланг гибкий гофрированный с присоединительными элементами Ру 0,005 МПа Dn 12-гайка/гайка (1/2") 1,0 м (для газа) ZURFLEX', $flex);
 
         $this->artisan('catalog:sort-boiler-automation')->expectsOutputToContain('metric.status=dry_run')->assertSuccessful();
@@ -646,6 +651,15 @@ class SortBoilerAutomationCommandTest extends TestCase
         $this->assertSame('Без покрытия (чёрные)', $value('Покрытие', $steelElbow));
         $this->assertSame('Ду 300', $value('Диаметр (Ду)', $steelCap));
         $this->assertSame('PE-Xa', $value('Материал', $pexXa));
+        $this->assertSame('На трубе (самоварные)', $value('Тип', $pipeTank));
+        $this->assertSame('51–60 л', $value('Объём', $pipeTank));
+        $this->assertSame('AISI 304', $value('Сталь', $pipeTank));
+        $this->assertSame('Выносные (для теплообменника)', $value('Тип', $remoteTank));
+        $this->assertSame('Свыше 80 л', $value('Объём', $remoteTank));
+        $this->assertSame('AISI 201', $value('Сталь', $remoteTank));
+        $this->assertSame('Навесные', $value('Тип', $wallTank));
+        $this->assertSame('Пароперегреватели', $value('Тип', $superheater));
+        $this->assertNull($value('Объём', $superheater));
         $this->assertSame('2 × 22 кВт', $value('Мощность зарядки', $twinCharger));
         $this->assertSame('2 автомобиля', $value('Количество постов', $twinCharger));
         $this->assertSame('Розетка и кабель', $value('Подключение', $twinCharger));

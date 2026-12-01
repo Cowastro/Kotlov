@@ -278,6 +278,11 @@ final class BoilerAutomationGroups
                 'Для котла мощностью' => [fn (string $title) => self::fanBoilerPower($title), self::FAN_BOILER_POWERS],
             ],
             ...$pumps,
+            self::BATH_TANKS => [
+                'Тип' => [['/пароперегрев|^ппш/u' => 'Пароперегреватели', '/^труба/u' => 'Прочее', '/навесн/u' => 'Навесные', '/выносн|регистр|теплообменник|контур|горизонтальн/u' => 'Выносные (для теплообменника)', '/./u' => 'На трубе (самоварные)'], ['На трубе (самоварные)', 'Выносные (для теплообменника)', 'Навесные', 'Пароперегреватели', 'Прочее']],
+                'Объём' => [fn (string $title) => self::tankVolume($title), ['До 50 л', '51–60 л', '61–70 л', '71–80 л', 'Свыше 80 л']],
+                'Сталь' => [['/aisi\s?430|\(430\)|феррит|\b430\b/u' => 'AISI 430', '/aisi\s?304|\(304\)|\b304\b/u' => 'AISI 304', '/201/u' => 'AISI 201'], ['AISI 304', 'AISI 430', 'AISI 201']],
+            ],
             self::EV_CHARGERS => [
                 'Мощность зарядки' => [fn (string $title) => preg_match('/(2\*)?(7,4|11|22)\s?[a-zа-я]/u', mb_strtolower($title), $m) ? ($m[1] ? '2 × ' : '').$m[2].' кВт' : null, ['3,7 кВт', '7,4 кВт', '11 кВт', '22 кВт', '2 × 22 кВт']],
                 'Количество постов' => [['/2\*/u' => '2 автомобиля', '/./u' => '1 автомобиль'], ['1 автомобиль', '2 автомобиля']],
@@ -2789,6 +2794,26 @@ final class BoilerAutomationGroups
     public const BUTTERFLY_VALVES = 'zatvory-diskovye';
 
     public const EV_CHARGERS = 'zaryadnye-stantsii-dlya-elektromobiley';
+
+    public const BATH_TANKS = 'kupeli';
+
+    /** Volume of a stove water tank: «55л», «60 л», «БАЙКАЛ 70», «Стандарт 100», «V80». */
+    public static function tankVolume(string $title): ?string
+    {
+        $t = mb_strtolower($title);
+        if (! str_contains($t, 'бак') || ! preg_match('/(\d{2,3})\s?л(?![а-я])|(?:байкал|цеппелин|стандарт|феррит|парус|овальный|v)\s?(\d{2,3})(?!\d)/u', $t, $m)) {
+            return null;
+        }
+        $v = (int) ($m[1] ?: $m[2]);
+
+        return match (true) {
+            $v <= 50 => 'До 50 л',
+            $v <= 60 => '51–60 л',
+            $v <= 70 => '61–70 л',
+            $v <= 80 => '71–80 л',
+            default => 'Свыше 80 л',
+        };
+    }
 
     public const GAS_HOSES = 'gazovye-shlangi';
 
