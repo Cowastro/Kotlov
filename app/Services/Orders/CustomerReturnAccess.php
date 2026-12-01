@@ -6,11 +6,57 @@ use App\Models\Order;
 use App\Models\OrderReturn;
 use App\Models\User;
 use App\Services\Telephony\PhoneNumber;
+use Carbon\CarbonInterface;
 use Illuminate\Http\Request;
+use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\URL;
 
 class CustomerReturnAccess
 {
+    public function canShare(Order $order): bool
+    {
+        return OrderReturn::allowsRequest($order) && filled($order->evropochta_tracking_number);
+    }
+
+    public function managerLink(Order $order, ?CarbonInterface $expiresAt = null): string
+    {
+        abort_unless($this->canShare($order), 404);
+        $path = URL::temporarySignedRoute('customer-returns.guest', $expiresAt ?? now()->addDay(), [
+            'order' => $order->id, 'method' => 'manager', 'proof' => $this->proof($order, 'manager'),
+        ], absolute: false);
+
+        return rtrim(config('app.url'), '/').$path;
+    }
+
+    public function shortManagerLink(Order $order): string
+    {
+        abort_unless($this->canShare($order), 404);
+        $data = pack('NN', $order->id, now()->addDay()->timestamp);
+        $token = strtr(base64_encode($data.$this->shortSignature($order, $data)), '+/', '-_');
+
+        return rtrim(config('app.url'), '/').'/v/'.$token;
+    }
+
+    public function openShortManagerLink(string $token): string
+    {
+        abort_unless(preg_match('/^[A-Za-z0-9_-]{32}$/D', $token), 404);
+        $decoded = base64_decode(strtr($token, '-_', '+/'), true);
+        abort_unless(is_string($decoded) && strlen($decoded) === 24, 404);
+        $data = substr($decoded, 0, 8);
+        ['order' => $id, 'expiry' => $expiry] = unpack('Norder/Nexpiry', $data);
+        abort_if($expiry < now()->timestamp, 404);
+        $order = Order::findOrFail($id);
+        abort_unless(hash_equals($this->shortSignature($order, $data), substr($decoded, 8)), 404);
+
+        return $this->managerLink($order, Carbon::createFromTimestamp($expiry));
+    }
+
+    private function shortSignature(Order $order, string $data): string
+    {
+        return substr(hash_hmac('sha256', 'return-sms|'.$data.'|'.$this->proof($order, 'manager'), config('app.key'), true), 0, 16);
+    }
+
     public function phone(?string $value): ?string
     {
         return PhoneNumber::normalize(PhoneNumber::format($value));
@@ -18,7 +64,10 @@ class CustomerReturnAccess
 
     public function proof(Order $order, string $method): string
     {
-        $contact = $method === 'phone' ? $this->phone($order->customer_phone) : $order->customer_email;
+        $contact = match ($method) {
+            'phone', 'manager' => $this->phone($order->customer_phone),
+            default => $order->customer_email,
+        };
 
         return hash_hmac('sha256', implode('|', [$method, $order->id, $contact, $order->evropochta_tracking_number]), config('app.key'));
     }

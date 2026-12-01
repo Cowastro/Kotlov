@@ -191,11 +191,16 @@ class OrderInfolist
 
                     Section::make('Возврат через Европочту')
                         ->icon('heroicon-o-arrow-uturn-left')->columnSpanFull()->compact()
-                        ->visible(fn (Order $record): bool => $record->latestCustomerReturn !== null)
+                        ->visible(fn (Order $record): bool => $record->latestCustomerReturn !== null
+                            || (\App\Models\OrderReturn::allowsRequest($record) && filled($record->evropochta_tracking_number)
+                                && \App\Filament\Resources\Orders\OrderResource::canEdit($record)))
                         ->schema([
                             ViewEntry::make('customer_return')->hiddenLabel()
+                                ->visible(fn (Order $record): bool => $record->latestCustomerReturn !== null)
                                 ->view('filament.resources.orders.customer-returns'),
                             \Filament\Schemas\Components\Actions::make([
+                                \App\Filament\Resources\Orders\Actions\ManageCustomerReturn::shareLink(),
+                                \App\Filament\Resources\Orders\Actions\ManageCustomerReturn::sendLink(),
                                 \App\Filament\Resources\Orders\Actions\ManageCustomerReturn::issueLabel(),
                                 \App\Filament\Resources\Orders\Actions\ManageCustomerReturn::mark('rejected', 'Отклонить заявку', 'requested'),
                                 \App\Filament\Resources\Orders\Actions\ManageCustomerReturn::mark('received', 'Подтвердить приём товара', 'ready'),

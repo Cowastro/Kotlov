@@ -4,7 +4,10 @@ namespace App\Filament\Resources\Orders\Actions;
 
 use App\Filament\Resources\Orders\OrderResource;
 use App\Models\Order;
+use App\Models\OrderReturn;
 use App\Services\Orders\CustomerOrderReturns;
+use App\Services\Orders\CustomerReturnAccess;
+use App\Services\Orders\CustomerReturnSms;
 use App\Services\Shipping\EvropochtaRecipient;
 use App\Services\Shipping\EvropochtaShipmentException;
 use Filament\Actions\Action;
@@ -15,9 +18,46 @@ use Filament\Forms\Components\Textarea;
 use Filament\Forms\Components\TextInput;
 use Filament\Notifications\Notification;
 use Filament\Schemas\Components\Grid;
+use RuntimeException;
 
 class ManageCustomerReturn
 {
+    public static function shareLink(): Action
+    {
+        return Action::make('shareCustomerReturnLink')
+            ->label('Ссылка на возврат')->icon('heroicon-o-link')
+            ->authorize(fn (Order $record): bool => OrderResource::canEdit($record))
+            ->visible(fn (Order $record): bool => OrderReturn::allowsRequest($record) && filled($record->evropochta_tracking_number))
+            ->modalHeading('Ссылка для клиента')
+            ->modalDescription('Ссылка действует 24 часа. Передайте её покупателю в вашем диалоге.')
+            ->modalContent(fn (Order $record) => view('filament.resources.orders.customer-return-link', [
+                'url' => app(CustomerReturnAccess::class)->managerLink($record),
+            ]))
+            ->modalSubmitAction(false)
+            ->modalCancelActionLabel('Закрыть');
+    }
+
+    public static function sendLink(): Action
+    {
+        return Action::make('sendCustomerReturnSms')
+            ->label('Отправить ссылку по СМС')->icon('heroicon-o-chat-bubble-left-ellipsis')
+            ->authorize(fn (Order $record): bool => OrderResource::canEdit($record))
+            ->visible(fn (Order $record): bool => app(CustomerReturnAccess::class)->canShare($record) && filled($record->customer_phone))
+            ->requiresConfirmation()
+            ->modalDescription(fn (Order $record): string => 'Отправим ссылку на форму возврата на номер '.$record->customer_phone.' из заказа.')
+            ->modalSubmitActionLabel('Отправить СМС')
+            ->action(function (Order $record, CustomerReturnSms $sms, Action $action): void {
+                try {
+                    $sms->send($record);
+                } catch (RuntimeException $error) {
+                    Notification::make()->danger()->title($error->getMessage())->send();
+                    $action->halt();
+                }
+                $record->unsetRelation('statusSms');
+                Notification::make()->success()->title('СМС принято сервисом отправки')->send();
+            });
+    }
+
     public static function bankDetails(): Action
     {
         return Action::make('customerReturnBankDetails')->label('Реквизиты для выплаты')

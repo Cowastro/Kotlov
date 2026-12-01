@@ -5,6 +5,7 @@ namespace Tests\Feature;
 use App\Filament\Resources\Orders\Pages\ViewOrder;
 use App\Models\Order;
 use App\Models\User;
+use App\Services\Orders\CustomerReturnAccess;
 use App\Services\SmsByClient;
 use Filament\Actions\Testing\TestAction;
 use Filament\Facades\Filament;
@@ -167,6 +168,46 @@ class CustomerOrderReturnTest extends TestCase
         $this->get($link)->assertOk()->assertHeader('Referrer-Policy', 'no-referrer')->assertSeeText('Отправить заявку');
         $order->update(['customer_email' => 'changed@example.test']);
         $this->get($link)->assertNotFound();
+    }
+
+    public function test_manager_can_copy_or_send_return_link_without_creating_a_shipment(): void
+    {
+        config(['app.url' => 'https://kotlov.by', 'services.evropochta.token' => null, 'services.sms_by.alphaname_id' => 'test-sender']);
+        [$order] = $this->makeOrder();
+        $order->update(['customer_email' => null]);
+        $smsText = null;
+        $this->mock(SmsByClient::class, function ($mock) use (&$smsText): void {
+            $mock->shouldReceive('configuredForSms')->andReturn(true);
+            $mock->shouldReceive('sendSms')->once()->with('375291234567', 'test-sender', \Mockery::on(function ($text) use (&$smsText): bool {
+                $smsText = $text;
+
+                return mb_strlen($text, 'UTF-8') <= 70 && str_contains($text, 'https://kotlov.by/v/');
+            }))->andReturn('return-sms-test');
+        });
+        $manager = User::factory()->create(['role' => 'admin', 'is_active' => true]);
+        Filament::setCurrentPanel(Filament::getPanel('admin'));
+        $page = Livewire::actingAs($manager)->test(ViewOrder::class, ['record' => $order->id])
+            ->assertSee('Ссылка на возврат')->assertSee('Отправить ссылку по СМС');
+        $copyAction = TestAction::make('shareCustomerReturnLink')->schemaComponent('customerReturnActions', 'infolist');
+        $page->mountAction($copyAction)->assertActionMounted($copyAction);
+        $this->assertStringContainsString('Ссылка на форму возврата', $page->instance()->getMountedAction()->getModalContent()->render());
+        $this->assertNull($smsText);
+        $page->call('unmountAction')
+            ->callAction(TestAction::make('sendCustomerReturnSms')->schemaComponent('customerReturnActions', 'infolist'))
+            ->assertHasNoActionErrors();
+        $this->assertDatabaseHas('order_status_sms', [
+            'order_id' => $order->id, 'order_status' => 'customer_return', 'sms_id' => 'return-sms-test', 'state' => 'accepted',
+        ]);
+        $this->assertNotNull($smsText);
+        $this->assertFalse($order->customerReturns()->exists());
+        auth()->logout();
+        $short = substr($smsText, strlen('KOTLOV: Возврат '));
+        $long = $this->get($short)->assertRedirect()->headers->get('Location');
+        $this->get($long)->assertOk()->assertSeeText('Отправить заявку');
+        $copy = app(CustomerReturnAccess::class)->managerLink($order);
+        $this->get($copy)->assertOk()->assertSeeText('Реквизиты для перевода на счёт');
+        $this->travel(25)->hours();
+        $this->get($short)->assertNotFound();
     }
 
     private function makeOrder(string $status = 'delivered'): array
