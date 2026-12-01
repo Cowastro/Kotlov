@@ -5,11 +5,13 @@ namespace Tests\Feature;
 use App\Filament\Resources\Orders\Pages\ViewOrder;
 use App\Models\Order;
 use App\Models\User;
+use App\Services\SmsByClient;
 use Filament\Actions\Testing\TestAction;
 use Filament\Facades\Filament;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\Client\Request;
 use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Facades\Mail;
 use Livewire\Livewire;
 use Tests\TestCase;
 
@@ -92,6 +94,73 @@ class CustomerOrderReturnTest extends TestCase
 
         $this->actingAs($customer)->get(route('account.orders.show', $order))->assertOk()->assertDontSeeText('Вернуть товар');
         $this->post(route('account.orders.returns.store', $order), [])->assertNotFound();
+    }
+
+    public function test_order_without_email_uses_sms_and_keeps_bank_details_encrypted(): void
+    {
+        config(['services.sms_by.enabled' => true, 'services.evropochta.token' => null]);
+        $this->mock(SmsByClient::class, function ($mock): void {
+            $mock->shouldReceive('configuredForSms')->andReturn(false);
+            $mock->shouldReceive('sendVerificationCode')->once()->with('375291234567')
+                ->andReturn(['code' => '347568', 'sms_id' => 'sms-test']);
+        });
+        [$order, $customer] = $this->makeOrder();
+        $order->update(['customer_email' => null, 'user_id' => null]);
+        $this->actingAs($customer);
+        $start = [
+            'order_number' => $order->number, 'tracking_number' => $order->evropochta_tracking_number,
+            'access_method' => 'phone', 'phone' => '8 (029) 123-45-67',
+        ];
+        $this->get(route('customer-returns.index'))->assertOk()->assertSeeText('Условия возврата');
+        $this->get(route('customer-returns.guest', $order))->assertForbidden();
+        $this->post(route('customer-returns.send-access'), $start)->assertSessionHas('return_sms_sent');
+        $this->post(route('customer-returns.confirm-phone'), ['phone_code' => '000000'])->assertSessionHasErrors('phone_code');
+        $verified = $this->post(route('customer-returns.confirm-phone'), ['phone_code' => '347568']);
+        $verified->assertRedirect();
+        $link = $verified->headers->get('Location');
+        $this->assertNotNull($customer->fresh()->phone_verified_at);
+        $this->assertSame('375291234567', $customer->fresh()->phone);
+        $this->get($link)->assertOk()->assertSeeText('IBAN белорусского счёта');
+
+        $iban = 'BY13NBRB3600900000002Z00AB00';
+        $data = [
+            'reason' => 'Просьба о возврате', 'quantities' => [$order->items()->value('id') => 1],
+            'refund_holder' => 'Иван Иванов', 'refund_iban' => $iban,
+        ];
+        $this->post($link, array_replace($data, ['refund_iban' => 'BY00NBRB3600900000002Z00AB00']))
+            ->assertSessionHasErrors('refund_iban')->assertSessionMissing('_old_input.refund_iban');
+        $this->post($link, $data)->assertRedirect();
+        $return = $order->customerReturns()->sole();
+        $this->assertSame($iban, $return->refund_bank_details['iban']);
+        $this->assertStringNotContainsString($iban, $return->getRawOriginal('refund_bank_details'));
+        $this->get($link)->assertOk()->assertSeeText('Заявка на возврат принята')->assertDontSeeText($iban);
+        $this->flushSession();
+        $this->get($link)->assertNotFound();
+    }
+
+    public function test_email_access_is_sent_only_for_matching_order_and_track(): void
+    {
+        config(['services.evropochta.token' => null]);
+        [$order] = $this->makeOrder();
+        $order->update(['customer_email' => 'return@example.test']);
+        $link = null;
+        Mail::shouldReceive('raw')->once()->withArgs(function (string $body, callable $configure) use (&$link): bool {
+            preg_match('~https?://\S+~', $body, $matches);
+            $link = $matches[0] ?? null;
+            $message = new \Illuminate\Mail\Message(new \Symfony\Component\Mime\Email);
+            $configure($message);
+
+            return $message->getSymfonyMessage()->getTo()[0]->getAddress() === 'return@example.test';
+        });
+        $access = ['order_number' => $order->number, 'tracking_number' => self::TRACK, 'access_method' => 'email'];
+        $this->post(route('customer-returns.send-access'), $access)->assertSessionHas('return_access_sent');
+        $this->assertNull($link);
+        $access['tracking_number'] = $order->evropochta_tracking_number;
+        $this->post(route('customer-returns.send-access'), $access)->assertSessionHas('return_access_sent');
+        $this->assertNotNull($link);
+        $this->get($link)->assertOk()->assertHeader('Referrer-Policy', 'no-referrer')->assertSeeText('Отправить заявку');
+        $order->update(['customer_email' => 'changed@example.test']);
+        $this->get($link)->assertNotFound();
     }
 
     private function makeOrder(string $status = 'delivered'): array

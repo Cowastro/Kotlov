@@ -199,6 +199,7 @@ class OrderInfolist
                                 \App\Filament\Resources\Orders\Actions\ManageCustomerReturn::issueLabel(),
                                 \App\Filament\Resources\Orders\Actions\ManageCustomerReturn::mark('rejected', 'Отклонить заявку', 'requested'),
                                 \App\Filament\Resources\Orders\Actions\ManageCustomerReturn::mark('received', 'Подтвердить приём товара', 'ready'),
+                                \App\Filament\Resources\Orders\Actions\ManageCustomerReturn::bankDetails(),
                                 \App\Filament\Resources\Orders\Actions\ManageCustomerReturn::mark('refunded', 'Отметить выплату', 'received'),
                                 \App\Filament\Resources\Orders\Actions\ManageCustomerReturn::mark('closed', 'Закрыть без выплаты', 'received'),
                             ])->key('customerReturnActions'),

@@ -18,15 +18,16 @@ class OrderReturn extends Model
     ];
 
     protected $fillable = [
-        'status', 'items', 'reason', 'branch_id', 'branch_label', 'tracking_number', 'label_signature', 'shop_pays_shipping',
+        'status', 'items', 'reason', 'refund_bank_details', 'branch_id', 'branch_label', 'tracking_number', 'label_signature', 'shop_pays_shipping',
         'approved_at', 'approved_by', 'received_at', 'received_by', 'refund_amount', 'refund_reference',
         'closed_at', 'closed_by', 'resolution',
     ];
 
-    protected $hidden = ['label_signature', 'refund_reference'];
+    protected $hidden = ['label_signature', 'refund_reference', 'refund_bank_details'];
 
     protected $casts = [
         'items' => 'array',
+        'refund_bank_details' => 'encrypted:array',
         'shop_pays_shipping' => 'boolean',
         'refund_amount' => 'decimal:2',
         'approved_at' => 'datetime',

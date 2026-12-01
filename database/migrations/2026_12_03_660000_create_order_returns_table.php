@@ -14,6 +14,7 @@ return new class extends Migration
             $table->string('status', 24)->index();
             $table->json('items');
             $table->text('reason');
+            $table->text('refund_bank_details')->nullable();
             $table->unsignedBigInteger('branch_id')->nullable();
             $table->string('branch_label')->nullable();
             $table->string('tracking_number', 20)->nullable()->unique();

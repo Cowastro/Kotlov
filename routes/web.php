@@ -538,6 +538,15 @@ Route::permanentRedirect('/akcii/kotlov-xo-ceramic-pro', '/pelletnye-gorelki/pel
 Route::get('/akcii/kotlov-xo-evo-26', [PromotionController::class, 'xoEvo26'])->name('promotions.xo-evo-26');
 Route::get('/akcii/hotta-ceramik-20-30', [PromotionController::class, 'hottaCeramik'])->name('promotions.hotta-ceramik');
 Route::view('/dostavka', 'pages.dostavka');
+Route::view('/vozvrat', 'pages.customer-returns')->name('customer-returns.index');
+Route::post('/vozvrat/dostup', [\App\Http\Controllers\CustomerReturnController::class, 'sendAccess'])
+    ->middleware('throttle:5,1')->name('customer-returns.send-access');
+Route::post('/vozvrat/kod', [\App\Http\Controllers\CustomerReturnController::class, 'confirmPhone'])
+    ->middleware('throttle:8,1')->name('customer-returns.confirm-phone');
+Route::match(['get', 'post'], '/vozvrat/zayavka/{order}', [\App\Http\Controllers\CustomerReturnController::class, 'guest'])
+    ->whereNumber('order')->middleware(['signed:relative', 'throttle:15,1'])->name('customer-returns.guest');
+Route::get('/vozvrat/zayavka/{order}/{return}/etiketka', [\App\Http\Controllers\CustomerReturnController::class, 'label'])
+    ->whereNumber(['order', 'return'])->middleware(['signed:relative', 'throttle:12,1'])->name('customer-returns.guest-label');
 Route::get('/dostavka/evropochta/zord-ugs-02', \App\Http\Controllers\ProductDeliveryEstimateController::class)
     ->middleware('throttle:30,1')->name('product.delivery-estimate');
 Route::get('/dostavka/evropochta', \App\Http\Controllers\EvropochtaCalculatorController::class)

@@ -9,6 +9,7 @@ use App\Services\Shipping\EvropochtaRecipient;
 use App\Services\Shipping\EvropochtaShipmentException;
 use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Http\Request;
 use Illuminate\Validation\ValidationException;
 use RuntimeException;
 
@@ -39,6 +40,35 @@ class CustomerOrderReturns
         return $order->items->mapWithKeys(fn ($item) => [
             $item->id => max(0, (int) $item->quantity - (int) $quantities->get($item->id)),
         ])->all();
+    }
+
+    public function validateRequest(Request $request): array
+    {
+        $iban = $request->input('refund_iban');
+        if (is_string($iban)) {
+            $request->merge(['refund_iban' => strtoupper(preg_replace('/\s+/', '', $iban)) ?: null]);
+        }
+
+        return $request->validate([
+            'reason' => ['required', 'string', 'max:1500'],
+            'branch_id' => ['nullable', 'integer', 'min:1'],
+            'quantities' => ['required', 'array'],
+            'quantities.*' => ['nullable', 'integer', 'min:0'],
+            'refund_holder' => ['nullable', 'required_with:refund_iban', 'string', 'max:150'],
+            'refund_iban' => ['bail', 'nullable', 'required_with:refund_holder', 'string', 'regex:/^BY[0-9]{2}[A-Z]{4}[0-9]{4}[A-Z0-9]{16}$/D',
+                function (string $attribute, string $value, \Closure $fail): void {
+                    $remainder = 0;
+                    foreach (str_split(substr($value, 4).substr($value, 0, 4)) as $character) {
+                        $remainder = ctype_digit($character)
+                            ? ($remainder * 10 + (int) $character) % 97
+                            : ($remainder * 100 + ord($character) - 55) % 97;
+                    }
+                    if ($remainder !== 1) {
+                        $fail('Проверьте контрольные цифры IBAN.');
+                    }
+                },
+            ],
+        ], ['refund_iban.regex' => 'Укажите белорусский IBAN из 28 символов.']);
     }
 
     public function submit(Order $order, array $data): void
@@ -75,6 +105,9 @@ class CustomerOrderReturns
 
             $order->customerReturns()->create([
                 'status' => 'requested', 'items' => $items, 'reason' => $data['reason'],
+                'refund_bank_details' => filled($data['refund_iban'] ?? null)
+                    ? ['iban' => $data['refund_iban'], 'holder' => $data['refund_holder']]
+                    : null,
                 'branch_id' => $branch, 'branch_label' => $label,
             ]);
         });

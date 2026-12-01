@@ -153,6 +153,7 @@
                                 ];
                             @endphp
 
+                            <a class="tf-btn btn-white btn-stroke mb-3" href="{{ route('customer-returns.index') }}">Возврат по номеру заказа и телефону</a>
                             @if ($orders->count() > 0)
                                 <div class="account-orders-list">
                                     @foreach ($orders as $order)

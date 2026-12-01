@@ -1,5 +1,6 @@
 <section class="order-card mb-24" id="order-return" aria-labelledby="order-return-heading">
     <h5 class="mb-20" id="order-return-heading">Возврат через Европочту</h5>
+    <p class="mb-3">Заказ {{ $order->number }}@if ($order->evropochta_tracking_number) · трек доставки {{ $order->evropochta_tracking_number }}@endif</p>
     @if (session('order_return_label'))
         <p class="order-payment-note" role="status">{{ session('order_return_label') }}</p>
     @endif
@@ -17,7 +18,7 @@
             @endif
             @if ($returnRequest->status === 'ready')
                 <p class="mb-2">Упакуйте товар и сдайте посылку в отделении {{ $returnRequest->branch_label }}. Доставку оплачивает {{ $returnRequest->shop_pays_shipping ? 'магазин' : 'покупатель' }}.</p>
-                <a class="tf-btn btn-white btn-stroke mt-2" href="{{ route('account.orders.returns.label', [$order, $returnRequest]) }}">Скачать этикетку</a>
+                <a class="tf-btn btn-white btn-stroke mt-2" href="{{ $returnLabelUrls[$returnRequest->id] ?? route('account.orders.returns.label', [$order, $returnRequest]) }}">Скачать этикетку</a>
             @endif
             @if ($returnRequest->refund_amount)
                 <p>Возвращено {{ number_format((float) $returnRequest->refund_amount, 2, ',', ' ') }} BYN · {{ $returnRequest->closed_at->format('d.m.Y') }}</p>
@@ -29,7 +30,7 @@
     @endforeach
 
     @if ($showReturnForm)
-        <form method="POST" action="{{ route('account.orders.returns.store', $order) }}">
+        <form method="POST" action="{{ $returnSubmitUrl ?? route('account.orders.returns.store', $order) }}">
             @csrf
             @if ($errors->any())
                 <ul role="alert" class="order-payment-note order-payment-note--error mb-3">
@@ -60,9 +61,18 @@
             @endif
             <label class="form-label" for="return-reason">Причина возврата</label>
             <textarea required class="form-control mb-3" id="return-reason" name="reason" rows="3" maxlength="1500">{{ old('reason') }}</textarea>
+            <fieldset class="mb-3">
+                <legend class="fs-6">Реквизиты для перевода на счёт</legend>
+                <p class="mb-2">Заполните оба поля, если согласован банковский перевод. Для возврата исходным способом оставьте поля пустыми.</p>
+                <label class="form-label" for="return-holder">ФИО владельца счёта</label>
+                <input class="form-control mb-2" id="return-holder" name="refund_holder" type="text" maxlength="150" autocomplete="off">
+                <label class="form-label" for="return-iban">IBAN белорусского счёта</label>
+                <input class="form-control" id="return-iban" name="refund_iban" type="text" maxlength="40" autocapitalize="characters" spellcheck="false" autocomplete="off">
+            </fieldset>
             <button type="submit" class="tf-btn animate-btn">Отправить заявку</button>
         </form>
     @elseif ($returnQuantities !== [])
         <a class="tf-btn btn-white btn-stroke" href="{{ route('account.orders.show', [$order, 'return' => 1]) }}#order-return">Вернуть товар</a>
+        <a class="ms-2 text-decoration-underline" href="{{ route('customer-returns.index') }}">Условия возврата</a>
     @endif
 </section>

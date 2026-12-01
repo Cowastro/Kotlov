@@ -122,7 +122,7 @@ Route::get('/sitemap.xml', function (Request $request) {
         };
 
         foreach ([
-            '/', '/about', '/dostavka', '/reviews', '/catalog', '/regions', '/regions/news',
+            '/', '/about', '/dostavka', '/vozvrat', '/reviews', '/catalog', '/regions', '/regions/news',
             '/brands', '/akcii', '/akcii/kotlov-xo-evo-26', '/akcii/hotta-ceramik-20-30', '/contacts', '/installers', '/become-installer',
             '/montazh-teplovyh-nasosov', '/montazh-kaminov', '/partners', '/suppliers', '/baza-znaniy', '/baza-znaniy/belomo-kata-skat-oboznacheniya', '/faq', '/privacy', '/blog',
             '/teplovye-nasosy-r290', '/teplovye-nasosy-dlya-radiatorov',

@@ -18,6 +18,20 @@ use Filament\Schemas\Components\Grid;
 
 class ManageCustomerReturn
 {
+    public static function bankDetails(): Action
+    {
+        return Action::make('customerReturnBankDetails')->label('Реквизиты для выплаты')
+            ->authorize(fn (Order $record): bool => OrderResource::canEdit($record))
+            ->visible(fn (Order $record): bool => $record->latestCustomerReturn?->status === 'received'
+                && filled($record->latestCustomerReturn->getRawOriginal('refund_bank_details')))
+            ->modalDescription('Сверьте получателя с заявкой и согласованным способом возврата.')
+            ->modalContent(fn (Order $record) => view('filament.resources.orders.customer-return-bank-details', [
+                'details' => $record->latestCustomerReturn->refund_bank_details,
+            ]))
+            ->modalSubmitAction(false)
+            ->modalCancelActionLabel('Закрыть');
+    }
+
     public static function issueLabel(): Action
     {
         return self::action('createReturnLabel', 'Оформить обратную посылку', 'requested')

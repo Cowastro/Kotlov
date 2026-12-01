@@ -48,13 +48,7 @@ class AccountOrderController extends Controller
     public function requestReturn(Request $request, Order $order, CustomerOrderReturns $returns)
     {
         abort_unless((int) $order->user_id === (int) $request->user()->id && OrderReturn::allowsRequest($order), 404);
-        $data = $request->validate([
-            'reason' => ['required', 'string', 'max:1500'],
-            'branch_id' => ['nullable', 'integer', 'min:1'],
-            'quantities' => ['required', 'array'],
-            'quantities.*' => ['nullable', 'integer', 'min:0'],
-        ]);
-        $returns->submit($order, $data);
+        $returns->submit($order, $returns->validateRequest($request));
 
         return redirect(route('account.orders.show', $order).'#order-return');
     }

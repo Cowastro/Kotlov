@@ -67,5 +67,5 @@ return Application::configure(basePath: dirname(__DIR__))
         ]);
     })
     ->withExceptions(function (Exceptions $exceptions) {
-        //
+        $exceptions->dontFlash(['refund_iban', 'refund_holder', 'phone_code']);
     })->create();
