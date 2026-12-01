@@ -278,6 +278,11 @@ final class BoilerAutomationGroups
                 'Для котла мощностью' => [fn (string $title) => self::fanBoilerPower($title), self::FAN_BOILER_POWERS],
             ],
             ...$pumps,
+            self::BUTTERFLY_VALVES => [
+                'Диаметр (Ду)' => [fn (string $title) => self::ballValveDn($title), array_map(fn (int $dn) => self::dnLabel($dn), self::BALL_DNS)],
+                'Давление (Ру)' => [['/ру 6(?!\d)/u' => 'Ру 6', '/ру 10(?!\d)/u' => 'Ру 10', '/ру 16(?!\d)/u' => 'Ру 16', '/ру 25(?!\d)/u' => 'Ру 25'], ['Ру 6', 'Ру 10', 'Ру 16', 'Ру 25']],
+                'Управление' => [['/концев/u' => 'Рукоятка с концевыми выключателями', '/рукоят|ручк/u' => 'Рукоятка', '/редуктор/u' => 'Редуктор'], ['Рукоятка', 'Рукоятка с концевыми выключателями', 'Редуктор']],
+            ],
             self::WATER_TAPS => [
                 'Тип' => [['/стир/u' => 'Для стиральной машины', '/углов/u' => 'Угловые установочные', '/садов/u' => 'Садовые', '/водоразборн/u' => 'Водоразборные настенные', '/./u' => 'Вентильные прямые'], ['Водоразборные настенные', 'Садовые', 'Угловые установочные', 'Для стиральной машины', 'Вентильные прямые']],
                 'Резьба' => [fn (string $title) => preg_match('/(1\/2|3\/4|1)"/u', $title, $m) ? $m[1].'"' : null, ['1/2"', '3/4"', '1"']],
@@ -2775,6 +2780,8 @@ final class BoilerAutomationGroups
     public const TOWEL_RAILS = 'polotentsesushiteli';
 
     public const WATER_TAPS = 'vodorazbornye-krany';
+
+    public const BUTTERFLY_VALVES = 'zatvory-diskovye';
 
     public const GAS_HOSES = 'gazovye-shlangi';
 
