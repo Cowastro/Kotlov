@@ -78,4 +78,21 @@ class CreateKgElektronikCardsCommandTest extends TestCase
         $this->assertSame('POL-FANS RMS 120 B', $offer->supplier_name);
         $this->assertEqualsWithDelta(207 / 1.23 * 0.7335 * 1.12 * 1.2, (float) $offer->price_byn, 0.01);
     }
+
+    public function test_m_plus_m_blowers_take_the_discounted_net_price_as_purchase(): void
+    {
+        Category::query()->firstOrCreate(['slug' => 'ventilyatory-nadduva'], ['name' => 'Вентиляторы наддува', 'parent_id' => 0, 'is_active' => true]);
+        Supplier::query()->updateOrCreate(['code' => 'sanbusinessgroup'], ['name' => 'ООО «СанБизнесГруп»', 'currency' => 'BYN', 'is_active' => true]);
+
+        $this->artisan('catalog:create-sbg-brand-cards', ['file' => 'database/data/mplusm_fans_2026.json', '--apply' => true])
+            ->expectsOutputToContain('metric.kg_elektronik.created=3')
+            ->assertSuccessful();
+
+        $fan = Product::query()->where('sku', 'MPLUSM-WPA-160')->sole();
+        $this->assertSame('Вентилятор наддува M PLUS M WPA 160 (620 м³/ч)', $fan->name);
+        $this->assertSame('m-plus-m', $fan->brand->slug);
+        $this->assertSame(649.0, (float) $fan->price);
+        $this->assertFileExists(public_path($fan->images[0]));
+        $this->assertEqualsWithDelta(232 * 0.7335 * 1.12 * 1.2, (float) SupplierProduct::query()->where('product_id', $fan->id)->sole()->price_byn, 0.01);
+    }
 }
