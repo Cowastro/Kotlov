@@ -357,6 +357,10 @@ class SortBoilerAutomationCommandTest extends TestCase
         $flexDucts = $section('gibkie-vozduhovody');
         $aluDuct = $card('Воздуховод гибкий алюминиевый Ø130 мм, 3 м', $flexDucts);
         $steelDuct = $card('Воздуховод гофрированный из нержавеющей стали Ø80 мм', $flexDucts);
+        $heaterParts = $section('komplektuyushchie-dlya-obogrevateley');
+        $controlUnit = $card('Блок управления Electrolux ECH/TUE3 Transformer Electronic', $heaterParts);
+        $airGateFeet = $card('Комплект шасси Electrolux Air Gate Transformer EFT/AG2', $heaterParts);
+        $balluWifi = $card('Ballu Smart Wi-Fi BEC/WF-01 съёмный управляющий модуль', $heaterParts);
         $flexGas = $card('Шланг гибкий гофрированный с присоединительными элементами Ру 0,005 МПа Dn 12-гайка/гайка (1/2") 1,0 м (для газа) ZURFLEX', $flex);
 
         $this->artisan('catalog:sort-boiler-automation')->expectsOutputToContain('metric.status=dry_run')->assertSuccessful();
@@ -629,6 +633,11 @@ class SortBoilerAutomationCommandTest extends TestCase
         $this->assertSame('Без покрытия (чёрные)', $value('Покрытие', $steelElbow));
         $this->assertSame('Ду 300', $value('Диаметр (Ду)', $steelCap));
         $this->assertSame('PE-Xa', $value('Материал', $pexXa));
+        $this->assertSame('Блоки управления', $value('Тип', $controlUnit));
+        $this->assertSame('Electrolux Transformer', $value('Для серии', $controlUnit));
+        $this->assertSame('Шасси и опоры', $value('Тип', $airGateFeet));
+        $this->assertSame('Electrolux Air Gate Transformer', $value('Для серии', $airGateFeet));
+        $this->assertSame('Wi-Fi модули', $value('Тип', $balluWifi));
         $this->assertSame('Алюминий', $value('Материал', $aluDuct));
         $this->assertSame('130 мм', $value('Диаметр', $aluDuct));
         $this->assertSame('3 м', $value('Длина', $aluDuct));
