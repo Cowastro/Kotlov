@@ -2,18 +2,33 @@
 
 @section('title', 'Заявка на возврат — KOTLOV')
 
+@push('styles')
+    <link rel="stylesheet" href="{{ asset('assets/css/customer-return.css') }}?v={{ filemtime(public_path('assets/css/customer-return.css')) }}">
+@endpush
+
 @section('content')
-<main class="container py-4">
-    <h1 class="mb-3">Возврат заказа {{ $order->number }}</h1>
-    @if ($returnRequests->isEmpty() && $returnQuantities === [])
-        <p>Позиции для возврата по этому заказу отсутствуют.</p>
-    @else
-        @include('pages.partials.account-order-return')
-    @endif
-    @if ($canLinkToAccount)
-        <p class="mt-3">Чтобы сохранить этот заказ в кабинете, войдите или зарегистрируйтесь в этом браузере с подтверждённым номером из заказа.</p>
-        <a class="tf-btn btn-white btn-stroke mt-2" href="{{ route('account') }}">Перейти в личный кабинет</a>
-    @endif
-    <a class="tf-btn btn-white btn-stroke mt-3" href="{{ route('customer-returns.index') }}">Условия возврата</a>
+<main class="return-order return-order--guest">
+    <div class="return-order__wrap">
+        <header class="return-order__hero">
+            <h1 id="order-return-heading">Возврат через Европочту</h1>
+            @include('pages.partials.order-return-reference')
+        </header>
+        @if ($returnRequests->isEmpty() && $returnQuantities === [])
+            <p class="return-order__panel">Позиции для возврата по этому заказу отсутствуют.</p>
+        @else
+            @include('pages.partials.account-order-return')
+        @endif
+        @if ($canLinkToAccount || ! $showReturnForm)
+            <footer class="return-order__footer">
+                @if ($canLinkToAccount)
+                    <p>Войдите с подтверждённым номером из заказа, чтобы сохранить его в личном кабинете.</p>
+                    <a href="{{ route('account') }}">Перейти в личный кабинет</a>
+                @endif
+                @unless ($showReturnForm)
+                    <a href="{{ route('customer-returns.index') }}">Условия возврата</a>
+                @endunless
+            </footer>
+        @endif
+    </div>
 </main>
 @endsection
