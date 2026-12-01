@@ -1,0 +1,116 @@
+<?php
+
+namespace App\Filament\Resources\Orders\Actions;
+
+use App\Filament\Resources\Orders\OrderResource;
+use App\Models\Order;
+use App\Services\Orders\CustomerOrderReturns;
+use App\Services\Shipping\EvropochtaRecipient;
+use App\Services\Shipping\EvropochtaShipmentException;
+use Filament\Actions\Action;
+use Filament\Forms\Components\Checkbox;
+use Filament\Forms\Components\Hidden;
+use Filament\Forms\Components\Select;
+use Filament\Forms\Components\Textarea;
+use Filament\Forms\Components\TextInput;
+use Filament\Notifications\Notification;
+use Filament\Schemas\Components\Grid;
+
+class ManageCustomerReturn
+{
+    public static function bankDetails(): Action
+    {
+        return Action::make('customerReturnBankDetails')->label('Реквизиты для выплаты')
+            ->authorize(fn (Order $record): bool => OrderResource::canEdit($record))
+            ->visible(fn (Order $record): bool => $record->latestCustomerReturn?->status === 'received'
+                && filled($record->latestCustomerReturn->getRawOriginal('refund_bank_details')))
+            ->modalDescription('Сверьте получателя с заявкой и согласованным способом возврата.')
+            ->modalContent(fn (Order $record) => view('filament.resources.orders.customer-return-bank-details', [
+                'details' => $record->latestCustomerReturn->refund_bank_details,
+            ]))
+            ->modalSubmitAction(false)
+            ->modalCancelActionLabel('Закрыть');
+    }
+
+    public static function issueLabel(): Action
+    {
+        return self::action('createReturnLabel', 'Оформить обратную посылку', 'requested')
+            ->modalDescription('Европочта создаст отправление на Селицкого без наложенного платежа. После подтверждения трек и этикетка появятся в заказе клиента.')
+            ->fillForm(function (Order $record): array {
+                $request = $record->latestCustomerReturn;
+                $contact = EvropochtaRecipient::defaults($record);
+                $parcel = $record->evropochta_quote['parcel'] ?? [];
+
+                return [
+                    'return_id' => $request?->id, 'branch_id' => $request?->branch_id ?? ($record->evropochta_quote['store_id_finish'] ?? null),
+                    'sender_name' => $contact['receiver_name'], 'sender_surname' => $contact['receiver_surname'],
+                    'sender_phone' => $contact['receiver_phone_number'],
+                ] + array_intersect_key($parcel, array_flip(['weight', 'length', 'width', 'height']));
+            })
+            ->schema([
+                Hidden::make('return_id')->required()->rule('integer'),
+                Select::make('branch_id')->label('Отделение, куда клиент сдаст посылку')->searchable()->required()
+                    ->options(fn (CustomerOrderReturns $returns): array => $returns->branches()),
+                Select::make('shipment_payer')->label('Кто оплачивает пересылку')->required()
+                    ->options([1 => 'KOTLOV', 0 => 'Покупатель']),
+                Grid::make(2)->schema([
+                    TextInput::make('sender_name')->label('Имя покупателя')->required()->minLength(2)->maxLength(100),
+                    TextInput::make('sender_surname')->label('Фамилия покупателя')->required()->minLength(2)->maxLength(100),
+                    TextInput::make('sender_phone')->label('Телефон покупателя')->tel()->required()->maxLength(30),
+                    TextInput::make('sender_address')->label('Адрес покупателя')->required()->maxLength(255),
+                    TextInput::make('sender_house')->label('Номер дома покупателя')->required()->maxLength(40),
+                    TextInput::make('receiver_name')->label('Имя получателя от KOTLOV')->required()->minLength(2)->maxLength(100),
+                    TextInput::make('receiver_surname')->label('Фамилия получателя от KOTLOV')->required()->minLength(2)->maxLength(100),
+                    TextInput::make('receiver_phone_number')->label('Телефон получателя от KOTLOV')->tel()->required()->maxLength(30),
+                    TextInput::make('weight')->label('Вес в упаковке, кг')->numeric()->minValue(0.01)->maxValue(100)->required(),
+                    TextInput::make('length')->label('Длина коробки, см')->numeric()->minValue(1)->maxValue(600)->required(),
+                    TextInput::make('width')->label('Ширина коробки, см')->numeric()->minValue(1)->maxValue(600)->required(),
+                    TextInput::make('height')->label('Высота коробки, см')->numeric()->minValue(1)->maxValue(600)->required(),
+                ]),
+            ])
+            ->action(function (Order $record, array $data, CustomerOrderReturns $returns, Action $action): void {
+                try {
+                    $returns->createLabel($record, (int) $data['return_id'], $data, auth()->id());
+                } catch (EvropochtaShipmentException $error) {
+                    Notification::make()->danger()->title($error->getMessage())->send();
+                    $action->halt();
+                }
+                self::refresh($record, 'Обратная посылка оформлена');
+            });
+    }
+
+    public static function mark(string $next, string $label, string $from): Action
+    {
+        $fields = match ($next) {
+            'received' => [Checkbox::make('receipt_confirmed')->label('Товар фактически принят магазином')->accepted()->required()],
+            'refunded' => [
+                Checkbox::make('refund_confirmed')->label('Бухгалтерия подтвердила возврат денег покупателю')->accepted()->required(),
+                TextInput::make('refund_amount')->label('Возвращено, BYN')->numeric()->minValue(0.01)->step(0.01)->required(),
+                TextInput::make('refund_reference')->label('Номер платёжного документа')->required()->maxLength(255),
+            ],
+            default => [Textarea::make('resolution')->label('Причина для покупателя')->required()->maxLength(1500)],
+        };
+
+        return self::action('markCustomerReturn'.ucfirst($next), $label, $from)
+            ->color(in_array($next, ['rejected', 'closed'], true) ? 'gray' : 'primary')
+            ->fillForm(fn (Order $record): array => ['return_id' => $record->latestCustomerReturn?->id])
+            ->schema([Hidden::make('return_id')->required()->rule('integer'), ...$fields])
+            ->action(function (Order $record, array $data, CustomerOrderReturns $returns) use ($next, $label): void {
+                $returns->resolve($record, (int) $data['return_id'], $next, $data, auth()->id());
+                self::refresh($record, $label);
+            });
+    }
+
+    private static function action(string $name, string $label, string $from): Action
+    {
+        return Action::make($name)->label($label)
+            ->authorize(fn (Order $record): bool => OrderResource::canEdit($record))
+            ->visible(fn (Order $record): bool => $record->latestCustomerReturn?->status === $from);
+    }
+
+    private static function refresh(Order $record, string $title): void
+    {
+        $record->unsetRelation('latestCustomerReturn');
+        Notification::make()->success()->title($title)->send();
+    }
+}

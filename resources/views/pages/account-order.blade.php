@@ -175,6 +175,9 @@
             </div>
 
             <div class="mt-24">
+                @if ($returnRequests->isNotEmpty() || $returnQuantities !== [])
+                    @include('pages.partials.account-order-return')
+                @endif
                 <a href="{{ route('account') }}" class="tf-btn btn-white btn-stroke">Вернуться в личный кабинет</a>
             </div>
         </div>

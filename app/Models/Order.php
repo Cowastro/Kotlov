@@ -830,6 +830,16 @@ class Order extends Model
         return $this->belongsTo(PartnerBranch::class);
     }
 
+    public function customerReturns(): HasMany
+    {
+        return $this->hasMany(OrderReturn::class);
+    }
+
+    public function latestCustomerReturn(): HasOne
+    {
+        return $this->hasOne(OrderReturn::class)->latestOfMany();
+    }
+
     public function items(): HasMany
     {
         return $this->hasMany(OrderItem::class);

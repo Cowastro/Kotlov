@@ -189,6 +189,22 @@ class OrderInfolist
                                 ->view('filament.resources.orders.finshop-status'),
                         ]),
 
+                    Section::make('Возврат через Европочту')
+                        ->icon('heroicon-o-arrow-uturn-left')->columnSpanFull()->compact()
+                        ->visible(fn (Order $record): bool => $record->latestCustomerReturn !== null)
+                        ->schema([
+                            ViewEntry::make('customer_return')->hiddenLabel()
+                                ->view('filament.resources.orders.customer-returns'),
+                            \Filament\Schemas\Components\Actions::make([
+                                \App\Filament\Resources\Orders\Actions\ManageCustomerReturn::issueLabel(),
+                                \App\Filament\Resources\Orders\Actions\ManageCustomerReturn::mark('rejected', 'Отклонить заявку', 'requested'),
+                                \App\Filament\Resources\Orders\Actions\ManageCustomerReturn::mark('received', 'Подтвердить приём товара', 'ready'),
+                                \App\Filament\Resources\Orders\Actions\ManageCustomerReturn::bankDetails(),
+                                \App\Filament\Resources\Orders\Actions\ManageCustomerReturn::mark('refunded', 'Отметить выплату', 'received'),
+                                \App\Filament\Resources\Orders\Actions\ManageCustomerReturn::mark('closed', 'Закрыть без выплаты', 'received'),
+                            ])->key('customerReturnActions'),
+                        ]),
+
                     Section::make('Товары заказа')
                         ->icon('heroicon-o-shopping-bag')
                         ->columnSpanFull()

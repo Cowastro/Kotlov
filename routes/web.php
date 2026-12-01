@@ -167,6 +167,9 @@ Route::get('/admin/orders/{order}/evropochta-label/{format}', \App\Http\Controll
     ->middleware('auth')
     ->name('admin.orders.evropochta-label');
 
+Route::get('/admin/orders/{order}/returns/{return}/label', [AccountOrderController::class, 'returnLabel'])
+    ->whereNumber(['order', 'return'])->middleware(['auth', 'throttle:12,1'])->name('admin.orders.returns.label');
+
 // Внутренние релизы: список для сотрудников, релиз — по ссылке на 48 часов без входа.
 Route::get('/admin/releases', [ReleaseNotesController::class, 'index'])
     ->name('admin.releases.index');
@@ -535,6 +538,15 @@ Route::permanentRedirect('/akcii/kotlov-xo-ceramic-pro', '/pelletnye-gorelki/pel
 Route::get('/akcii/kotlov-xo-evo-26', [PromotionController::class, 'xoEvo26'])->name('promotions.xo-evo-26');
 Route::get('/akcii/hotta-ceramik-20-30', [PromotionController::class, 'hottaCeramik'])->name('promotions.hotta-ceramik');
 Route::view('/dostavka', 'pages.dostavka');
+Route::view('/vozvrat', 'pages.customer-returns')->name('customer-returns.index');
+Route::post('/vozvrat/dostup', [\App\Http\Controllers\CustomerReturnController::class, 'sendAccess'])
+    ->middleware('throttle:5,1')->name('customer-returns.send-access');
+Route::post('/vozvrat/kod', [\App\Http\Controllers\CustomerReturnController::class, 'confirmPhone'])
+    ->middleware('throttle:8,1')->name('customer-returns.confirm-phone');
+Route::match(['get', 'post'], '/vozvrat/zayavka/{order}', [\App\Http\Controllers\CustomerReturnController::class, 'guest'])
+    ->whereNumber('order')->middleware(['signed:relative', 'throttle:15,1'])->name('customer-returns.guest');
+Route::get('/vozvrat/zayavka/{order}/{return}/etiketka', [\App\Http\Controllers\CustomerReturnController::class, 'label'])
+    ->whereNumber(['order', 'return'])->middleware(['signed:relative', 'throttle:12,1'])->name('customer-returns.guest-label');
 Route::get('/dostavka/evropochta/zord-ugs-02', \App\Http\Controllers\ProductDeliveryEstimateController::class)
     ->middleware('throttle:30,1')->name('product.delivery-estimate');
 Route::get('/dostavka/evropochta', \App\Http\Controllers\EvropochtaCalculatorController::class)
@@ -997,6 +1009,10 @@ Route::middleware(['auth', 'verified'])->group(function () {
         ->name('b2b.price-requests.store');
     Route::get('/account', [AccountController::class, 'index'])->name('account');
     Route::get('/account/orders/{order}', [AccountOrderController::class, 'show'])->name('account.orders.show');
+    Route::post('/account/orders/{order}/returns', [AccountOrderController::class, 'requestReturn'])
+        ->middleware('throttle:10,1')->name('account.orders.returns.store');
+    Route::get('/account/orders/{order}/returns/{return}/label', [AccountOrderController::class, 'returnLabel'])
+        ->whereNumber('return')->middleware('throttle:12,1')->name('account.orders.returns.label');
     Route::post('/account/orders/{order}/webpay', [WebpayPaymentController::class, 'start'])
         ->middleware('throttle:10,1')
         ->name('account.orders.webpay.start');

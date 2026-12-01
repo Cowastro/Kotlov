@@ -7,7 +7,9 @@ use App\Services\B2bAccessRequestNotifier;
 use App\Services\B2bCatalogOfferResolver;
 use App\Services\B2bClientWorkflow;
 use App\Services\B2bCompanyAccess;
+use App\Services\Orders\CustomerReturnAccess;
 use App\Services\Payments\WebpayService;
+use App\Services\Telephony\PhoneNumber;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Hash;
@@ -15,9 +17,10 @@ use Illuminate\Validation\Rule;
 
 class AccountController extends Controller
 {
-    public function index(B2bCatalogOfferResolver $offerResolver, B2bCompanyAccess $access, WebpayService $webpay)
+    public function index(Request $request, B2bCatalogOfferResolver $offerResolver, B2bCompanyAccess $access, WebpayService $webpay, CustomerReturnAccess $returnAccess)
     {
         $user = Auth::user();
+        $linkedGuestOrders = $returnAccess->linkVerifiedGuestOrders($request, $user);
 
         $orders = $user->orders()
             ->with('items.product')
@@ -43,6 +46,7 @@ class AccountController extends Controller
             'b2bClient',
             'b2bCanCatalog',
             'webpayPayableOrderIds',
+            'linkedGuestOrders',
         ));
     }
 
@@ -57,10 +61,14 @@ class AccountController extends Controller
             'name.required' => 'Введите имя.',
         ]);
 
-        $user->update($request->only([
+        $profile = $request->only([
             'name',
             'phone',
-        ]));
+        ]);
+        if (array_key_exists('phone', $profile) && PhoneNumber::normalize($profile['phone']) !== PhoneNumber::normalize($user->phone)) {
+            $profile['phone_verified_at'] = null;
+        }
+        $user->update($profile);
 
         return back()
             ->with('success', 'Профиль обновлён.')
