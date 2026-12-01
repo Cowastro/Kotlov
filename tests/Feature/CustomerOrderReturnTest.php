@@ -39,6 +39,8 @@ class CustomerOrderReturnTest extends TestCase
         [$order, $customer] = $this->makeOrder();
         $other = User::factory()->create();
         $manager = User::factory()->create(['role' => 'admin', 'is_active' => true]);
+        $otherManager = User::factory()->create(['role' => 'admin', 'is_active' => true]);
+        $order->update(['manager_id' => $manager->id]);
         $id = $order->items()->value('id');
         $url = route('account.orders.show', $order);
         $submit = route('account.orders.returns.store', $order);
@@ -50,6 +52,11 @@ class CustomerOrderReturnTest extends TestCase
         $this->post($submit, $payload)->assertRedirect($url.'#order-return');
         $this->post($submit, $payload)->assertSessionHasErrors('return_request');
         $return = $order->customerReturns()->sole();
+        $notification = $manager->unreadNotifications()->sole();
+        $this->assertSame('Новая заявка на возврат · '.$order->number, $notification->data['title']);
+        $this->assertStringEndsWith('/admin/orders/'.$order->id.'#order-customer-return', $notification->data['actions'][0]['url']);
+        $this->assertFalse($otherManager->notifications()->exists());
+        $this->assertFalse($customer->notifications()->exists());
         $this->get($url)->assertOk()->assertSeeText('Заявка на возврат принята');
         Http::assertNotSent(fn (Request $request) => $request->method() === 'POST');
 
@@ -95,6 +102,22 @@ class CustomerOrderReturnTest extends TestCase
 
         $this->actingAs($customer)->get(route('account.orders.show', $order))->assertOk()->assertDontSeeText('Вернуть товар');
         $this->post(route('account.orders.returns.store', $order), [])->assertNotFound();
+    }
+
+    public function test_return_notifies_active_admin_when_responsible_manager_is_inactive(): void
+    {
+        [$order, $customer] = $this->makeOrder();
+        $manager = User::factory()->create(['role' => 'manager', 'is_active' => false]);
+        $admin = User::factory()->create(['role' => 'admin', 'is_active' => true]);
+        $order->update(['manager_id' => $manager->id]);
+
+        $this->actingAs($customer)->post(route('account.orders.returns.store', $order), [
+            'reason' => 'Покупатель оформил возврат',
+            'quantities' => [$order->items()->value('id') => 1],
+        ])->assertRedirect();
+
+        $this->assertFalse($manager->notifications()->exists());
+        $this->assertSame('Новая заявка на возврат · '.$order->number, $admin->unreadNotifications()->sole()->data['title']);
     }
 
     public function test_order_without_email_uses_sms_and_keeps_bank_details_encrypted(): void
