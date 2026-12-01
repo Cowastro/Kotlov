@@ -278,6 +278,11 @@ final class BoilerAutomationGroups
                 'Для котла мощностью' => [fn (string $title) => self::fanBoilerPower($title), self::FAN_BOILER_POWERS],
             ],
             ...$pumps,
+            self::FLEX_DUCTS => [
+                'Материал' => [['/нерж/u' => 'Нержавеющая сталь', '/алюмин/u' => 'Алюминий'], ['Алюминий', 'Нержавеющая сталь']],
+                'Диаметр' => [fn (string $title) => preg_match('/[øØ]\s?(\d{2,3})\s?мм/u', $title, $m) ? $m[1].' мм' : null, array_map(fn (int $d) => $d.' мм', [80, 90, 100, 110, 115, 120, 125, 130, 135, 140, 150, 160, 180, 200, 250])],
+                'Длина' => [fn (string $title) => preg_match('/(\d(?:,\d)?)\s?м$/u', trim($title), $m) ? $m[1].' м' : null, ['1 м', '1,5 м', '2 м', '3 м', '5 м']],
+            ],
             self::STAINLESS_CORRUGATED => [
                 'Диаметр (Ду)' => [fn (string $title) => preg_match('/(?<![\d])(\d{2})\s?[аa](?![a-zа-я])|dn\s?(\d{2})/u', mb_strtolower($title), $m) ? self::dnLabel((int) ($m[1] ?: $m[2])) : null, array_map(fn (int $dn) => self::dnLabel($dn), [10, 12, 13, 15, 16, 18, 20, 25, 32, 40, 50])],
                 'Исполнение' => [['/duo|solarflex/u' => 'Двойная для солнечных коллекторов', '/неотожж/u' => 'Неотожжённая', '/отожж/u' => 'Отожжённая (мягкая)'], ['Отожжённая (мягкая)', 'Неотожжённая', 'Двойная для солнечных коллекторов']],
@@ -2748,6 +2753,8 @@ final class BoilerAutomationGroups
     public const MOBILE_AC = 'mobilnye-kondicionery';
 
     public const STAINLESS_CORRUGATED = 'gofrirovannye-truby-iz-nerzhaveyushchej-stali';
+
+    public const FLEX_DUCTS = 'gibkie-vozduhovody';
 
     public const GAS_HOSES = 'gazovye-shlangi';
 
