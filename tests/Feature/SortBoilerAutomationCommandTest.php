@@ -442,9 +442,9 @@ class SortBoilerAutomationCommandTest extends TestCase
         $this->assertSame('Угарный газ (CO)', $value('Какой газ', $coAlarm));
         $this->assertSame('Комбинированные (CO + природный газ)', $value('Какой газ', $dualAlarm));
         $this->assertSame('Природный газ (метан)', $value('Какой газ', $methaneAlarm));
-        $this->assertSame('251–400 м³/ч', $value('Производительность', $cps));
+        $this->assertSame('251–350 м³/ч', $value('Производительность', $cps));
         $this->assertSame('26–75 кВт', $value('Для котла мощностью', $cps));
-        $this->assertSame('До 250 м³/ч', $value('Производительность', $fan));
+        $this->assertSame('151–250 м³/ч', $value('Производительность', $fan));
         $this->assertNull($value('Для котла мощностью', $fan));
         $this->assertNull($value('Производительность', $vsk));
         $this->assertSame('76–150 кВт', $value('Для котла мощностью', $vsk));

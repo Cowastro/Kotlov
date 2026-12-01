@@ -52,4 +52,25 @@ class CreateKgElektronikCardsCommandTest extends TestCase
         $this->assertSame(66, SupplierProduct::query()->where('supplier_id', $supplier->id)->where('supplier_article', 'like', 'KG-%')->count());
         $this->assertSame(470.0, (float) $sp10->fresh()->price);
     }
+
+    public function test_rms_blowers_use_the_same_layout_under_their_own_brand(): void
+    {
+        Category::query()->firstOrCreate(['slug' => 'ventilyatory-nadduva'], ['name' => 'Вентиляторы наддува', 'parent_id' => 0, 'is_active' => true]);
+        Supplier::query()->updateOrCreate(['code' => 'sanbusinessgroup'], ['name' => 'ООО «СанБизнесГруп»', 'currency' => 'BYN', 'is_active' => true]);
+
+        $this->artisan('catalog:create-sbg-brand-cards', ['file' => 'database/data/rms_fans_2026.json', '--apply' => true])
+            ->expectsOutputToContain('metric.kg_elektronik.created=10')
+            ->expectsOutputToContain('metric.kg_elektronik.hidden=0')
+            ->assertSuccessful();
+
+        $fan = Product::query()->where('sku', 'RMS-120-B')->sole();
+        $this->assertSame('Вентилятор наддува RMS 120 B (230 м³/ч)', $fan->name);
+        $this->assertSame('pol-fans', $fan->brand->slug);
+        $this->assertSame(279.0, (float) $fan->price);
+        $this->assertFileExists(public_path($fan->images[0]));
+        $this->assertContains(['key' => 'Производитель', 'value' => 'POL-FANS'], $fan->specs);
+        $offer = SupplierProduct::query()->where('product_id', $fan->id)->sole();
+        $this->assertSame('POL-FANS RMS 120 B', $offer->supplier_name);
+        $this->assertEqualsWithDelta(207 / 1.23 * 0.7335 * 1.12 * 1.2, (float) $offer->price_byn, 0.01);
+    }
 }
