@@ -539,6 +539,8 @@ Route::get('/akcii/kotlov-xo-evo-26', [PromotionController::class, 'xoEvo26'])->
 Route::get('/akcii/hotta-ceramik-20-30', [PromotionController::class, 'hottaCeramik'])->name('promotions.hotta-ceramik');
 Route::view('/dostavka', 'pages.dostavka');
 Route::view('/vozvrat', 'pages.customer-returns')->name('customer-returns.index');
+Route::get('/v/{token}', [\App\Http\Controllers\CustomerReturnController::class, 'shortLink'])
+    ->where('token', '[A-Za-z0-9_-]{32}')->middleware('throttle:25,1')->name('customer-returns.short-link');
 Route::post('/vozvrat/dostup', [\App\Http\Controllers\CustomerReturnController::class, 'sendAccess'])
     ->middleware('throttle:5,1')->name('customer-returns.send-access');
 Route::post('/vozvrat/kod', [\App\Http\Controllers\CustomerReturnController::class, 'confirmPhone'])

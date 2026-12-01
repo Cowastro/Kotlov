@@ -144,14 +144,20 @@ class CustomerReturnController extends Controller
         ]);
     }
 
+    public function shortLink(string $token): Response
+    {
+        return redirect()->away($this->access->openShortManagerLink($token))->withHeaders($this->privateHeaders());
+    }
+
     private function verifyOrder(Request $request, Order $order): string
     {
         $method = $request->query('method');
-        abort_unless(OrderReturn::allowsRequest($order) && in_array($method, ['email', 'phone'], true), 404);
+        abort_unless(OrderReturn::allowsRequest($order) && in_array($method, ['email', 'phone', 'manager'], true), 404);
         $proof = $this->access->proof($order, $method);
         abort_unless(hash_equals($proof, (string) $request->query('proof')) && match ($method) {
             'email' => filled($order->customer_email),
             'phone' => $this->access->hasVerifiedPhone($request, $order),
+            'manager' => filled($order->evropochta_tracking_number),
         }, 404);
 
         return $method;
