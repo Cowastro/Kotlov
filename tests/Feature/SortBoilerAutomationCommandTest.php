@@ -354,6 +354,9 @@ class SortBoilerAutomationCommandTest extends TestCase
         $ssSoft = $card('Труба гофр.из нерж.стали SS304 Stahlmann 15A, отожженная в оболочке желтая (Бухты: 20 м, 30 м, 50 м)', $ssCorrugated);
         $ssHard = $card('Труба гофр. из нерж. стали SS304 Stahlmann 32А, неотожженная (Бухты: 10 м, 20 м)', $ssCorrugated);
         $ssDuo = $card('Труба нержавеющая Regulus SOLARFLEX A - DUO DN16x13, 15 м', $ssCorrugated);
+        $flexDucts = $section('gibkie-vozduhovody');
+        $aluDuct = $card('Воздуховод гибкий алюминиевый Ø130 мм, 3 м', $flexDucts);
+        $steelDuct = $card('Воздуховод гофрированный из нержавеющей стали Ø80 мм', $flexDucts);
         $flexGas = $card('Шланг гибкий гофрированный с присоединительными элементами Ру 0,005 МПа Dn 12-гайка/гайка (1/2") 1,0 м (для газа) ZURFLEX', $flex);
 
         $this->artisan('catalog:sort-boiler-automation')->expectsOutputToContain('metric.status=dry_run')->assertSuccessful();
@@ -626,6 +629,12 @@ class SortBoilerAutomationCommandTest extends TestCase
         $this->assertSame('Без покрытия (чёрные)', $value('Покрытие', $steelElbow));
         $this->assertSame('Ду 300', $value('Диаметр (Ду)', $steelCap));
         $this->assertSame('PE-Xa', $value('Материал', $pexXa));
+        $this->assertSame('Алюминий', $value('Материал', $aluDuct));
+        $this->assertSame('130 мм', $value('Диаметр', $aluDuct));
+        $this->assertSame('3 м', $value('Длина', $aluDuct));
+        $this->assertSame('Нержавеющая сталь', $value('Материал', $steelDuct));
+        $this->assertSame('80 мм', $value('Диаметр', $steelDuct));
+        $this->assertNull($value('Длина', $steelDuct));
         $this->assertSame('Ду 15 (1/2")', $value('Диаметр (Ду)', $ssSoft));
         $this->assertSame('Отожжённая (мягкая)', $value('Исполнение', $ssSoft));
         $this->assertSame('В защитной оболочке', $value('Оболочка', $ssSoft));
