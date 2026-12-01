@@ -361,6 +361,10 @@ class SortBoilerAutomationCommandTest extends TestCase
         $controlUnit = $card('Блок управления Electrolux ECH/TUE3 Transformer Electronic', $heaterParts);
         $airGateFeet = $card('Комплект шасси Electrolux Air Gate Transformer EFT/AG2', $heaterParts);
         $balluWifi = $card('Ballu Smart Wi-Fi BEC/WF-01 съёмный управляющий модуль', $heaterParts);
+        $towelRails = $section('polotentsesushiteli');
+        $mRail = $card('Полотенцесушитель Ду 25 М-образный Эконом (боковая подводка 1" наружная резьба) 32х2 500х500 TERMINUS', $towelRails);
+        $ladderRail = $card('Полотенцесушитель Аврора П8 500х800 TERMINUS', $towelRails);
+        $galvRail = $card('Полотенцесушитель оц. Ду 25 М-образный 500х1000 короткая резьба ROSTELA', $towelRails);
         $flexGas = $card('Шланг гибкий гофрированный с присоединительными элементами Ру 0,005 МПа Dn 12-гайка/гайка (1/2") 1,0 м (для газа) ZURFLEX', $flex);
 
         $this->artisan('catalog:sort-boiler-automation')->expectsOutputToContain('metric.status=dry_run')->assertSuccessful();
@@ -633,6 +637,13 @@ class SortBoilerAutomationCommandTest extends TestCase
         $this->assertSame('Без покрытия (чёрные)', $value('Покрытие', $steelElbow));
         $this->assertSame('Ду 300', $value('Диаметр (Ду)', $steelCap));
         $this->assertSame('PE-Xa', $value('Материал', $pexXa));
+        $this->assertSame('М-образный', $value('Форма', $mRail));
+        $this->assertSame('Нержавеющая сталь', $value('Материал', $mRail));
+        $this->assertSame('500×500', $value('Размер (Ш×В)', $mRail));
+        $this->assertSame('Лесенка', $value('Форма', $ladderRail));
+        $this->assertSame('500×800', $value('Размер (Ш×В)', $ladderRail));
+        $this->assertSame('Оцинкованная сталь', $value('Материал', $galvRail));
+        $this->assertSame('500×1000', $value('Размер (Ш×В)', $galvRail));
         $this->assertSame('Блоки управления', $value('Тип', $controlUnit));
         $this->assertSame('Electrolux Transformer', $value('Для серии', $controlUnit));
         $this->assertSame('Шасси и опоры', $value('Тип', $airGateFeet));
