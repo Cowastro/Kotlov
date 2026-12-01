@@ -278,6 +278,11 @@ final class BoilerAutomationGroups
                 'Для котла мощностью' => [fn (string $title) => self::fanBoilerPower($title), self::FAN_BOILER_POWERS],
             ],
             ...$pumps,
+            self::EV_CHARGERS => [
+                'Мощность зарядки' => [fn (string $title) => preg_match('/(2\*)?(7,4|11|22)\s?[a-zа-я]/u', mb_strtolower($title), $m) ? ($m[1] ? '2 × ' : '').$m[2].' кВт' : null, ['3,7 кВт', '7,4 кВт', '11 кВт', '22 кВт', '2 × 22 кВт']],
+                'Количество постов' => [['/2\*/u' => '2 автомобиля', '/./u' => '1 автомобиль'], ['1 автомобиль', '2 автомобиля']],
+                'Подключение' => [['/\s(gt|tg)$/u' => 'Розетка и кабель', '/\s(g|gg)(\s|$)/u' => 'Розетка Type 2', '/\s(t|т|tt)(\s|$)/u' => 'Кабель Type 2'], ['Кабель Type 2', 'Розетка Type 2', 'Розетка и кабель']],
+            ],
             self::BUTTERFLY_VALVES => [
                 'Диаметр (Ду)' => [fn (string $title) => self::ballValveDn($title), array_map(fn (int $dn) => self::dnLabel($dn), self::BALL_DNS)],
                 'Давление (Ру)' => [['/ру 6(?!\d)/u' => 'Ру 6', '/ру 10(?!\d)/u' => 'Ру 10', '/ру 16(?!\d)/u' => 'Ру 16', '/ру 25(?!\d)/u' => 'Ру 25'], ['Ру 6', 'Ру 10', 'Ру 16', 'Ру 25']],
@@ -2782,6 +2787,8 @@ final class BoilerAutomationGroups
     public const WATER_TAPS = 'vodorazbornye-krany';
 
     public const BUTTERFLY_VALVES = 'zatvory-diskovye';
+
+    public const EV_CHARGERS = 'zaryadnye-stantsii-dlya-elektromobiley';
 
     public const GAS_HOSES = 'gazovye-shlangi';
 
