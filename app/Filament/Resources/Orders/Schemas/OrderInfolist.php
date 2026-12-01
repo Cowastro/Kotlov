@@ -191,6 +191,7 @@ class OrderInfolist
 
                     Section::make('Возврат через Европочту')
                         ->icon('heroicon-o-arrow-uturn-left')->columnSpanFull()->compact()
+                        ->extraAttributes(['id' => 'order-customer-return', 'style' => 'scroll-margin-top: 6rem'])
                         ->visible(fn (Order $record): bool => $record->latestCustomerReturn !== null
                             || (\App\Models\OrderReturn::allowsRequest($record) && filled($record->evropochta_tracking_number)
                                 && \App\Filament\Resources\Orders\OrderResource::canEdit($record)))

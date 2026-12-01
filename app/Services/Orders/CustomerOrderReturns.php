@@ -2,11 +2,15 @@
 
 namespace App\Services\Orders;
 
+use App\Filament\Resources\Orders\OrderResource;
 use App\Models\Order;
 use App\Models\OrderReturn;
+use App\Models\User;
 use App\Services\Shipping\Evropochta;
 use App\Services\Shipping\EvropochtaRecipient;
 use App\Services\Shipping\EvropochtaShipmentException;
+use Filament\Actions\Action;
+use Filament\Notifications\Notification;
 use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Http\Request;
@@ -110,7 +114,28 @@ class CustomerOrderReturns
                     : null,
                 'branch_id' => $branch, 'branch_label' => $label,
             ]);
+            $this->notifyManager($order);
         });
+    }
+
+    private function notifyManager(Order $order): void
+    {
+        $manager = $order->manager ?: User::find(Order::managerIdFor($order->assigned_to));
+        $recipients = $manager?->is_active && $manager->isManager()
+            ? collect([$manager])
+            : User::query()->where('role', 'admin')->where('is_active', true)->get();
+
+        foreach ($recipients as $recipient) {
+            $recipient->notifyNow(Notification::make()
+                ->title('Новая заявка на возврат · '.e($order->number))
+                ->body('Откройте заказ, чтобы проверить заявку и подготовить обратную посылку.')
+                ->warning()->icon('heroicon-o-arrow-uturn-left')
+                ->actions([
+                    Action::make('openCustomerReturn')->label('Открыть возврат')
+                        ->url(OrderResource::getUrl('view', ['record' => $order->id], panel: 'admin').'#order-customer-return')
+                        ->markAsRead(),
+                ])->toDatabase());
+        }
     }
 
     public function createLabel(Order $order, int $requestId, array $data, int $actor): void
