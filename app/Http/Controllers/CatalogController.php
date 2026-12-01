@@ -820,6 +820,7 @@ class CatalogController extends Controller
                         ->value('id'),
                     $isChimneyCatalog => $brands->firstWhere('slug', 'teplov-i-suhov')?->id,
                     $isPipesCatalog => $brands->firstWhere('slug', 'varmega')?->id,
+                    $category->slug === 'ventilyatory-nadduva' => $brands->firstWhere('slug', 'kotlov')?->id,
                     default => null,
                 };
 
