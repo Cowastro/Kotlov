@@ -98,6 +98,12 @@ class CreateKgElektronikCardsCommand extends Command
     private function brand(array $data, Supplier $supplier): Brand
     {
         $brand = Brand::query()->where('slug', $data['slug'])->first() ?? Brand::query()->where('name', $data['name'])->first();
+        if ($brand && ($data['keep_existing'] ?? false)) {
+            // Our own brand (e.g. KOTLOV for private-label goods): its page and texts stay as they are.
+            DB::table('brand_supplier')->updateOrInsert(['brand_id' => $brand->id, 'supplier_id' => $supplier->id], ['created_at' => now(), 'updated_at' => now()]);
+
+            return $brand;
+        }
         $fields = ['name' => $data['name'], 'slug' => $data['slug'], 'h1' => $data['h1'], 'country' => $data['country'],
             'producer' => $data['producer'], 'content' => $data['content'], 'meta_title' => $data['meta_title'],
             'meta_description' => $data['meta_description'], 'is_active' => true];
@@ -110,11 +116,12 @@ class CreateKgElektronikCardsCommand extends Command
     private function saveCard(?Product $product, array $row, int $brandId, int $categoryId): Product
     {
         $visible = ! $row['hidden'] && ! empty($row['images']);
-        $specs = array_merge($row['specs'], [
+        $manufacturer = array_key_exists('specs_manufacturer', $this->data['brand']) ? $this->data['brand']['specs_manufacturer'] : $this->data['brand']['name'];
+        $specs = array_merge($row['specs'], array_values(array_filter([
             ['key' => 'Модель', 'value' => $row['model']],
-            ['key' => 'Производитель', 'value' => $this->data['brand']['name']],
+            $manufacturer ? ['key' => 'Производитель', 'value' => $manufacturer] : null,
             ['key' => 'Страна производства', 'value' => 'Польша'],
-        ]);
+        ])));
         $fields = [
             'category_id' => $categoryId, 'brand_id' => $brandId, 'name' => $row['name'], 'h1' => $row['name'],
             'short_description' => $row['short_description'], 'content' => $row['content'], 'specs' => $specs,
@@ -141,7 +148,7 @@ class CreateKgElektronikCardsCommand extends Command
         $offer = SupplierProduct::query()->firstOrNew(['supplier_id' => $supplier->id, 'supplier_article' => $article]);
         $offer->fill([
             'product_id' => $product->id, 'product_sku' => $product->sku, 'supplier_article_normalized' => $article,
-            'supplier_name' => $this->data['brand']['name'].' '.$row['model'], 'source_url' => $row['source_url'],
+            'supplier_name' => $row['supplier_name'] ?? $this->data['brand']['name'].' '.$row['model'], 'source_url' => $row['source_url'],
             'price' => $row['cost_byn'], 'currency' => 'BYN', 'currency_rate' => 1, 'price_byn' => $row['cost_byn'],
             'in_stock' => false, 'stock_quantity' => null, 'stock_status' => 'preorder', 'delivery_days' => $days,
             'stock_text' => 'Под заказ', 'warehouse_name' => 'ООО «СанБизнесГруп»',
