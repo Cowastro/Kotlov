@@ -385,7 +385,7 @@ class SortBoilerAutomationCommandTest extends TestCase
         $this->assertSame($regulators->id, $head->fresh()->category_id);
 
         $this->artisan('catalog:sort-boiler-automation', ['--apply' => true])
-            ->expectsOutputToContain('metric.boiler_automation.moved=23')
+            ->expectsOutputToContain('metric.boiler_automation.moved=24')
             ->assertSuccessful();
 
         $this->assertSame($radiator->id, $head->fresh()->category_id);
@@ -658,8 +658,8 @@ class SortBoilerAutomationCommandTest extends TestCase
         $this->assertSame('Свыше 80 л', $value('Объём', $remoteTank));
         $this->assertSame('AISI 201', $value('Сталь', $remoteTank));
         $this->assertSame('Навесные', $value('Тип', $wallTank));
-        $this->assertSame('Пароперегреватели', $value('Тип', $superheater));
-        $this->assertNull($value('Объём', $superheater));
+        $this->assertSame($section('aksessuary-dlya-bani')->id, $superheater->fresh()->category_id);
+        $this->assertSame('Парогенераторы', $value('Тип', $superheater));
         $this->assertSame('2 × 22 кВт', $value('Мощность зарядки', $twinCharger));
         $this->assertSame('2 автомобиля', $value('Количество постов', $twinCharger));
         $this->assertSame('Розетка и кабель', $value('Подключение', $twinCharger));
