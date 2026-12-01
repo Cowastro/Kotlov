@@ -840,7 +840,7 @@ final class BoilerAutomationGroups
     ];
 
     /** «Производительность» options of a blower, smallest first. */
-    public const FAN_FLOWS = ['До 250 м³/ч', '251–400 м³/ч', '401–600 м³/ч', 'Свыше 600 м³/ч'];
+    public const FAN_FLOWS = ['До 150 м³/ч', '151–250 м³/ч', '251–350 м³/ч', '351–500 м³/ч', '501–650 м³/ч', 'Свыше 650 м³/ч'];
 
     /** The airflow band of a blower from «(285 м³/ч)» or «490 м3/час» in its title. */
     public static function fanFlow(string $title): ?string
@@ -851,10 +851,12 @@ final class BoilerAutomationGroups
         $flow = (int) $m[1];
 
         return match (true) {
-            $flow <= 250 => 'До 250 м³/ч',
-            $flow <= 400 => '251–400 м³/ч',
-            $flow <= 600 => '401–600 м³/ч',
-            default => 'Свыше 600 м³/ч',
+            $flow <= 150 => 'До 150 м³/ч',
+            $flow <= 250 => '151–250 м³/ч',
+            $flow <= 350 => '251–350 м³/ч',
+            $flow <= 500 => '351–500 м³/ч',
+            $flow <= 650 => '501–650 м³/ч',
+            default => 'Свыше 650 м³/ч',
         };
     }
 

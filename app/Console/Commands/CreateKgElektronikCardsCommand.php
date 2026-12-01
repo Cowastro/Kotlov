@@ -28,6 +28,11 @@ class CreateKgElektronikCardsCommand extends Command
 
     protected $description = 'Create the KG Elektronik brand and cards with the ООО «СанБизнесГруп» preorder offer.';
 
+    /** Other brands bought through СанБизнесГруп use the same data layout (e.g. database/data/rms_fans_2026.json). */
+    protected $aliases = ['catalog:create-sbg-brand-cards'];
+
+    private array $data = [];
+
     public function handle(): int
     {
         $path = base_path((string) $this->argument('file'));
@@ -51,6 +56,7 @@ class CreateKgElektronikCardsCommand extends Command
             return self::FAILURE;
         }
 
+        $this->data = $data;
         $metrics = ['created' => 0, 'refreshed' => 0, 'kept' => 0, 'hidden' => 0, 'offers' => 0];
         $apply = (bool) $this->option('apply');
         DB::beginTransaction();
@@ -106,7 +112,7 @@ class CreateKgElektronikCardsCommand extends Command
         $visible = ! $row['hidden'] && ! empty($row['images']);
         $specs = array_merge($row['specs'], [
             ['key' => 'Модель', 'value' => $row['model']],
-            ['key' => 'Производитель', 'value' => 'KG Elektronik'],
+            ['key' => 'Производитель', 'value' => $this->data['brand']['name']],
             ['key' => 'Страна производства', 'value' => 'Польша'],
         ]);
         $fields = [
@@ -135,12 +141,12 @@ class CreateKgElektronikCardsCommand extends Command
         $offer = SupplierProduct::query()->firstOrNew(['supplier_id' => $supplier->id, 'supplier_article' => $article]);
         $offer->fill([
             'product_id' => $product->id, 'product_sku' => $product->sku, 'supplier_article_normalized' => $article,
-            'supplier_name' => 'KG Elektronik '.$row['model'], 'source_url' => $row['source_url'],
+            'supplier_name' => $this->data['brand']['name'].' '.$row['model'], 'source_url' => $row['source_url'],
             'price' => $row['cost_byn'], 'currency' => 'BYN', 'currency_rate' => 1, 'price_byn' => $row['cost_byn'],
             'in_stock' => false, 'stock_quantity' => null, 'stock_status' => 'preorder', 'delivery_days' => $days,
             'stock_text' => 'Под заказ', 'warehouse_name' => 'ООО «СанБизнесГруп»',
             'match_status' => 'matched', 'match_confidence' => 'manual_price_list',
-            'raw' => ['brand' => 'KG Elektronik', 'catalogue' => 'CENNIK 2027', 'price_pln' => $row['price_pln'], 'discount' => 0.3, 'retail_byn' => $row['price']],
+            'raw' => ['brand' => $this->data['brand']['name'], 'catalogue' => $this->data['catalogue'] ?? 'CENNIK 2027', 'price_pln' => $row['price_pln'], 'discount' => $this->data['discount'] ?? 0.3, 'retail_byn' => $row['price']],
             'last_synced_at' => now(),
         ])->save();
     }
