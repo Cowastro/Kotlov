@@ -278,6 +278,11 @@ final class BoilerAutomationGroups
                 'Для котла мощностью' => [fn (string $title) => self::fanBoilerPower($title), self::FAN_BOILER_POWERS],
             ],
             ...$pumps,
+            self::WATER_TAPS => [
+                'Тип' => [['/стир/u' => 'Для стиральной машины', '/углов/u' => 'Угловые установочные', '/садов/u' => 'Садовые', '/водоразборн/u' => 'Водоразборные настенные', '/./u' => 'Вентильные прямые'], ['Водоразборные настенные', 'Садовые', 'Угловые установочные', 'Для стиральной машины', 'Вентильные прямые']],
+                'Резьба' => [fn (string $title) => preg_match('/(1\/2|3\/4|1)"/u', $title, $m) ? $m[1].'"' : null, ['1/2"', '3/4"', '1"']],
+                'Со штуцером под шланг' => [['/штуцер/u' => 'Со штуцером'], ['Со штуцером']],
+            ],
             self::TOWEL_RAILS => [
                 'Форма' => [['/[мm]-образн/u' => 'М-образный', '/п-образн/u' => 'П-образный', '/./u' => 'Лесенка'], ['М-образный', 'П-образный', 'Лесенка']],
                 'Материал' => [['/оц\.|оцинк/u' => 'Оцинкованная сталь', '/./u' => 'Нержавеющая сталь'], ['Нержавеющая сталь', 'Оцинкованная сталь']],
@@ -2768,6 +2773,8 @@ final class BoilerAutomationGroups
     public const HEATER_PARTS = 'komplektuyushchie-dlya-obogrevateley';
 
     public const TOWEL_RAILS = 'polotentsesushiteli';
+
+    public const WATER_TAPS = 'vodorazbornye-krany';
 
     public const GAS_HOSES = 'gazovye-shlangi';
 
