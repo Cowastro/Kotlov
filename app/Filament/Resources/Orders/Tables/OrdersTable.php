@@ -177,6 +177,12 @@ class OrdersTable
                     ->width('235px')
                     ->grow(false),
 
+                TextColumn::make('latestCustomerReturn.status')
+                    ->label('Возврат')
+                    ->badge()
+                    ->formatStateUsing(fn (string $state): string => \App\Models\OrderReturn::STATUSES[$state] ?? $state)
+                    ->visible(fn ($livewire): bool => ($livewire->activeTab ?? null) === 'returns'),
+
                 TextColumn::make('onec_order')
                     ->label('1С')
                     ->badge()

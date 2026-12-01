@@ -177,10 +177,10 @@ class Evropochta
         }
 
         if (in_array($response->status(), [401, 403], true)) {
-            throw new EvropochtaShipmentException('Европочта отклонила доступ. Проверьте ключ и договор.');
+            throw new EvropochtaShipmentException('Европочта отклонила доступ. Проверьте ключ и договор.', $response->status());
         }
         if ($response->status() === 422) {
-            throw new EvropochtaShipmentException('Европочта отклонила заявку. Проверьте получателя, отделения и параметры посылки.');
+            throw new EvropochtaShipmentException('Европочта отклонила заявку. Проверьте получателя, отделения и параметры посылки.', 422);
         }
         if (! $response->successful() || ! is_string($number) || ! preg_match('/^BY\d{12}$/D', $number)) {
             throw new EvropochtaShipmentException('Европочта не подтвердила трек-номер. Подождите три минуты перед повторной попыткой.');

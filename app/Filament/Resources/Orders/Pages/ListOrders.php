@@ -23,7 +23,7 @@ class ListOrders extends ListRecords
 {
     use HasOrdersNavigation;
 
-    private const WORK_TABS = ['work_queue', 'control_today', 'control_overdue', 'control_missing', 'attention', 'stale_follow_up', 'my', 'unassigned', 'all', 'finished'];
+    private const WORK_TABS = ['work_queue', 'control_today', 'control_overdue', 'control_missing', 'attention', 'stale_follow_up', 'my', 'unassigned', 'all', 'finished', 'returns'];
 
     protected static string $resource = OrderResource::class;
 
@@ -190,6 +190,13 @@ class ListOrders extends ListRecords
                 ->modifyQueryUsing(fn (Builder $query): Builder => $this->completedDeals($query))
                 ->badge($this->completedDeals($this->ordersQuery())->count())
                 ->badgeColor('success'),
+
+            'returns' => Tab::make('Возвраты')
+                ->icon('heroicon-o-arrow-uturn-left')
+                ->modifyQueryUsing(fn (Builder $query) => $query->whereHas('customerReturns'))
+                ->badge($this->ordersQuery()->whereHas('customerReturns', fn (Builder $query) => $query
+                    ->whereIn('status', \App\Models\OrderReturn::ACTIVE))->count() ?: null)
+                ->badgeColor('warning'),
         ];
 
         $statusCounts = $this->ordersQuery()->selectRaw('status, count(*) as total')->groupBy('status')->pluck('total', 'status');
