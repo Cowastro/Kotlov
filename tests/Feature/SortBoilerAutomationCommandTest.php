@@ -368,6 +368,9 @@ class SortBoilerAutomationCommandTest extends TestCase
         $taps = $section('vodorazbornye-krany');
         $wallTap = $card('Кран водоразборный 3/4" нар. настенный со штуцером, AV Engineering', $taps);
         $washerTap = $card('Кран вентильный угловой 1/2" нар. Х 3/4" нар. установочный ХРОМ для стир. машины с фильтром, AV Engi', $taps);
+        $butterflies = $section('zatvory-diskovye');
+        $handleValve = $card('Затвор чугунный поворотный дисковый Ру 16 Ду 125 с рукояткой (диск чуг.+EPDM)', $butterflies);
+        $switchValve = $card('Затвор чугунный поворотный дисковый Ру 16 Ду 150 ЗПВС FL(w)-3-150-MN-E с ручкой, с 2-мя концев. выключ. A5401 EMAS ГРАНВЭЛ', $butterflies);
         $flexGas = $card('Шланг гибкий гофрированный с присоединительными элементами Ру 0,005 МПа Dn 12-гайка/гайка (1/2") 1,0 м (для газа) ZURFLEX', $flex);
 
         $this->artisan('catalog:sort-boiler-automation')->expectsOutputToContain('metric.status=dry_run')->assertSuccessful();
@@ -640,6 +643,11 @@ class SortBoilerAutomationCommandTest extends TestCase
         $this->assertSame('Без покрытия (чёрные)', $value('Покрытие', $steelElbow));
         $this->assertSame('Ду 300', $value('Диаметр (Ду)', $steelCap));
         $this->assertSame('PE-Xa', $value('Материал', $pexXa));
+        $this->assertSame('Ду 125', $value('Диаметр (Ду)', $handleValve));
+        $this->assertSame('Ру 16', $value('Давление (Ру)', $handleValve));
+        $this->assertSame('Рукоятка', $value('Управление', $handleValve));
+        $this->assertSame('Ду 150', $value('Диаметр (Ду)', $switchValve));
+        $this->assertSame('Рукоятка с концевыми выключателями', $value('Управление', $switchValve));
         $this->assertSame('Водоразборные настенные', $value('Тип', $wallTap));
         $this->assertSame('3/4"', $value('Резьба', $wallTap));
         $this->assertSame('Со штуцером', $value('Со штуцером под шланг', $wallTap));
