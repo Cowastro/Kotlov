@@ -1,76 +1,64 @@
-{{-- Два баннера акции ЭкоКамин внизу главной: каминные топки и камины с печами-каминами. --}}
+{{-- Акция ЭкоКамин внизу главной: три предложения месяца в стиле KOTLOV (светлые карточки, красный акцент). --}}
 @php
-    $ecoIsFirebox = fn ($product) => \App\Support\Promotions\EcokaminPromotion::isFirebox($product);
-    $ecoDelta = $ecokaminPromoHits->filter($ecoIsFirebox)->first();
-    $ecoFireplaces = $ecokaminPromoHits->reject($ecoIsFirebox)->take(3);
-    $ecoMaxFireplace = (int) $ecoFireplaces->max(fn ($product) => (int) $product->discount_percent);
-    $ecoMaxFirebox = (int) $ecokaminPromoHits->filter($ecoIsFirebox)->max(fn ($product) => (int) $product->discount_percent);
+    $ecoOffers = collect($ecokaminPromoOffers ?? []);
     $ecoEndsAt = \App\Support\Promotions\EcokaminPromotion::endsAt();
-    $ecoDuoArt = fn ($product): string => is_file(public_path('img/banners/ecokamin-sale/'.$product->slug.'.webp'))
-        ? asset('img/banners/ecokamin-sale/'.$product->slug.'.webp') : $product->image_url;
-    $ecoDuoHasArt = fn ($product): bool => is_file(public_path('img/banners/ecokamin-sale/'.$product->slug.'.webp'));
+    $ecoArt = fn ($product): ?string => $product && is_file(public_path('img/banners/ecokamin-sale/'.$product->slug.'.webp'))
+        ? asset('img/banners/ecokamin-sale/'.$product->slug.'.webp') : null;
+    $ecoTopDiscount = (int) $ecoOffers->max('discount');
 @endphp
-<section class="container flat-spacing eco-promo-duo">
-    @if($ecoDelta)
-    <a href="{{ route('promotions.ecokamin') }}#topki" class="eco-promo-duo__card">
-        <span class="eco-promo-duo__word" aria-hidden="true">−{{ max($ecoMaxFirebox, 20) }}%</span>
-        <span class="eco-promo-duo__copy">
-            <span class="eco-promo-duo__mast">ЭкоКамин<i></i>до {{ $ecoEndsAt->format('d.m') }}</span>
-            <span class="eco-promo-duo__kicker">Каминные топки</span>
-            <strong class="eco-promo-duo__title"><small>до</small>−{{ max($ecoMaxFirebox, 20) }}%</strong>
-            <span class="eco-promo-duo__text">Дельта и Вега −20%, Альфа −25% с белым шамотом и −15% с чёрным, чугунная Primo 700.</span>
-            @if($ecokaminPromoFrom['topki'] ?? null)
-            <span class="eco-promo-duo__from">от <b>{{ number_format((float) $ecokaminPromoFrom['topki'], 0, '.', ' ') }} BYN</b></span>
-            @endif
-            <span class="tf-btn btn-white eco-promo-duo__btn">Выбрать топку</span>
-        </span>
-        <span class="eco-promo-duo__visual">
-            <img loading="lazy" decoding="async" class="{{ $ecoDuoHasArt($ecoDelta) ? '' : 'is-photo' }}" src="{{ $ecoDuoArt($ecoDelta) }}" alt="{{ $ecoDelta->name }}">
-        </span>
-    </a>
-    @endif
-    @if($ecoFireplaces->isNotEmpty())
-    <a href="{{ route('promotions.ecokamin') }}#kaminy" class="eco-promo-duo__card">
-        <span class="eco-promo-duo__word" aria-hidden="true">−{{ max($ecoMaxFireplace, 15) }}%</span>
-        <span class="eco-promo-duo__copy">
-            <span class="eco-promo-duo__mast">ЭкоКамин<i></i>таких цен больше не будет</span>
-            <span class="eco-promo-duo__kicker">Камины и печи-камины</span>
-            <strong class="eco-promo-duo__title"><small>до</small>−{{ max($ecoMaxFireplace, 15) }}%</strong>
-            <span class="eco-promo-duo__text">Угловые Прага −30%; Мадрид, Рио, Крит, Эклипс, Родос −20%; Мюнхен, Три стекла и печи-камины Бавария −15%.</span>
-            @if($ecokaminPromoFrom['kaminy'] ?? null)
-            <span class="eco-promo-duo__from">от <b>{{ number_format((float) $ecokaminPromoFrom['kaminy'], 0, '.', ' ') }} BYN</b></span>
-            @endif
-            <span class="tf-btn btn-white eco-promo-duo__btn">Смотреть камины</span>
-        </span>
-        <span class="eco-promo-duo__visual eco-promo-duo__visual--trio">
-            @foreach($ecoFireplaces as $fireplace)
-            <img loading="lazy" decoding="async" class="{{ $ecoDuoHasArt($fireplace) ? '' : 'is-photo' }}" src="{{ $ecoDuoArt($fireplace) }}" alt="{{ $fireplace->name }}">
-            @endforeach
-        </span>
-    </a>
-    @endif
+@if($ecoOffers->isNotEmpty())
+<section class="container flat-spacing kt-eco" aria-labelledby="kt-eco-title">
+    <div class="kt-eco__head">
+        <div>
+            <span class="kt-eco__kicker"><i></i>Акция ЭкоКамин · до {{ $ecoEndsAt->format('d.m.Y') }}</span>
+            <h3 id="kt-eco-title" class="kt-eco__heading">Скидки до {{ $ecoTopDiscount }}% на камины, топки и печи-камины</h3>
+        </div>
+        <a href="{{ route('promotions.ecokamin') }}" class="tf-btn btn-white btn-stroke kt-eco__all">Все товары акции</a>
+    </div>
+    <div class="kt-eco__grid">
+        @foreach($ecoOffers as $key => $offer)
+        @php($ecoProduct = $offer['product'])
+        @php($ecoArtUrl = $ecoArt($ecoProduct))
+        <a href="{{ route('promotions.ecokamin') }}#{{ $offer['anchor'] }}" class="kt-eco__card kt-eco__card--{{ $key }}">
+            <span class="kt-eco__badge">{{ $key === 'topki' ? 'до ' : '' }}−{{ $offer['discount'] }}%</span>
+            <span class="kt-eco__label">{{ $offer['kicker'] }}</span>
+            <strong class="kt-eco__title">{{ $offer['title'] }}</strong>
+            <span class="kt-eco__text">{{ $offer['text'] }}</span>
+            <span class="kt-eco__media{{ $ecoArtUrl ? '' : ' is-photo' }}">
+                <img loading="lazy" decoding="async" src="{{ $ecoArtUrl ?: $ecoProduct->image_url }}" alt="{{ $ecoProduct->name }}">
+            </span>
+            <span class="kt-eco__foot">
+                <span class="kt-eco__from">от <b>{{ number_format($offer['from'], 0, '.', ' ') }} BYN</b></span>
+                <span class="kt-eco__go" aria-hidden="true"><svg width="18" height="18" viewBox="0 0 24 24" fill="none"><path d="M5 12h14m-6-6 6 6-6 6" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></span>
+            </span>
+        </a>
+        @endforeach
+    </div>
 </section>
 <style>
-    .eco-promo-duo{display:grid;grid-template-columns:1fr 1fr;gap:20px}
-    .eco-promo-duo__card{position:relative;display:grid;grid-template-columns:minmax(0,1fr) minmax(0,.9fr);min-height:360px;overflow:hidden;border-radius:24px;color:#f6efe7;text-decoration:none;isolation:isolate;background:radial-gradient(ellipse 55% 70% at 78% 78%,rgba(232,104,40,.32),rgba(232,104,40,0) 70%),linear-gradient(115deg,#0a0807 0%,#120d0b 45%,#1d140f 100%);box-shadow:0 22px 50px rgba(20,10,6,.2);transition:transform .3s ease,box-shadow .3s ease}
-    .eco-promo-duo__card:after{position:absolute;inset:0;z-index:3;pointer-events:none;border-radius:inherit;box-shadow:inset 0 0 0 1px rgba(214,172,120,.2),inset 0 0 90px rgba(0,0,0,.5);content:""}
-    .eco-promo-duo__card:hover{transform:translateY(-4px);box-shadow:0 30px 64px rgba(20,10,6,.3)}
-    .eco-promo-duo__word{position:absolute;right:-2%;top:-10%;z-index:0;font-family:'Playfair Display',Georgia,serif;font-weight:700;font-size:clamp(130px,13vw,210px);line-height:1;color:transparent;-webkit-text-stroke:1px rgba(214,172,120,.14);white-space:nowrap;font-variant-numeric:lining-nums;font-feature-settings:"lnum" 1}
-    .eco-promo-duo__copy{position:relative;z-index:1;display:flex;flex-direction:column;align-items:flex-start;padding:30px 0 30px 34px}
-    .eco-promo-duo__mast{display:flex;align-items:center;gap:10px;margin-bottom:14px;color:#d6ac78;font-size:10px;font-weight:600;letter-spacing:.28em;text-transform:uppercase;white-space:nowrap}
-    .eco-promo-duo__mast i{display:block;width:30px;height:1px;background:rgba(214,172,120,.6)}
-    .eco-promo-duo__kicker{color:rgba(246,239,231,.72);font-size:12px;letter-spacing:.16em;text-transform:uppercase}
-    .eco-promo-duo__title{display:flex;align-items:baseline;gap:10px;margin:0 0 8px;font-family:'Playfair Display',Georgia,serif;font-weight:700;font-size:clamp(56px,5vw,84px);line-height:1;background:linear-gradient(180deg,#fff6e8 0%,#f0cf9f 55%,#c98b4c 100%);-webkit-background-clip:text;background-clip:text;color:transparent;font-variant-numeric:lining-nums;font-feature-settings:"lnum" 1}
-    .eco-promo-duo__title small{font-family:Manrope,Arial,sans-serif;font-size:.2em;font-weight:600;letter-spacing:.2em;text-transform:uppercase}
-    .eco-promo-duo__text{max-width:300px;margin-bottom:14px;color:rgba(246,239,231,.72);font-size:13px;line-height:1.5}
-    .eco-promo-duo__from{margin-bottom:16px;color:rgba(246,239,231,.7);font-size:13px}
-    .eco-promo-duo__from b{color:#f0cf9f;font-family:'Playfair Display',Georgia,serif;font-size:24px;font-variant-numeric:lining-nums;font-feature-settings:"lnum" 1}
-    .eco-promo-duo__btn{margin-top:auto;pointer-events:none}
-    .eco-promo-duo__visual{position:relative;z-index:1;display:flex;align-items:flex-end;justify-content:center;padding:26px 24px 22px 0}
-    .eco-promo-duo__visual img{max-width:100%;max-height:300px;object-fit:contain;filter:drop-shadow(0 24px 28px rgba(0,0,0,.55))}
-    .eco-promo-duo__visual img.is-photo{padding:8px;border-radius:14px;background:#fff}
-    .eco-promo-duo__visual--trio{gap:8px}
-    .eco-promo-duo__visual--trio img{flex:none;width:calc((100% - 16px)/3);min-width:0;max-height:260px}
-    @media(max-width:1199px){.eco-promo-duo{grid-template-columns:1fr}}
-    @media(max-width:575px){.eco-promo-duo__card{grid-template-columns:1fr;min-height:0}.eco-promo-duo__copy{padding:24px 22px 10px}.eco-promo-duo__visual{padding:6px 18px 22px}.eco-promo-duo__visual img{max-height:220px}.eco-promo-duo__visual--trio img{max-height:180px}.eco-promo-duo__word{font-size:120px}.eco-promo-duo__mast{white-space:normal;flex-wrap:wrap;row-gap:4px}}
+    .kt-eco__head{display:flex;align-items:flex-end;justify-content:space-between;gap:24px;margin-bottom:28px}
+    .kt-eco__kicker{display:inline-flex;align-items:center;gap:10px;margin-bottom:10px;color:var(--primary,#DC4646);font-size:12px;font-weight:700;letter-spacing:.14em;text-transform:uppercase}
+    .kt-eco__kicker i{width:8px;height:8px;border-radius:50%;background:var(--primary,#DC4646);box-shadow:0 0 0 4px rgba(220,70,70,.15)}
+    .kt-eco__heading{margin:0;max-width:720px;font-size:clamp(26px,2.6vw,40px);font-weight:700;line-height:1.15;color:#111}
+    .kt-eco__all{flex:none}
+    .kt-eco__grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:20px}
+    .kt-eco__card{position:relative;display:grid;grid-template-rows:auto auto auto auto 1fr auto;min-height:440px;padding:28px 28px 24px;overflow:hidden;border-radius:24px;background:var(--bg-2,#F6F4F3);color:#111;text-decoration:none;isolation:isolate;transition:transform .3s ease,box-shadow .3s ease}
+    .kt-eco__card:before{position:absolute;right:-30%;bottom:-35%;z-index:-1;width:85%;aspect-ratio:1;border-radius:50%;background:radial-gradient(circle,rgba(220,70,70,.16),rgba(220,70,70,0) 68%);content:""}
+    .kt-eco__card:hover{transform:translateY(-4px);box-shadow:0 24px 48px rgba(17,17,17,.1)}
+    .kt-eco__badge{justify-self:start;margin-bottom:18px;padding:8px 14px;border-radius:999px;background:var(--primary,#DC4646);color:#fff;font-size:20px;font-weight:800;line-height:1;letter-spacing:-.01em}
+    .kt-eco__label{margin-bottom:6px;color:#6b6b6b;font-size:12px;font-weight:600;letter-spacing:.12em;text-transform:uppercase}
+    .kt-eco__title{margin-bottom:8px;font-size:24px;font-weight:700;line-height:1.2}
+    .kt-eco__text{max-width:320px;color:#4d4d4d;font-size:14px;line-height:1.5}
+    .kt-eco__media{display:flex;align-items:flex-end;justify-content:center;min-height:0;padding:16px 0 8px}
+    .kt-eco__media img{max-width:100%;max-height:220px;object-fit:contain;filter:drop-shadow(0 18px 22px rgba(17,17,17,.18));transition:transform .4s ease}
+    .kt-eco__media.is-photo img{padding:10px;border-radius:16px;background:#fff;filter:none;box-shadow:0 10px 26px rgba(17,17,17,.08)}
+    .kt-eco__card:hover .kt-eco__media img{transform:scale(1.04)}
+    .kt-eco__foot{display:flex;align-items:center;justify-content:space-between;gap:12px;padding-top:14px;border-top:1px solid rgba(17,17,17,.08)}
+    .kt-eco__from{color:#6b6b6b;font-size:14px}
+    .kt-eco__from b{color:#111;font-size:20px;font-weight:800}
+    .kt-eco__go{display:grid;place-items:center;width:44px;height:44px;border-radius:50%;background:#111;color:#fff;transition:background .3s ease}
+    .kt-eco__card:hover .kt-eco__go{background:var(--primary,#DC4646)}
+    @media(max-width:1199px){.kt-eco__grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
+    @media(max-width:767px){.kt-eco__head{flex-direction:column;align-items:flex-start}.kt-eco__grid{grid-template-columns:1fr}.kt-eco__card{min-height:0;padding:22px}.kt-eco__media img{max-height:200px}}
 </style>
+@endif

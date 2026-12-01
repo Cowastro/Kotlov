@@ -15,7 +15,17 @@ use Illuminate\Support\Facades\Cache;
  */
 final class EcokaminPromotion
 {
-    public const CACHE_KEY = 'ecokamin-promotion:showcase:v4';
+    public const CACHE_KEY = 'ecokamin-promotion:showcase:v5';
+
+    /** The three offers of the home banners: name pattern, landing anchor and copy (December 2026). */
+    public const OFFERS = [
+        'gigant' => ['pattern' => '/гигант|родос/u', 'anchor' => 'kaminy', 'kicker' => 'Новинка декабря', 'title' => 'Камины Гигант и Родос',
+            'text' => 'Мадрид на дровнике Гигант, Мюнхен Гигант, Родос 800 и 900.'],
+        'topki' => ['pattern' => '/вега|дельта/u', 'anchor' => 'topki', 'kicker' => 'Каминные топки', 'title' => 'Вега и Дельта',
+            'text' => '−25% с белым шамотом из наличия, угловые Дельта −28%, остальные −20%.'],
+        'praga' => ['pattern' => '/праг.*углов|деревеньк/u', 'anchor' => 'kaminy', 'kicker' => 'Из наличия', 'title' => 'Прага и Деревенька',
+            'text' => 'Угловые левые камины Прага −30%, печь-камин Деревенька с двумя конфорками −25%.'],
+    ];
 
     /** One hit per series, in this order on the home slide. */
     private const SERIES = ['дельта', 'бавария', 'прага', 'альфа', 'вега', 'primo', 'рио', 'мюнхен', 'мадрид', 'крит', 'эклипс', 'родос', 'три стекла'];
@@ -55,7 +65,7 @@ final class EcokaminPromotion
     public static function showcase(): array
     {
         if (! self::isRunning()) {
-            return ['all' => collect(), 'hits' => collect(), 'fireboxHits' => collect(), 'fireplaceHits' => collect(), 'maxDiscount' => 0, 'fireboxMaxDiscount' => 0, 'fireplaceMaxDiscount' => 0, 'from' => ['topki' => null, 'kaminy' => null]];
+            return ['all' => collect(), 'hits' => collect(), 'fireboxHits' => collect(), 'fireplaceHits' => collect(), 'maxDiscount' => 0, 'fireboxMaxDiscount' => 0, 'fireplaceMaxDiscount' => 0, 'from' => ['topki' => null, 'kaminy' => null], 'offers' => []];
         }
 
         return Cache::remember(self::CACHE_KEY, 600, function (): array {
@@ -92,6 +102,19 @@ final class EcokaminPromotion
                     'topki' => $fireboxes->min('price'),
                     'kaminy' => $fireplaces->min('price'),
                 ],
+                'offers' => collect(self::OFFERS)->map(function (array $offer) use ($all, $best): ?array {
+                    $products = $all->filter(fn (Product $product): bool => preg_match($offer['pattern'], mb_strtolower($product->name)) === 1);
+                    if ($products->isEmpty()) {
+                        return null;
+                    }
+
+                    return $offer + [
+                        'discount' => (int) $products->max(fn (Product $product): int => (int) $product->discount_percent),
+                        'from' => (float) $products->min('price'),
+                        'count' => $products->count(),
+                        'product' => $best($products),
+                    ];
+                })->filter()->all(),
             ];
         });
     }

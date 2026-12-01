@@ -361,6 +361,7 @@ Route::get('/', function () {
         $ecokaminPromoHits = $ecokaminPromo['hits'];
         $ecokaminPromoMaxDiscount = $ecokaminPromo['maxDiscount'];
         $ecokaminPromoFrom = $ecokaminPromo['from'];
+        $ecokaminPromoOffers = $ecokaminPromo['offers'] ?? [];
         foreach ($ecokaminPromoHits->concat($ecokaminPromoAll)->unique('id')->take(8) as $candidate) {
             $popularOrderProducts->put($candidate->id, $candidate);
         }
@@ -494,7 +495,7 @@ Route::get('/', function () {
             'bannerPromoKotly', 'bannerPromoNasosy',
             'bannerPromoKaminy', 'bannerPromoAkcii',
             'bannerPartners', 'homeBlogPosts', 'ecokaminSaleCount',
-            'ecokaminPromoHits', 'ecokaminPromoMaxDiscount', 'ecokaminPromoFrom'
+            'ecokaminPromoHits', 'ecokaminPromoMaxDiscount', 'ecokaminPromoFrom', 'ecokaminPromoOffers'
         );
     }, ['seconds' => 60]);
 
