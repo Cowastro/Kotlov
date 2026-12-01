@@ -7,6 +7,7 @@ use App\Services\B2bAccessRequestNotifier;
 use App\Services\B2bCatalogOfferResolver;
 use App\Services\B2bClientWorkflow;
 use App\Services\B2bCompanyAccess;
+use App\Services\Orders\CustomerReturnAccess;
 use App\Services\Payments\WebpayService;
 use App\Services\Telephony\PhoneNumber;
 use Illuminate\Http\Request;
@@ -16,9 +17,10 @@ use Illuminate\Validation\Rule;
 
 class AccountController extends Controller
 {
-    public function index(B2bCatalogOfferResolver $offerResolver, B2bCompanyAccess $access, WebpayService $webpay)
+    public function index(Request $request, B2bCatalogOfferResolver $offerResolver, B2bCompanyAccess $access, WebpayService $webpay, CustomerReturnAccess $returnAccess)
     {
         $user = Auth::user();
+        $linkedGuestOrders = $returnAccess->linkVerifiedGuestOrders($request, $user);
 
         $orders = $user->orders()
             ->with('items.product')
@@ -44,6 +46,7 @@ class AccountController extends Controller
             'b2bClient',
             'b2bCanCatalog',
             'webpayPayableOrderIds',
+            'linkedGuestOrders',
         ));
     }
 

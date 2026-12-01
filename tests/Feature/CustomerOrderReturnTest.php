@@ -106,6 +106,8 @@ class CustomerOrderReturnTest extends TestCase
         });
         [$order, $customer] = $this->makeOrder();
         $order->update(['customer_email' => null, 'user_id' => null]);
+        $unverifiedOrder = $order->replicate();
+        $unverifiedOrder->forceFill(['number' => 'TEST-OTHER-GUEST', 'evropochta_tracking_number' => self::TRACK])->save();
         $this->actingAs($customer);
         $start = [
             'order_number' => $order->number, 'tracking_number' => $order->evropochta_tracking_number,
@@ -134,6 +136,10 @@ class CustomerOrderReturnTest extends TestCase
         $this->assertSame($iban, $return->refund_bank_details['iban']);
         $this->assertStringNotContainsString($iban, $return->getRawOriginal('refund_bank_details'));
         $this->get($link)->assertOk()->assertSeeText('Заявка на возврат принята')->assertDontSeeText($iban);
+        $this->get(route('account'))->assertOk()->assertSeeText('Добавлены в кабинет TEST-CUSTOMER-RETURN')
+            ->assertDontSeeText('TEST-OTHER-GUEST');
+        $this->assertSame($customer->id, $order->fresh()->user_id);
+        $this->assertNull($unverifiedOrder->fresh()->user_id);
         $this->flushSession();
         $this->get($link)->assertNotFound();
     }

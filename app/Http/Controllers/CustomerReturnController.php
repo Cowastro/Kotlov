@@ -5,10 +5,10 @@ namespace App\Http\Controllers;
 use App\Models\Order;
 use App\Models\OrderReturn;
 use App\Services\Orders\CustomerOrderReturns;
+use App\Services\Orders\CustomerReturnAccess;
 use App\Services\PhoneVerificationService;
 use App\Services\Shipping\Evropochta;
 use App\Services\Shipping\EvropochtaShipmentException;
-use App\Services\Telephony\PhoneNumber;
 use Illuminate\Http\Request;
 use Illuminate\Mail\Message;
 use Illuminate\Support\Facades\Mail;
@@ -21,6 +21,8 @@ use Throwable;
 
 class CustomerReturnController extends Controller
 {
+    public function __construct(private CustomerReturnAccess $access) {}
+
     public function sendAccess(Request $request, PhoneVerificationService $verification)
     {
         $data = $request->validate([
@@ -37,7 +39,7 @@ class CustomerReturnController extends Controller
             $phone = $verification->normalize($data['phone']);
             $request->session()->forget('customer_return_sms');
             $challenge = null;
-            if ($order && OrderReturn::allowsRequest($order) && $this->orderPhone($order) === $phone && config('services.sms_by.enabled')) {
+            if ($order && OrderReturn::allowsRequest($order) && $this->access->phone($order->customer_phone) === $phone && config('services.sms_by.enabled')) {
                 try {
                     $challenge = $verification->request($phone, $request->ip());
                 } catch (ValidationException) {
@@ -75,7 +77,7 @@ class CustomerReturnController extends Controller
         $data = $request->validate(['phone_code' => ['required', 'digits:6']]);
         $pending = $request->session()->get('customer_return_sms', []);
         $order = isset($pending['order_id']) ? Order::query()->find($pending['order_id']) : null;
-        $phone = $order ? $this->orderPhone($order) : null;
+        $phone = $order ? $this->access->phone($order->customer_phone) : null;
         if (! $phone || empty($pending['token']) || ! OrderReturn::allowsRequest($order)) {
             throw ValidationException::withMessages(['phone_code' => 'Код недействителен. Проверьте номер заказа, трек и телефон или запросите новый код.']);
         }
@@ -88,11 +90,11 @@ class CustomerReturnController extends Controller
 
         $request->session()->forget('customer_return_sms');
         $request->session()->regenerate();
-        $request->session()->put('customer_return_phone.'.$order->id, $this->proof($order, 'phone'));
+        $this->access->rememberPhone($request, $order);
         $user = $request->user();
         if ($user && ! $user->isManager()) {
             // Confirm the profile phone or bind it when there is no phone yet. Changing an existing number stays in the profile.
-            if (blank($user->phone) || PhoneNumber::normalize(PhoneNumber::format($user->phone)) === $phone) {
+            if (blank($user->phone) || $this->access->phone($user->phone) === $phone) {
                 $user->update(['phone' => $phone, 'phone_verified_at' => now()]);
             }
         }
@@ -115,13 +117,14 @@ class CustomerReturnController extends Controller
             : [];
         $labelLinks = $returnRequests->where('status', 'ready')->mapWithKeys(fn (OrderReturn $record) => [
             $record->id => URL::temporarySignedRoute('customer-returns.guest-label', now()->addMinutes(15),
-                ['order' => $order->id, 'return' => $record->id, 'method' => $method, 'proof' => $this->proof($order, $method)], absolute: false),
+                ['order' => $order->id, 'return' => $record->id, 'method' => $method, 'proof' => $this->access->proof($order, $method)], absolute: false),
         ])->all();
 
         return response()->view('pages.customer-return-guest', [
             'order' => $order, 'returnRequests' => $returnRequests, 'returnQuantities' => $returnQuantities,
             'showReturnForm' => $returnQuantities !== [], 'returnBranches' => $returnQuantities ? $returns->branches() : [],
             'returnSubmitUrl' => $request->getRequestUri(), 'returnLabelUrls' => $labelLinks,
+            'canLinkToAccount' => $method === 'phone' && $order->user_id === null,
         ])->withHeaders($this->privateHeaders());
     }
 
@@ -145,31 +148,19 @@ class CustomerReturnController extends Controller
     {
         $method = $request->query('method');
         abort_unless(OrderReturn::allowsRequest($order) && in_array($method, ['email', 'phone'], true), 404);
-        $proof = $this->proof($order, $method);
+        $proof = $this->access->proof($order, $method);
         abort_unless(hash_equals($proof, (string) $request->query('proof')) && match ($method) {
             'email' => filled($order->customer_email),
-            'phone' => hash_equals($proof, (string) $request->session()->get('customer_return_phone.'.$order->id)),
+            'phone' => $this->access->hasVerifiedPhone($request, $order),
         }, 404);
 
         return $method;
     }
 
-    private function proof(Order $order, string $method): string
-    {
-        $contact = $method === 'phone' ? $this->orderPhone($order) : $order->customer_email;
-
-        return hash_hmac('sha256', implode('|', [$method, $order->id, $contact, $order->evropochta_tracking_number]), config('app.key'));
-    }
-
     private function signedAccess(Order $order, string $method): string
     {
         return URL::temporarySignedRoute('customer-returns.guest', now()->addMinutes(30),
-            ['order' => $order->id, 'method' => $method, 'proof' => $this->proof($order, $method)], absolute: false);
-    }
-
-    private function orderPhone(Order $order): ?string
-    {
-        return PhoneNumber::normalize(PhoneNumber::format($order->customer_phone));
+            ['order' => $order->id, 'method' => $method, 'proof' => $this->access->proof($order, $method)], absolute: false);
     }
 
     private function privateHeaders(): array
