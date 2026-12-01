@@ -350,6 +350,10 @@ class SortBoilerAutomationCommandTest extends TestCase
         $acSmall = $card('Ballu BPAC-07 EPW/N6 white', $mobileAc);
         $acBig = $card('Мобильный кондиционер Electrolux Cool Power EACM-16 HP/N3', $mobileAc);
         $acNine = $card('Мобильный кондиционер Electrolux EACM-9 CG/N3', $mobileAc);
+        $ssCorrugated = $section('gofrirovannye-truby-iz-nerzhaveyushchej-stali');
+        $ssSoft = $card('Труба гофр.из нерж.стали SS304 Stahlmann 15A, отожженная в оболочке желтая (Бухты: 20 м, 30 м, 50 м)', $ssCorrugated);
+        $ssHard = $card('Труба гофр. из нерж. стали SS304 Stahlmann 32А, неотожженная (Бухты: 10 м, 20 м)', $ssCorrugated);
+        $ssDuo = $card('Труба нержавеющая Regulus SOLARFLEX A - DUO DN16x13, 15 м', $ssCorrugated);
         $flexGas = $card('Шланг гибкий гофрированный с присоединительными элементами Ру 0,005 МПа Dn 12-гайка/гайка (1/2") 1,0 м (для газа) ZURFLEX', $flex);
 
         $this->artisan('catalog:sort-boiler-automation')->expectsOutputToContain('metric.status=dry_run')->assertSuccessful();
@@ -622,6 +626,13 @@ class SortBoilerAutomationCommandTest extends TestCase
         $this->assertSame('Без покрытия (чёрные)', $value('Покрытие', $steelElbow));
         $this->assertSame('Ду 300', $value('Диаметр (Ду)', $steelCap));
         $this->assertSame('PE-Xa', $value('Материал', $pexXa));
+        $this->assertSame('Ду 15 (1/2")', $value('Диаметр (Ду)', $ssSoft));
+        $this->assertSame('Отожжённая (мягкая)', $value('Исполнение', $ssSoft));
+        $this->assertSame('В защитной оболочке', $value('Оболочка', $ssSoft));
+        $this->assertSame('Ду 32 (1 1/4")', $value('Диаметр (Ду)', $ssHard));
+        $this->assertSame('Неотожжённая', $value('Исполнение', $ssHard));
+        $this->assertSame('Ду 16', $value('Диаметр (Ду)', $ssDuo));
+        $this->assertSame('Двойная для солнечных коллекторов', $value('Исполнение', $ssDuo));
         $this->assertSame('До 20 м² (07)', $value('Площадь помещения', $acSmall));
         $this->assertSame('До 45 м² (16–18)', $value('Площадь помещения', $acBig));
         $this->assertSame('До 25 м² (09)', $value('Площадь помещения', $acNine));
