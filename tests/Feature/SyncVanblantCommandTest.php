@@ -94,6 +94,38 @@ class SyncVanblantCommandTest extends TestCase
         $this->assertSame($count, SupplierProduct::query()->where('supplier_id', $supplier->id)->count());
     }
 
+    public function test_missing_plamen_cards_are_created_once_and_linked_by_the_sync(): void
+    {
+        Category::query()->firstOrCreate(['slug' => 'pechi-kaminy'], ['name' => 'Печи-камины', 'parent_id' => 0, 'is_active' => true]);
+        Brand::query()->create(['name' => 'Plamen', 'slug' => 'plamen', 'is_active' => true]);
+        $file = 'database/data/plamen_vanblant_cards_2026.json';
+
+        $this->artisan('supplier:vanblant-create', ['file' => $file])->expectsOutputToContain('metric.vanblant_create.created=9')->assertSuccessful();
+        $this->assertSame(0, Product::query()->where('sku', 'like', 'PLAMEN-%')->count());
+        $this->artisan('supplier:vanblant-create', ['file' => $file, '--apply' => true])
+            ->expectsOutputToContain('metric.vanblant_create.created=9')
+            ->expectsOutputToContain('metric.vanblant_create.missing_photos=0')
+            ->assertSuccessful();
+        $this->artisan('supplier:vanblant-create', ['file' => $file, '--apply' => true])->expectsOutputToContain('metric.vanblant_create.kept=9')->assertSuccessful();
+
+        $eco = Product::query()->where('sku', 'PLAMEN-ECO-50')->sole();
+        $this->assertSame(['Печь-камин Plamen Eco 50', 6592.0, true], [$eco->name, (float) $eco->price, (bool) $eco->is_active]);
+        $this->assertFileExists(public_path($eco->images[0]));
+        $this->assertStringNotContainsString('pechibani', mb_strtolower(json_encode([$eco->content, $eco->images], JSON_UNESCAPED_UNICODE)));
+        $glas = Product::query()->where('sku', 'PLAMEN-850GLASN-CREAM-L')->sole();
+        $this->assertSame(['model' => '850 glas', 'color' => 'cream', 'side' => 'L'], VanblantCatalog::modelKey($glas->name));
+
+        Http::fake([
+            'pechibani.by/plamen/*' => Http::response('<div class="product"><div class="name"><a href="https://pechibani.by/plamen/plamen-eco-50/">Plamen Eco 50</a></div>'
+                .'<div class="price"><span class="pb-currency-amount">6 592&nbsp;</span></div><a onclick="addToCart(\'13589\');"></a></div>'),
+            'docs.google.com/*' => Http::response("артикул,наименование,товар на складе\n0.36766,ECO 50,3\n0.23224,Печь отопительно-варочная TERMO 850 GLAS N (кремовый-левый),1+1 (резерв СГ)\n"),
+        ]);
+        $this->artisan('supplier:sync-vanblant', ['--apply' => true])->expectsOutputToContain('metric.vanblant.linked=2')->assertSuccessful();
+        $offer = SupplierProduct::query()->where('product_id', $eco->id)->sole();
+        $this->assertSame(['PB-13589', 3], [$offer->supplier_article, $offer->stock_quantity]);
+        $this->assertSame(1, SupplierProduct::query()->where('product_id', $glas->id)->sole()->stock_quantity);
+    }
+
     public function test_model_key_and_stock(): void
     {
         $this->assertSame(['model' => 'tena', 'color' => null, 'side' => null], VanblantCatalog::modelKey('ТENA N'));
