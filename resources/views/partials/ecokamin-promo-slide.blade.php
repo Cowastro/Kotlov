@@ -68,36 +68,38 @@
 @once
 @push('styles')
 <style>
-    .eco-promo-slide{position:relative;width:100%;height:560px;color:#f6efe7;isolation:isolate;background:radial-gradient(ellipse 50% 60% at 74% 72%,rgba(232,104,40,.30),rgba(232,104,40,0) 70%),radial-gradient(ellipse 80% 90% at 70% 100%,rgba(90,40,20,.35),transparent 70%),linear-gradient(115deg,#0a0807 0%,#120d0b 42%,#1b130f 100%)}
-    .eco-promo-slide:after{position:absolute;inset:0;z-index:3;pointer-events:none;box-shadow:inset 0 0 0 1px rgba(214,172,120,.18),inset 0 0 120px rgba(0,0,0,.55);border-radius:inherit;content:""}
-    .eco-promo-slide__word{position:absolute;right:-1%;top:-6%;z-index:0;font-family:'Playfair Display',Georgia,'Times New Roman',serif;font-weight:700;font-size:clamp(170px,21vw,320px);line-height:1;color:transparent;-webkit-text-stroke:1px rgba(214,172,120,.14);user-select:none;white-space:nowrap}
+    .eco-promo-slide{position:relative;width:100%;height:560px;color:#111;isolation:isolate;background:radial-gradient(ellipse 45% 65% at 78% 80%,rgba(220,70,70,.16),rgba(220,70,70,0) 70%),radial-gradient(ellipse 40% 50% at 12% 0%,rgba(255,255,255,.9),rgba(255,255,255,0) 70%),var(--bg-2,#F6F4F3)}
+    .eco-promo-slide:after{position:absolute;inset:0;z-index:3;pointer-events:none;border-radius:inherit;box-shadow:inset 0 0 0 1px rgba(17,17,17,.06);content:""}
+    .eco-promo-slide__word{position:absolute;right:-1%;top:-8%;z-index:0;font-family:Manrope,Arial,sans-serif;font-weight:800;font-size:clamp(170px,21vw,320px);line-height:1;letter-spacing:-.04em;color:transparent;-webkit-text-stroke:1.5px rgba(220,70,70,.12);user-select:none;white-space:nowrap}
     .eco-promo-slide__layout{position:relative;z-index:1;display:grid;grid-template-columns:minmax(0,.82fr) minmax(0,1.18fr);gap:clamp(16px,2vw,36px);align-items:center;height:100%;padding:34px clamp(28px,3.4vw,62px) 26px clamp(32px,4.6vw,80px);box-sizing:border-box}
     .eco-promo-slide__layout>*{min-width:0}
     .eco-promo-slide__word,.eco-promo-slide__title,.eco-promo-slide__timer b,.eco-promo-slide__offer,.eco-promo-slide__price{font-variant-numeric:lining-nums tabular-nums;font-feature-settings:"lnum" 1}
-    .eco-promo-slide__mast{display:flex;align-items:center;gap:12px;margin-bottom:18px;color:#d6ac78;font-size:11px;font-weight:600;letter-spacing:.32em;text-transform:uppercase;white-space:nowrap}
-    .eco-promo-slide__mast i{display:block;width:44px;height:1px;background:rgba(214,172,120,.6)}
-    .eco-promo-slide__kicker{display:block;margin-bottom:2px;color:rgba(246,239,231,.72);font-size:13px;letter-spacing:.18em;text-transform:uppercase}
-    .eco-promo-slide__title{display:flex;align-items:baseline;gap:12px;margin:0 0 10px;font-family:'Playfair Display',Georgia,'Times New Roman',serif;font-weight:700;font-size:clamp(70px,8vw,128px);line-height:.95;letter-spacing:.01em;background:linear-gradient(180deg,#fff6e8 0%,#f0cf9f 55%,#c98b4c 100%);-webkit-background-clip:text;background-clip:text;color:transparent}
-    .eco-promo-slide__title small{font-family:Manrope,Arial,sans-serif;font-size:.2em;font-weight:600;letter-spacing:.2em;text-transform:uppercase}
-    .eco-promo-slide__copy p{max-width:470px;margin:0 0 18px;color:rgba(246,239,231,.74);font-size:14px;line-height:1.55}
-    .eco-promo-slide__timer{display:flex;align-items:stretch;width:max-content;margin-bottom:22px;border:1px solid rgba(214,172,120,.3);border-radius:14px}
-    .eco-promo-slide__timer span{display:flex;flex-direction:column;align-items:center;min-width:70px;padding:8px 10px 6px}
-    .eco-promo-slide__timer span+span{border-left:1px solid rgba(214,172,120,.22)}
-    .eco-promo-slide__timer b{font-family:'Playfair Display',Georgia,serif;font-size:28px;line-height:1;color:#f0cf9f;font-variant-numeric:tabular-nums}
-    .eco-promo-slide__timer small{margin-top:4px;color:rgba(246,239,231,.55);font-size:10px;text-transform:uppercase;letter-spacing:.12em}
-    .eco-promo-slide__actions{display:flex;flex-wrap:wrap;align-items:center;gap:6px 18px}
-    .eco-promo-slide__more{color:#ecd9c2;font-size:14px;text-decoration:underline;text-underline-offset:4px}
-    .eco-promo-slide__more:hover{color:#f0b67a}
-    .eco-promo-slide__products{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));align-items:end;gap:clamp(10px,1.6vw,26px);height:100%}
-    .eco-promo-slide__product{display:flex;flex-direction:column;align-items:center;justify-content:flex-end;height:100%;min-width:0;color:#f6efe7;text-decoration:none;text-align:center}
-    .eco-promo-slide__media{position:relative;display:flex;align-items:flex-end;justify-content:center;width:100%;height:340px;margin-bottom:14px}
-    .eco-promo-slide__media img{max-width:100%;max-height:100%;object-fit:contain;filter:drop-shadow(0 26px 30px rgba(0,0,0,.55));transition:transform .35s ease}
-    .eco-promo-slide__product:hover .eco-promo-slide__media img{transform:translateY(-6px)}
-    .eco-promo-slide__product--photo .eco-promo-slide__media img{padding:10px;border-radius:16px;background:#fff}
-    .eco-promo-slide__offer{position:absolute;top:0;right:4%;display:flex;align-items:center;justify-content:center;width:60px;height:60px;border:1px solid rgba(240,207,159,.7);border-radius:50%;background:rgba(14,10,8,.72);color:#f0cf9f;font-family:'Playfair Display',Georgia,serif;font-size:17px;font-weight:700;backdrop-filter:blur(6px)}
-    .eco-promo-slide__name{display:block;max-width:100%;margin-bottom:4px;overflow:hidden;font-size:12px;font-weight:600;line-height:1.3;letter-spacing:.06em;text-overflow:ellipsis;text-transform:uppercase;white-space:nowrap}
-    .eco-promo-slide__price{display:flex;align-items:baseline;justify-content:center;gap:8px;color:#f0cf9f;font-family:'Playfair Display',Georgia,serif;font-size:19px;font-weight:700;white-space:nowrap}
-    .eco-promo-slide__price del{color:rgba(246,239,231,.45);font-family:Manrope,Arial,sans-serif;font-size:12px;font-weight:500}
+    .eco-promo-slide__mast{display:flex;align-items:center;gap:10px;margin-bottom:18px;color:var(--primary,#DC4646);font-size:12px;font-weight:700;letter-spacing:.14em;text-transform:uppercase;white-space:nowrap}
+    .eco-promo-slide__mast i{display:block;width:8px;height:8px;border-radius:50%;background:var(--primary,#DC4646);box-shadow:0 0 0 4px rgba(220,70,70,.15)}
+    .eco-promo-slide__kicker{display:block;margin-bottom:4px;color:#6b6b6b;font-size:13px;font-weight:600;letter-spacing:.12em;text-transform:uppercase}
+    .eco-promo-slide__title{display:flex;align-items:baseline;gap:12px;margin:0 0 12px;font-family:Manrope,Arial,sans-serif;font-weight:800;font-size:clamp(70px,8vw,128px);line-height:.95;letter-spacing:-.04em;color:var(--primary,#DC4646)}
+    .eco-promo-slide__title small{color:#111;font-size:.2em;font-weight:700;letter-spacing:.14em;text-transform:uppercase}
+    .eco-promo-slide__copy p{max-width:470px;margin:0 0 18px;color:#4d4d4d;font-size:15px;line-height:1.55}
+    .eco-promo-slide__timer{display:flex;align-items:stretch;gap:8px;width:max-content;margin-bottom:22px}
+    .eco-promo-slide__timer span{display:flex;flex-direction:column;align-items:center;min-width:70px;padding:9px 10px 7px;border-radius:14px;background:#fff;box-shadow:0 6px 18px rgba(17,17,17,.06)}
+    .eco-promo-slide__timer b{font-family:Manrope,Arial,sans-serif;font-size:26px;font-weight:800;line-height:1;color:#111}
+    .eco-promo-slide__timer small{margin-top:4px;color:#8a8a8a;font-size:10px;font-weight:600;text-transform:uppercase;letter-spacing:.1em}
+    .eco-promo-slide__actions{display:flex;flex-wrap:wrap;align-items:center;gap:8px 18px}
+    .eco-promo-slide__actions .tf-btn{border-color:#111;background:#111;color:#fff}
+    .eco-promo-slide__actions .tf-btn:hover{border-color:var(--primary,#DC4646);background:var(--primary,#DC4646);color:#fff}
+    .eco-promo-slide__more{color:#111;font-size:14px;font-weight:600;text-decoration:underline;text-decoration-color:rgba(220,70,70,.5);text-underline-offset:4px}
+    .eco-promo-slide__more:hover{color:var(--primary,#DC4646)}
+    .eco-promo-slide__products{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));align-items:end;gap:clamp(10px,1.6vw,22px);height:100%;padding:18px 0}
+    .eco-promo-slide__product{display:flex;flex-direction:column;align-items:center;justify-content:flex-end;height:100%;min-width:0;padding:14px 12px 16px;border-radius:20px;background:#fff;color:#111;text-decoration:none;text-align:center;box-shadow:0 14px 34px rgba(17,17,17,.07);transition:transform .3s ease,box-shadow .3s ease}
+    .eco-promo-slide__product:hover{transform:translateY(-4px);box-shadow:0 22px 44px rgba(17,17,17,.12)}
+    .eco-promo-slide__media{position:relative;display:flex;align-items:flex-end;justify-content:center;width:100%;height:300px;margin-bottom:12px}
+    .eco-promo-slide__media img{max-width:100%;max-height:100%;object-fit:contain;filter:drop-shadow(0 16px 20px rgba(17,17,17,.16));transition:transform .35s ease}
+    .eco-promo-slide__product:hover .eco-promo-slide__media img{transform:scale(1.04)}
+    .eco-promo-slide__product--photo .eco-promo-slide__media img{filter:none}
+    .eco-promo-slide__offer{position:absolute;top:0;right:0;padding:6px 10px;border-radius:999px;background:var(--primary,#DC4646);color:#fff;font-family:Manrope,Arial,sans-serif;font-size:14px;font-weight:800;line-height:1}
+    .eco-promo-slide__name{display:block;max-width:100%;margin-bottom:4px;overflow:hidden;color:#4d4d4d;font-size:12px;font-weight:600;line-height:1.3;letter-spacing:.04em;text-overflow:ellipsis;text-transform:uppercase;white-space:nowrap}
+    .eco-promo-slide__price{display:flex;align-items:baseline;justify-content:center;gap:8px;color:#111;font-family:Manrope,Arial,sans-serif;font-size:19px;font-weight:800;white-space:nowrap}
+    .eco-promo-slide__price del{color:#9a9a9a;font-size:12px;font-weight:500}
     @media(max-width:1439px){.eco-promo-slide{height:520px}.eco-promo-slide__media{height:300px}}
     @media(max-width:1199px){.eco-promo-slide__copy p{display:none}.eco-promo-slide__layout{grid-template-columns:minmax(0,.9fr) minmax(0,1.1fr)}}
     @media(max-width:991px){.eco-promo-slide{height:500px}.eco-promo-slide__layout{grid-template-columns:minmax(0,1fr) minmax(0,1fr);padding:30px}.eco-promo-slide__products{grid-template-columns:repeat(2,minmax(0,1fr))}.eco-promo-slide__product:nth-child(3){display:none}.eco-promo-slide__media{height:270px}}
