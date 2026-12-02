@@ -314,6 +314,15 @@ Schedule::command('deal:sync-brand-prices --supplier=termteplosistem --apply')
     ->runInBackground()
     ->appendOutputTo(storage_path('logs/termteplo-sbg.log'));
 
+// «Ванблант» — главный поставщик Plamen: остатки из листа их Google-таблицы, розница с сайта pechibani.by
+// (цена карточки), закупка = розница −20 %. Каждые 2 часа; после Лигмета (09:30) снова ставит розницу pechibani.
+Schedule::command('supplier:sync-vanblant --brand=plamen --apply')
+    ->cron('45 8-20/2 * * *')
+    ->timezone($supplierSyncTimezone)
+    ->withoutOverlapping(30)
+    ->runInBackground()
+    ->appendOutputTo(storage_path('logs/vanblant-sync.log'));
+
 // ООО «БЛК7» (b2b.blk7.by): Lavoro stock, retail and wholesale prices from the open brand page, every 3 hours.
 Schedule::command('supplier:sync-blk7 --brand=lavoro --apply')
     ->cron('35 7-21/3 * * *')
