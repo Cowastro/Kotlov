@@ -59,8 +59,8 @@ class SyncVanblantCommand extends Command
         $offers = $this->offers($brand, $site, $sheet);
         $slugs = DB::table('products')->whereIn('id', array_filter(array_column($offers, 'product_id')))->pluck('slug', 'id');
         foreach ($offers as $offer) {
-            $this->line(sprintf('audit.vanblant.offer=%s:%s:%d:%s:%s', $offer['article'], $offer['product_id'] ? ($slugs[$offer['product_id']] ?? '') : 'none',
-                $offer['stock'], $offer['retail'] ?: '-', $offer['name']));
+            $this->line(sprintf('audit.vanblant.offer=%s:%s:%d:%s', $offer['article'], $offer['product_id'] ? ($slugs[$offer['product_id']] ?? '') : 'none',
+                $offer['stock'], $offer['retail'] ?: '-'));
         }
         $stats = [
             'offers' => count($offers),
