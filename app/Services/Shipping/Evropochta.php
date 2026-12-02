@@ -192,15 +192,58 @@ class Evropochta
     /** @return array{code: int, status: string} */
     public function shipmentStatus(string $number): array
     {
+        return $this->statusFromResponse($this->readShipment($number), $number, 'Не удалось подтвердить статус отправления.');
+    }
+
+    public function recipientForCorrection(string $number): array
+    {
+        $response = $this->readShipment($number);
+        $status = $this->statusFromResponse($response, $number, 'Не удалось подтвердить статус отправления.');
+        $allowed = match ($response->json('delivery_type.value')) {
+            1 => [0, 10, 20, 21, 25, 28, 29, 80],
+            2 => [0, 10, 20, 21, 25, 30],
+            default => [],
+        };
+        if (! in_array($status['code'], $allowed, true)) {
+            throw new EvropochtaShipmentException('Европочта не разрешает исправление получателя в статусе «'.$status['status'].'».');
+        }
+
+        $recipient = [];
+        foreach (['name', 'surname', 'patronymic_name', 'phone_number'] as $field) {
+            $value = $response->json('receiver.'.$field);
+            if (is_string($value) && filled($value)) {
+                $recipient['receiver_'.$field] = trim($value);
+            }
+        }
+        if (! isset($recipient['receiver_surname'], $recipient['receiver_name'])) {
+            throw new EvropochtaShipmentException('Европочта не вернула текущие имя и фамилию получателя.');
+        }
+
+        return $recipient + ['receiver_patronymic_name' => ''];
+    }
+
+    private function readShipment(string $number): Response
+    {
         $this->validateShipmentNumber($number);
 
         try {
-            $response = $this->request()->get("postal/{$number}");
+            return $this->request()->get("postal/{$number}");
         } catch (ConnectionException) {
             throw new EvropochtaShipmentException('Европочта не ответила на запрос статуса.');
         }
+    }
 
-        return $this->statusFromResponse($response, $number, 'Не удалось подтвердить статус отправления.');
+    public function updateRecipientName(string $number, array $fields): void
+    {
+        $this->validateShipmentNumber($number);
+        try {
+            $response = $this->request()->patch("postal/{$number}", ['receiver' => $fields]);
+        } catch (ConnectionException) {
+            throw new EvropochtaShipmentException('Европочта не подтвердила изменение. Откройте форму заново, чтобы проверить ФИО.');
+        }
+        if (! $response->successful() || $response->json('message') !== 'Внесены изменения в заявку') {
+            throw new EvropochtaShipmentException('Европочта не подтвердила изменение ФИО. Проверьте статус отправления и данные получателя.');
+        }
     }
 
     public function updatePayment(string $number, float $amount): void

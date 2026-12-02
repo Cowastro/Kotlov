@@ -68,6 +68,55 @@ class EvropochtaShipmentManagementTest extends TestCase
         $this->assertTrue($o->statusHistory()->where('user_id', $this->manager->id)->exists());
     }
 
+    public function test_recipient_form_reads_ready_shipment_and_patches_only_the_corrected_name_fields(): void
+    {
+        $order = $this->order();
+        $ready = $this->statusResponse(80, 'Готова к выдаче') + [
+            'delivery_type' => ['value' => 1],
+            'receiver' => ['surname' => 'Иванова', 'name' => 'Анна', 'patronymic_name' => 'Ивановна', 'phone_number' => '375291234567'],
+        ];
+        Http::fake([self::URL => fn ($request) => Http::response(
+            $request->method() === 'PATCH' ? ['message' => 'Внесены изменения в заявку'] : $ready,
+        )]);
+
+        Livewire::test(ListShipments::class)
+            ->mountTableAction('correctEvropochtaRecipient', $order)
+            ->assertTableActionDataSet(['receiver_surname' => 'Иванова', 'receiver_name' => 'Анна'])
+            ->setTableActionData(['receiver_surname' => 'Петровская', 'receiver_name' => 'Анна', 'receiver_patronymic_name' => 'Ивановна'])
+            ->callMountedTableAction()
+            ->assertHasNoTableActionErrors();
+        Http::assertSent(fn ($request) => $request->method() === 'PATCH'
+            && $request->data() === ['receiver' => ['surname' => 'Петровская']]);
+        Http::assertSentCount(3);
+        $saved = $order->fresh();
+        $this->assertSame('Петровская', $saved->evropochta_quote['recipient']['receiver_surname']);
+        $this->assertSame('375291234567', $saved->evropochta_quote['recipient']['receiver_phone_number']);
+        $this->assertSame('Клиент', $saved->customer_name);
+        $this->assertSame('pending', $saved->payment_status);
+        $this->assertTrue($saved->statusHistory()->where('user_id', $this->manager->id)->exists());
+    }
+
+    public function test_recipient_update_checks_that_shipment_is_still_editable(): void
+    {
+        $order = $this->order();
+        $recipient = ['delivery_type' => ['value' => 1], 'receiver' => ['surname' => 'Иванова', 'name' => 'Анна']];
+        Http::fake([self::URL => Http::sequence()
+            ->push($this->statusResponse(80, 'Готова к выдаче') + $recipient)
+            ->push($this->statusResponse(90, 'Выдано') + $recipient)]);
+        $service = app(EvropochtaShipmentManagement::class);
+        $review = $service->recipientReview($order, $this->manager);
+        $review['receiver_surname'] = 'Петровская';
+
+        try {
+            $service->changeRecipientName($order, $this->manager, $review);
+            $this->fail('A delivered shipment must not be modified.');
+        } catch (EvropochtaShipmentException $error) {
+            $this->assertStringContainsString('Выдано', $error->getMessage());
+        }
+        Http::assertNotSent(fn ($request) => $request->method() !== 'GET');
+        $this->assertNull($order->fresh()->evropochta_quote);
+    }
+
     public function test_accepted_parcel_cannot_be_edited_or_cancelled(): void
     {
         $o = $this->order();
