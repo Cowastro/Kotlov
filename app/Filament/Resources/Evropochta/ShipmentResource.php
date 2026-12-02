@@ -7,6 +7,7 @@ use App\Filament\Resources\Orders\Actions\EvropochtaOrderActions;
 use App\Filament\Resources\Orders\OrderResource;
 use App\Models\Order;
 use App\Services\Shipping\Evropochta;
+use App\Services\Shipping\EvropochtaRecipient;
 use App\Services\Shipping\EvropochtaShipmentSummary;
 use BackedEnum;
 use Filament\Actions\Action;
@@ -76,8 +77,15 @@ class ShipmentResource extends Resource
                     ->url(fn (Order $record): ?string => OrderResource::canView($record)
                         ? OrderResource::getUrl('view', ['record' => $record])
                         : null),
-                TextColumn::make('customer_name')->label('Получатель')->searchable()
-                    ->description(fn (Order $record): ?string => $record->customer_phone),
+                TextColumn::make('customer_name')->label('Получатель')
+                    ->state(fn (Order $record): string => EvropochtaRecipient::name($record))
+                    ->description(fn (Order $record): ?string => EvropochtaRecipient::phone($record))
+                    ->searchable([
+                        'customer_name',
+                        'evropochta_quote->recipient->receiver_surname',
+                        'evropochta_quote->recipient->receiver_name',
+                        'evropochta_quote->recipient->receiver_patronymic_name',
+                    ]),
                 TextColumn::make('shipment_status')->label('Статус Европочты')->badge()
                     ->state(fn (Order $record): string => EvropochtaShipmentSummary::status($record))
                     ->color(fn (Order $record): string => EvropochtaShipmentSummary::color($record))

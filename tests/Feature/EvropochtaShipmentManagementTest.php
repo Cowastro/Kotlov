@@ -84,7 +84,10 @@ class EvropochtaShipmentManagementTest extends TestCase
             ->assertTableActionDataSet(['receiver_surname' => 'Иванова', 'receiver_name' => 'Анна'])
             ->setTableActionData(['receiver_surname' => 'Петровская', 'receiver_name' => 'Анна', 'receiver_patronymic_name' => 'Ивановна'])
             ->callMountedTableAction()
-            ->assertHasNoTableActionErrors();
+            ->assertHasNoTableActionErrors()
+            ->assertTableColumnStateSet('customer_name', 'Петровская Анна Ивановна', $order)
+            ->searchTable('Петровская Анна')
+            ->assertCanSeeTableRecords([$order]);
         Http::assertSent(fn ($request) => $request->method() === 'PATCH'
             && $request->data() === ['receiver' => ['surname' => 'Петровская']]);
         Http::assertSentCount(3);
