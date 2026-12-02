@@ -7,6 +7,7 @@ use App\Filament\Resources\Orders\Actions\EvropochtaOrderActions;
 use App\Filament\Resources\Orders\OrderResource;
 use App\Models\Order;
 use App\Services\Shipping\Evropochta;
+use App\Services\Shipping\EvropochtaRecipient;
 use App\Services\Shipping\EvropochtaShipmentSummary;
 use BackedEnum;
 use Filament\Actions\Action;
@@ -70,14 +71,30 @@ class ShipmentResource extends Resource
     public static function table(Table $table): Table
     {
         return $table
+            ->modifyQueryUsing(fn (Builder $query): Builder => $query->withExists([
+                'statusHistory as has_recipient_correction' => fn (Builder $history): Builder => $history->whereIn('comment', [
+                    EvropochtaShipmentManagement::RECIPIENT_CHANGE_COMMENT,
+                    'Европочта подтвердила исправление ФИО получателя через API.',
+                ]),
+            ]))
             ->defaultSort('created_at', 'desc')
             ->columns([
                 TextColumn::make('number')->label('Заказ')->searchable()
                     ->url(fn (Order $record): ?string => OrderResource::canView($record)
                         ? OrderResource::getUrl('view', ['record' => $record])
                         : null),
-                TextColumn::make('customer_name')->label('Получатель')->searchable()
-                    ->description(fn (Order $record): ?string => $record->customer_phone),
+                TextColumn::make('customer_name')->label('Получатель')
+                    ->state(fn (Order $record): string => EvropochtaRecipient::name($record))
+                    ->description(fn (Order $record): string => implode(' · ', array_filter([
+                        EvropochtaRecipient::phone($record),
+                        static::recipientWasChanged($record) ? 'Получатель изменён' : null,
+                    ])))
+                    ->searchable([
+                        'customer_name',
+                        'evropochta_quote->recipient->receiver_surname',
+                        'evropochta_quote->recipient->receiver_name',
+                        'evropochta_quote->recipient->receiver_patronymic_name',
+                    ]),
                 TextColumn::make('shipment_status')->label('Статус Европочты')->badge()
                     ->state(fn (Order $record): string => EvropochtaShipmentSummary::status($record))
                     ->color(fn (Order $record): string => EvropochtaShipmentSummary::color($record))
@@ -183,6 +200,16 @@ class ShipmentResource extends Resource
                     $action->halt();
                 }
             });
+    }
+
+    private static function recipientWasChanged(Order $order): bool
+    {
+        $track = $order->evropochta_tracking_number;
+        $correctedTrack = $order->evropochta_quote['recipient_edit_tracking_number'] ?? null;
+
+        return filled($track) && ($correctedTrack === null
+            ? (bool) $order->has_recipient_correction
+            : $correctedTrack === $track);
     }
 
     public static function recipientAction(): Action

@@ -10,6 +10,8 @@ use Illuminate\Support\Facades\DB;
 
 class EvropochtaShipmentManagement
 {
+    public const RECIPIENT_CHANGE_COMMENT = 'Европочта подтвердила исправление ФИО получателя.';
+
     private const NAME_FIELDS = ['surname', 'name', 'patronymic_name'];
 
     public function __construct(private readonly Evropochta $carrier) {}
@@ -136,11 +138,12 @@ class EvropochtaShipmentManagement
             }
             $quote = $locked->evropochta_quote ?? [];
             $quote['recipient'] = array_replace($quote['recipient'] ?? [], $recipient);
+            $quote['recipient_edit_tracking_number'] = $number;
             $locked->evropochta_quote = $quote;
             $locked->save();
             $locked->statusHistory()->create([
                 'user_id' => $actor->id, 'status_from' => $locked->status, 'status_to' => $locked->status,
-                'comment' => 'Европочта подтвердила исправление ФИО получателя.',
+                'comment' => self::RECIPIENT_CHANGE_COMMENT,
             ]);
         }, onlyCreated: false);
     }
