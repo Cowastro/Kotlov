@@ -14,6 +14,7 @@ use Filament\Actions\ActionGroup;
 use Filament\Tables\Filters\SelectFilter;
 use App\Services\Shipping\EvropochtaPayment;
 use App\Services\Shipping\EvropochtaShipmentManagement;
+use Filament\Forms\Components\Hidden;
 use Filament\Forms\Components\TextInput;
 use Filament\Notifications\Notification;
 use Filament\Resources\Resource;
@@ -125,6 +126,7 @@ class ShipmentResource extends Resource
                     EvropochtaOrderActions::create(),
                     static::refreshAction(),
                     EvropochtaOrderActions::track(),
+                    static::recipientAction(),
                     EvropochtaOrderActions::printLabel('thermal'),
                     EvropochtaOrderActions::printLabel('address'),
                     static::paymentAction(),
@@ -178,6 +180,41 @@ class ShipmentResource extends Resource
                     Notification::make()->success()->title($status)->send();
                 } catch (RuntimeException $e) {
                     Notification::make()->danger()->title($e->getMessage())->send();
+                    $action->halt();
+                }
+            });
+    }
+
+    public static function recipientAction(): Action
+    {
+        return Action::make('correctEvropochtaRecipient')->label('Исправить ФИО получателя')->icon('heroicon-o-pencil-square')
+            ->authorize(fn (Order $record): bool => OrderResource::canEdit($record))
+            ->visible(fn (Order $record): bool => filled($record->evropochta_tracking_number)
+                && ! in_array($record->status, ['cancelled', 'delivered', 'completed'], true) && ! $record->archived_at)
+            ->disabled(fn (): bool => ! app(Evropochta::class)->configured())
+            ->modalDescription('Поля заполнены по данным Европочты. Сохраните исправленное ФИО для этого трека.')
+            ->modalSubmitActionLabel('Сохранить в Европочте')
+            ->fillForm(function (Order $record, Action $action): array {
+                try {
+                    return app(EvropochtaShipmentManagement::class)->recipientReview($record, auth()->user());
+                } catch (RuntimeException $error) {
+                    Notification::make()->danger()->title($error->getMessage())->send();
+                    $action->cancel();
+                }
+            })
+            ->schema([
+                Hidden::make('recipient_review')->required(),
+                TextInput::make('receiver_surname')->label('Фамилия')->trim()->minLength(2)->maxLength(100)->required(),
+                TextInput::make('receiver_name')->label('Имя')->trim()->minLength(2)->maxLength(100)->required(),
+                TextInput::make('receiver_patronymic_name')->label('Отчество')->trim()->maxLength(100),
+            ])
+            ->action(function (Order $record, array $data, Action $action): void {
+                try {
+                    app(EvropochtaShipmentManagement::class)->changeRecipientName($record, auth()->user(), $data);
+                    $record->refresh();
+                    Notification::make()->success()->title('ФИО получателя в Европочте актуально')->send();
+                } catch (RuntimeException $error) {
+                    Notification::make()->danger()->title($error->getMessage())->send();
                     $action->halt();
                 }
             });

@@ -10,6 +10,8 @@ use Illuminate\Support\Facades\DB;
 
 class EvropochtaShipmentManagement
 {
+    private const NAME_FIELDS = ['surname', 'name', 'patronymic_name'];
+
     public function __construct(private readonly Evropochta $carrier) {}
 
     private function order(Order $order, User $actor, bool $edit): Order
@@ -21,7 +23,7 @@ class EvropochtaShipmentManagement
         if ($current->delivery_type !== 'evropochta' || blank($current->evropochta_tracking_number)) {
             throw new EvropochtaShipmentException('У заказа нет отправления Европочты.');
         }
-        if ($edit && ($current->archived_at || in_array($current->status, ['cancelled', 'delivered'], true))) {
+        if ($edit && ($current->archived_at || in_array($current->status, ['cancelled', 'delivered', 'completed'], true))) {
             throw new EvropochtaShipmentException('Закрытое отправление недоступно для изменения.');
         }
         return $current;
@@ -98,18 +100,69 @@ class EvropochtaShipmentManagement
         });
     }
 
-    private function mutate(Order $order, User $actor, callable $action): void
+    public function recipientReview(Order $order, User $actor): array
     {
         $order = $this->order($order, $actor, true);
-        $result = Cache::lock($this->key($order).':request', 45)->get(function () use ($order, $actor, $action): bool {
-            DB::transaction(function () use ($order, $actor, $action): void {
+        $recipient = $this->carrier->recipientForCorrection($order->evropochta_tracking_number);
+
+        return $recipient + ['recipient_review' => $this->recipientSignature($order, $recipient)];
+    }
+
+    public function changeRecipientName(Order $order, User $actor, array $data): void
+    {
+        $fields = [];
+        foreach (self::NAME_FIELDS as $field) {
+            $value = trim((string) ($data['receiver_'.$field] ?? ''));
+            if (($field !== 'patronymic_name' && mb_strlen($value) < 2) || mb_strlen($value) > 100) {
+                throw new EvropochtaShipmentException('Имя и фамилия должны содержать от 2 до 100 символов.');
+            }
+            $fields[$field] = $value;
+        }
+
+        $this->mutate($order, $actor, function (Order $locked) use ($actor, $fields, $data): void {
+            $number = $locked->evropochta_tracking_number;
+            $recipient = $this->carrier->recipientForCorrection($number);
+            if (! hash_equals($this->recipientSignature($locked, $recipient), (string) ($data['recipient_review'] ?? ''))) {
+                throw new EvropochtaShipmentException('Данные отправления изменились. Откройте форму заново.');
+            }
+            $changes = array_filter($fields, fn (string $value, string $field): bool => $recipient['receiver_'.$field] !== $value, ARRAY_FILTER_USE_BOTH);
+            if ($changes === []) {
+                return;
+            }
+
+            $this->carrier->updateRecipientName($number, $changes);
+            foreach ($changes as $field => $value) {
+                $recipient['receiver_'.$field] = $value;
+            }
+            $quote = $locked->evropochta_quote ?? [];
+            $quote['recipient'] = array_replace($quote['recipient'] ?? [], $recipient);
+            $locked->evropochta_quote = $quote;
+            $locked->save();
+            $locked->statusHistory()->create([
+                'user_id' => $actor->id, 'status_from' => $locked->status, 'status_to' => $locked->status,
+                'comment' => 'Европочта подтвердила исправление ФИО получателя.',
+            ]);
+        }, onlyCreated: false);
+    }
+
+    private function recipientSignature(Order $order, array $recipient): string
+    {
+        $names = array_map(fn (string $field): string => $recipient['receiver_'.$field], self::NAME_FIELDS);
+
+        return hash_hmac('sha256', json_encode([$order->id, $order->evropochta_tracking_number, ...$names], JSON_THROW_ON_ERROR), config('app.key'));
+    }
+
+    private function mutate(Order $order, User $actor, callable $action, bool $onlyCreated = true): void
+    {
+        $order = $this->order($order, $actor, true);
+        $result = Cache::lock($this->key($order).':request', 45)->get(function () use ($order, $actor, $action, $onlyCreated): bool {
+            DB::transaction(function () use ($order, $actor, $action, $onlyCreated): void {
                 $locked = Order::lockForUpdate()->findOrFail($order->id);
                 if ($locked->evropochta_tracking_number !== $order->evropochta_tracking_number) {
                     throw new EvropochtaShipmentException('Трек изменился. Откройте отправление заново.');
                 }
                 $locked = $this->order($locked, $actor, true);
-                $status = $this->carrier->shipmentStatus($locked->evropochta_tracking_number);
-                if ($status['code'] !== Evropochta::STATUS_CREATED) {
+                if ($onlyCreated && $this->carrier->shipmentStatus($locked->evropochta_tracking_number)['code'] !== Evropochta::STATUS_CREATED) {
                     throw new EvropochtaShipmentException('Европочта уже приняла посылку или отменила заявку. Изменение и отмена здесь недоступны.');
                 }
                 $action($locked);
