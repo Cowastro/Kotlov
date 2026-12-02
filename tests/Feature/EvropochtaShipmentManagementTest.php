@@ -86,12 +86,14 @@ class EvropochtaShipmentManagementTest extends TestCase
             ->callMountedTableAction()
             ->assertHasNoTableActionErrors()
             ->assertTableColumnStateSet('customer_name', 'Петровская Анна Ивановна', $order)
+            ->assertSeeText('Получатель изменён')
             ->searchTable('Петровская Анна')
             ->assertCanSeeTableRecords([$order]);
         Http::assertSent(fn ($request) => $request->method() === 'PATCH'
             && $request->data() === ['receiver' => ['surname' => 'Петровская']]);
         Http::assertSentCount(3);
         $saved = $order->fresh();
+        $this->assertSame(self::TRACK, $saved->evropochta_quote['recipient_edit_tracking_number']);
         $this->assertSame('Петровская', $saved->evropochta_quote['recipient']['receiver_surname']);
         $this->assertSame('375291234567', $saved->evropochta_quote['recipient']['receiver_phone_number']);
         $this->assertSame('Клиент', $saved->customer_name);
