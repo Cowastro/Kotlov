@@ -353,7 +353,8 @@ class OrderInfolist
                                                         ->options(OrderItem::FULFILLMENT_ROUTES)
                                                         ->required()
                                                         ->live()
-                                                        ->afterStateUpdated(fn (OrderItem $record, $state, Set $set) => $set('purchase_price', self::assignmentPrice($record, $state))),
+                                                        ->afterStateUpdated(fn (OrderItem $record, $state, Set $set, Get $get) => $set('purchase_price',
+                                                            self::assignmentPrice($record, $state, (int) $get('supplier_id')))),
                                                     Select::make('supplier_id')
                                                         ->label('Фактический поставщик')
                                                         ->options(fn (): array => Supplier::query()
@@ -364,11 +365,12 @@ class OrderInfolist
                                                         ->searchable()
                                                         ->required()
                                                         ->live()
-                                                        ->afterStateUpdated(function ($state, Set $set): void {
+                                                        ->afterStateUpdated(function (OrderItem $record, $state, Set $set, Get $get): void {
                                                             $supplier = $state
                                                                 ? Supplier::query()->with('crmCounterparty.contactPoints')->find($state)
                                                                 : null;
                                                             $set('reservation_recipient', $supplier?->contactEmailAddresses()[0] ?? null);
+                                                            $set('purchase_price', self::assignmentPrice($record, $get('fulfillment_route'), (int) $state));
                                                         })
                                                         ->createOptionForm(self::newSupplierForm())
                                                         ->createOptionAction(fn (Action $action): Action => $action
@@ -1571,10 +1573,14 @@ class OrderInfolist
         return OneCItem::fromExchangeKey($linked?->external_id);
     }
 
-    public static function assignmentPrice(OrderItem $item, ?string $route): ?float
+    public static function assignmentPrice(OrderItem $item, ?string $route, ?int $supplierId = null): ?float
     {
         if ($route === 'own_stock') {
             return self::ownStockItem($item)?->cost_gross;
+        }
+
+        if ($supplierId !== null && in_array($route, ['supplier_purchase', 'direct_supplier'], true)) {
+            return $supplierId ? app(\App\Services\Orders\OrderItemFulfillmentPicker::class)->supplierPrice($item, $supplierId) : null;
         }
 
         $confirmed = $item->fulfillment_route !== 'own_stock' ? $item->fulfillment_purchase_price : null;

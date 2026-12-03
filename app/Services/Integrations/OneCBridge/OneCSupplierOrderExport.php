@@ -9,6 +9,7 @@ use App\Models\OneCSupplierOrder;
 use App\Models\Order;
 use App\Models\Supplier;
 use App\Models\User;
+use App\Services\Orders\OrderItemFulfillmentPicker;
 use DomainException;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
@@ -29,6 +30,7 @@ class OneCSupplierOrderExport
         private readonly OneCOrderExport $orders,
         private readonly OneCReferences $refs,
         private readonly OneCAgentTasks $tasks,
+        private readonly OrderItemFulfillmentPicker $picker,
     ) {}
 
     /**
@@ -48,8 +50,7 @@ class OneCSupplierOrderExport
             if (! $line) {
                 continue;
             }
-            $price = (float) ($item->fulfillment_purchase_price ?: $item->supply_purchase_price);
-            $line['purchase_price'] = $price > 0 ? $price : null;
+            $line['purchase_price'] = $this->picker->supplierPrice($item, (int) $item->fulfillment_supplier_id);
             if ($line['purchase_price'] === null) {
                 $line['problem'] ??= 'нет входной цены';
             }
