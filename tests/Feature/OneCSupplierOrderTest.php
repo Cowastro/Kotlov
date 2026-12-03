@@ -17,6 +17,7 @@ use App\Models\Order;
 use App\Models\OrderItem;
 use App\Models\Product;
 use App\Models\Supplier;
+use App\Models\SupplierProduct;
 use App\Models\User;
 use App\Services\Integrations\OneCBridge\DocumentStatusTaskHandler;
 use App\Services\Integrations\OneCBridge\OneCOrderJourney;
@@ -67,7 +68,9 @@ class OneCSupplierOrderTest extends TestCase
         IntegrationProduct::query()->create(['integration_source_id' => $source->id, 'external_id' => self::ITEM, 'external_code' => 'УТ-00000878',
             'name' => 'Конвектор Ballu BEC/EMT-2000', 'price' => 0, 'product_id' => $card->id, 'match_status' => 'matched']);
         $crm = CrmCounterparty::query()->create(['name' => 'Поставщик-тест', 'type' => 'organization', 'classification' => 'supplier', 'unp' => '100000002']);
-        $supplier = Supplier::query()->create(['code' => 'test-supplier', 'name' => 'Поставщик-тест', 'crm_counterparty_id' => $crm->id]);
+        $supplier = Supplier::query()->create(['code' => 'test-supplier', 'name' => 'Поставщик-тест', 'crm_counterparty_id' => $crm->id, 'is_active' => true]);
+        SupplierProduct::query()->create(['supplier_id' => $supplier->id, 'product_id' => $card->id,
+            'supplier_article' => 'BALLU-878', 'price' => 168, 'price_byn' => 168, 'currency' => 'BYN', 'match_confidence' => 'official_source']);
         foreach ([['counterparty', self::COUNTERPARTY, 'Поставщик-тест ООО', self::PARTNER, '100000002', []],
             ['contract', self::CONTRACT, 'Договор 1', self::PARTNER, null, ['Контрагент_Key' => self::COUNTERPARTY, 'Организация_Key' => self::ORG]],
             ['vat_rate', self::VAT20, '20%', null, null, []]] as [$kind, $key, $name, $owner, $inn, $data]) {
@@ -79,8 +82,10 @@ class OneCSupplierOrderTest extends TestCase
         $order = (new Order)->forceFill(['number' => 'K-7007', 'status' => 'confirmed', 'customer_name' => 'Тестов Иван', 'customer_phone' => '+375 29 000-11-22',
             'delivery_type' => 'pickup', 'subtotal' => 210, 'total' => 210, 'onec_order_number' => 'МПУТ-000800']);
         $order->save();
-        OrderItem::query()->create(['order_id' => $order->id, 'product_id' => $card->id, 'product_name' => $card->name, 'price' => 210, 'quantity' => 1, 'total' => 210,
-            'pricing_type' => 'retail', 'fulfillment_route' => 'supplier_purchase', 'fulfillment_supplier_id' => $supplier->id, 'fulfillment_purchase_price' => 168, 'supply_delivery_days' => 5, 'fulfillment_confirmed_at' => now(), 'fulfillment_confirmed_by' => $admin->id]);
+        $item = OrderItem::query()->create(['order_id' => $order->id, 'product_id' => $card->id, 'product_name' => $card->name, 'price' => 210, 'quantity' => 1, 'total' => 210,
+            'pricing_type' => 'retail', 'fulfillment_route' => 'supplier_purchase', 'fulfillment_supplier_id' => $supplier->id, 'supply_delivery_days' => 5, 'fulfillment_confirmed_at' => now(), 'fulfillment_confirmed_by' => $admin->id]);
+        $this->assertSame(168.0, \App\Filament\Resources\Orders\Schemas\OrderInfolist::assignmentPrice($item, 'supplier_purchase', $supplier->id));
+        $this->assertNull(\App\Filament\Resources\Orders\Schemas\OrderInfolist::assignmentPrice($item, 'supplier_purchase', 0));
         $workflow = app(\App\Services\Orders\OrderWorkflow::class);
         $this->assertSame('Поставщик-тест — создайте заказ поставщику в 1С.', $workflow->blocker($order->fresh()));
         try {

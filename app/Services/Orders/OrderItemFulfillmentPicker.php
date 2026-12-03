@@ -100,6 +100,16 @@ final class OrderItemFulfillmentPicker
         })->all();
     }
 
+    public function supplierPrice(OrderItem $item, int $supplierId): ?float
+    {
+        if ($supplierId === (int) $item->fulfillment_supplier_id && $item->fulfillment_route !== 'own_stock'
+            && (float) $item->fulfillment_purchase_price > 0) {
+            return (float) $item->fulfillment_purchase_price;
+        }
+
+        return $this->offers($item)[$supplierId]['price'] ?? null;
+    }
+
     public function defaults(OrderItem $item, array $offers, bool $reviewOwnStock = false): array
     {
         $ownInStock = array_filter($offers, fn (array $offer): bool => $offer['own'] && $offer['quantity'] >= $item->quantity);
