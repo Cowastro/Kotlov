@@ -43,7 +43,7 @@ class ProductOneCItemAction
             ->modalSubmitAction(fn ($record, Action $action) => self::busy($card($record)) ? false : $action)
             ->fillForm(fn ($record): array => ['existing' => app(OneCItemCreator::class)->obviousMatch($card($record))?->id,
                 'template' => $template = app(OneCItemCreator::class)->defaultTemplate($card($record)),
-                'group' => app(OneCItemCreator::class)->templateGroup($template),
+                'group' => app(OneCItemCreator::class)->defaultGroup($card($record), $template),
                 'name' => mb_substr((string) $card($record)->name, 0, 100)])
             ->schema(fn ($record): array => self::busy($card($record)) ? [] : self::schema($card($record)))
             ->action(function ($record, array $data) use ($card): void {
@@ -124,16 +124,16 @@ class ProductOneCItemAction
                 ->placeholder('Найдите по названию или коду 1С')
                 ->getSearchResultsUsing(fn (string $search): array => app(OneCOrderExport::class)->searchItems($search))
                 ->getOptionLabelUsing(fn ($value): ?string => app(OneCOrderExport::class)->itemLabel((int) $value))
-                ->helperText('Если товар выбран — он не создаётся, карточка просто привязывается к нему. Сайт сам подставляет самый похожий свободный товар 1С: если это не он — очистите поле (×), тогда товар создастся по образцу.'),
+                ->helperText('Для привязки выберите ту же модель. Для создания новой позиции оставьте поле пустым и выберите образец.'),
             Select::make('template')->label('Образец — похожий товар 1С')->searchable()
                 ->getSearchResultsUsing(fn (string $search): array => $creator->searchTemplates($search))
                 ->getOptionLabelUsing(fn ($value): ?string => $creator->templateLabel((string) $value))
                 ->requiredWithout('existing')->live()
-                ->afterStateUpdated(fn (?string $state, Set $set) => $set('group', $creator->templateGroup($state)))
-                ->helperText('По умолчанию — самый похожий по названию товар 1С. Лучше выбрать тот же вид товара.'),
+                ->afterStateUpdated(fn (?string $state, Set $set) => $set('group', $creator->defaultGroup($product, $state)))
+                ->helperText('Из образца копируются учётные настройки. Выберите товар того же вида.'),
             Select::make('group')->label('Группа в 1С')->searchable()
                 ->options(fn (?string $state): array => app(OneCNomenclature::class)->folderOptions() + ($state ? [$state => $state] : []))
-                ->helperText('По умолчанию — группа образца. Новый товар будет лежать в 1С в этой группе.'),
+                ->helperText('В этой группе появится новая позиция.'),
             TextInput::make('name')->label('Наименование в 1С')->maxLength(100)->requiredWithout('existing')
                 ->helperText('До 100 символов. Полное наименование — название карточки. Артикул в 1С: '.(OneCItemCreator::article($product) ?: 'нет артикула на сайте')),
         ];
