@@ -245,6 +245,40 @@ class OneCItemCreateTest extends TestCase
         $this->assertSame($etna->id, $right->fresh()->product_id);
     }
 
+    public function test_wood_sauna_stove_uses_a_template_from_the_sauna_branch_without_linking_a_similar_model(): void
+    {
+        $category = Category::query()->create(['slug' => 'drovianye-peci-bannye', 'name' => 'Банные печи', 'is_active' => true]);
+        $stove = Product::query()->create(['category_id' => $category->id, 'name' => 'Печь для бани Эверест Steam Heat 24',
+            'slug' => 'steam-heat-24', 'sku' => 'KOTLOV-004208', 'price' => 1540]);
+        $add = function (string $key, string $code, string $name, OneCItem $group): void {
+            IntegrationProduct::query()->create(['integration_source_id' => $this->source->id, 'external_id' => $key,
+                'external_code' => $code, 'name' => $name, 'price' => 0]);
+            OneCItem::query()->create(['ref_key' => $key, 'code' => $code, 'description' => $name,
+                'parent_key' => $group->ref_key, 'path' => $group->path.' / '.$group->description]);
+        };
+        $boilers = OneCItem::query()->create(['ref_key' => 'e0000000-0000-0000-0000-000000000001', 'description' => 'Татра',
+            'path' => 'Товары / Котлы / Твердотопливные котлы', 'is_folder' => true]);
+        $wood = OneCItem::query()->create(['ref_key' => 'e0000000-0000-0000-0000-000000000002', 'description' => 'Печи для бани дровянные',
+            'path' => 'Товары / Печи / Печи для бани', 'is_folder' => true]);
+        $brand = OneCItem::query()->create(['ref_key' => 'e0000000-0000-0000-0000-000000000003', 'description' => 'Везувий',
+            'path' => $wood->path.' / '.$wood->description, 'parent_key' => $wood->ref_key, 'is_folder' => true]);
+        $wrongKey = 'e0000000-0000-0000-0000-000000000831';
+        $rightKey = 'e0000000-0000-0000-0000-000000000796';
+        $add($wrongKey, 'УТ-00008314', 'Печь для бани Татра 10', $boilers);
+        $add($rightKey, 'УТ-00007968', 'Печь для бани Эверест Steam Master 24 INOX', $brand);
+
+        $creator = app(OneCItemCreator::class);
+        $this->assertNull($creator->obviousMatch($stove));
+        $this->assertSame($rightKey, $creator->defaultTemplate($stove));
+        $this->actingAs($this->admin);
+        Livewire::test(EditProduct::class, ['record' => $stove->getRouteKey()])->mountAction('onecItem')
+            ->assertActionDataSet(['existing' => null, 'template' => $rightKey, 'group' => $wood->ref_key]);
+
+        $this->expectException(DomainException::class);
+        $this->expectExceptionMessage('Печи для бани дровянные');
+        $creator->request($stove, $rightKey, null, $this->admin, $boilers->ref_key);
+    }
+
     public function test_linking_a_site_order_with_a_1c_order_links_its_lines_with_the_1c_items_of_that_order(): void
     {
         $etna = Product::query()->create(['category_id' => $this->category->id, 'name' => 'Чугунная печь для бани ЭТНА Стандарт 18 (Панорама) "М"',

@@ -8,6 +8,7 @@ use App\Models\OneCAgentTask;
 use App\Models\OneCItem;
 use App\Models\Product;
 use App\Models\User;
+use App\Services\SaunaStoveFilterNormalizer;
 use DomainException;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Str;
@@ -24,6 +25,8 @@ use Illuminate\Support\Str;
 class OneCItemCreator
 {
     public const ENTITY = 'Catalog_Номенклатура';
+
+    private const WOOD_SAUNA_PATH = 'Товары / Печи / Печи для бани / Печи для бани дровянные';
 
     /** 1C limits: «Наименование» 100, «Артикул» 25 characters. */
     private const NAME_MAX = 100;
@@ -96,9 +99,21 @@ class OneCItemCreator
             .($c['row']->product_id ? ' (уже у карточки #'.$c['row']->product_id.')' : '')])->all();
     }
 
-    /** The free 1C item that is clearly this card (most of its words, ahead of the next one), or null. */
+    /** The free 1C item to offer for linking, if there is an unambiguous match. */
     public function obviousMatch(Product $product): ?IntegrationProduct
     {
+        if ($this->isWoodSaunaStove($product)) {
+            $article = self::article($product);
+            $name = mb_strtolower(Str::squish((string) $product->name));
+            $matches = collect($this->candidates($product, 25))->pluck('row')->filter(
+                fn (IntegrationProduct $row): bool => ($article !== '' && $row->external_sku === $article)
+                    || mb_strtolower(Str::squish((string) $row->name)) === $name,
+            );
+            $match = $matches->count() === 1 ? $matches->first() : null;
+
+            return $match && ! $match->product_id ? $match : null;
+        }
+
         $words = self::words((string) $product->name)->count();
         $list = $this->candidates($product, 5);
         $best = $list[0] ?? null;
@@ -121,9 +136,31 @@ class OneCItemCreator
         return $templateKey ? OneCItem::query()->where('ref_key', strtolower($templateKey))->value('parent_key') : null;
     }
 
-    /** The 1C item to copy settings from: the latest linked item of the same site category, otherwise any linked one. */
+    public function defaultGroup(Product $product, ?string $templateKey): ?string
+    {
+        if ($this->isWoodSaunaStove($product)) {
+            return OneCItem::query()->where('is_folder', true)->where('deletion_mark', false)
+                ->where('path', 'Товары / Печи / Печи для бани')->where('description', 'Печи для бани дровянные')
+                ->value('ref_key');
+        }
+
+        return $this->templateGroup($templateKey);
+    }
+
+    /** The 1C item to copy accounting settings from. */
     public function defaultTemplate(Product $product): ?string
     {
+        if ($this->isWoodSaunaStove($product)) {
+            $keys = collect($this->candidates($product, 25))->pluck('row')->map(self::itemKey(...))->filter();
+            $templates = OneCItem::query()->where('is_folder', false)->where('deletion_mark', false)
+                ->whereNotNull('parent_key')
+                ->where(fn ($query) => $query->where('path', self::WOOD_SAUNA_PATH)->orWhere('path', 'like', self::WOOD_SAUNA_PATH.' / %'));
+            $available = (clone $templates)->whereIn('ref_key', $keys)->pluck('ref_key')->flip();
+
+            return $keys->first(fn (string $key): bool => $available->has($key))
+                ?? $templates->orderBy('description')->orderBy('ref_key')->value('ref_key');
+        }
+
         $source = $this->source();
         if (! $source) {
             return null;
@@ -136,6 +173,27 @@ class OneCItemCreator
         $row = $linked()->whereHas('product', fn ($q) => $q->where('category_id', $product->category_id))->first() ?? $linked()->first();
 
         return $row ? self::itemKey($row) : null;
+    }
+
+    private function isWoodSaunaStove(Product $product): bool
+    {
+        return in_array($product->category?->slug, SaunaStoveFilterNormalizer::WOOD_CATEGORIES, true);
+    }
+
+    private function validateWoodSaunaTemplate(string $templateKey, ?string $groupKey): string
+    {
+        $template = OneCItem::query()->where('ref_key', $templateKey)->where('is_folder', false)
+            ->where('deletion_mark', false)->first();
+        $groupKey = strtolower((string) $groupKey);
+        $group = OneCItem::query()->where('ref_key', $groupKey)->where('is_folder', true)
+            ->where('deletion_mark', false)->first();
+        if (! $template || ! $group
+            || ! str_starts_with($template->path.' / ', self::WOOD_SAUNA_PATH.' / ')
+            || ! str_starts_with($group->path.' / '.$group->description.' / ', self::WOOD_SAUNA_PATH.' / ')) {
+            throw new DomainException('Для дровяной банной печи выберите образец и группу в ветке «Печи для бани дровянные».');
+        }
+
+        return $groupKey;
     }
 
     /**
@@ -223,6 +281,9 @@ class OneCItemCreator
         $templateKey = strtolower(trim($templateKey));
         if (! preg_match('/^[0-9a-f-]{36}$/', $templateKey)) {
             throw new DomainException('Выберите товар 1С — образец.');
+        }
+        if ($this->isWoodSaunaStove($product)) {
+            $groupKey = $this->validateWoodSaunaTemplate($templateKey, $groupKey ?: $this->defaultGroup($product, $templateKey));
         }
         $name = trim((string) ($name ?: $product->name));
         $short = mb_substr($name, 0, self::NAME_MAX);
