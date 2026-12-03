@@ -64,7 +64,9 @@ class DocumentStatusTaskHandler implements OneCAgentTaskHandler
                 ->orWhereNotIn('status', ['delivered', 'completed', 'cancelled']))
             ->where('onec_exported_at', '>', now()->subDays(self::DAYS))->orderBy('id')->pluck('onec_order_guid')->unique()->values();
         $supplierOrders = OneCSupplierOrder::query()->whereNotNull('onec_order_guid')->where('onec_deleted', false)
-            ->where(fn ($q) => $q->whereNull('onec_posted')->orWhere('onec_posted', false))->where('created_at', '>', now()->subDays(self::DAYS))
+            ->where(fn ($q) => $q->whereNull('onec_posted')->orWhere('onec_posted', false)
+                ->orWhereHas('order', fn ($order) => $order->whereIn('status', ['confirmed', 'processing'])->whereNull('archived_at')))
+            ->where('created_at', '>', now()->subDays(self::DAYS))
             ->orderBy('id')->pluck('onec_order_guid')->unique()->values();
         // The state of linked orders as 1C lists it (with payment): the stage and «Оплачен» follow it.
         $states = app(OneCOrderStates::class)->queries();
@@ -83,7 +85,7 @@ class DocumentStatusTaskHandler implements OneCAgentTaskHandler
         }
         foreach ($supplierOrders->chunk(self::CHUNK)->values() as $i => $chunk) {
             $queries['supplier_orders_'.($i + 1)] = ODataReadTaskHandler::path(OneCSupplierOrderExport::ENTITY,
-                ['$filter' => $filter($chunk), '$select' => 'Ref_Key,Number,Posted,DeletionMark,Статус']);
+                ['$filter' => $filter($chunk)]);
         }
         $queries += $states;
         try {
@@ -126,11 +128,12 @@ class DocumentStatusTaskHandler implements OneCAgentTaskHandler
                 $key = strtolower((string) ($row['Ref_Key'] ?? ''));
                 if (str_starts_with($name, 'supplier_orders_')) {
                     $record = $key !== '' ? OneCSupplierOrder::query()->where('onec_order_guid', $key)->first() : null;
-                    if ($record) {
+                    if ($record && ! $record->onec_checked_at?->gt($observedAt)) {
                         $checked++;
                         $posted += ($row['Posted'] ?? false) ? 1 : 0;
                         $record->forceFill(['onec_posted' => (bool) ($row['Posted'] ?? false), 'onec_deleted' => (bool) ($row['DeletionMark'] ?? false),
-                            'onec_doc_status' => ($row['Статус'] ?? '') ?: $record->onec_doc_status, 'onec_checked_at' => now(),
+                            'onec_doc_status' => ($row['Статус'] ?? '') ?: $record->onec_doc_status, 'onec_checked_at' => $observedAt,
+                            'onec_verified_goods' => self::supplierGoods($record, $row),
                             'onec_order_number' => ($row['Number'] ?? '') ?: $record->onec_order_number])->save();
                         OneCAgentTask::query()->where('type', SupplierOrderTaskHandler::TYPE)->where('subject_type', $record->getMorphClass())
                             ->where('subject_id', $record->id)->where('status', OneCAgentTask::DONE)
@@ -183,6 +186,22 @@ class DocumentStatusTaskHandler implements OneCAgentTaskHandler
         }
 
         return 'Проверено '.$checked.', проведено '.$posted.($moved ? ', этапов заказов обновлено: '.$moved : '').($paid ? ', оплачено по 1С: '.$paid : '');
+    }
+
+    private static function supplierGoods(OneCSupplierOrder $record, array $row): ?array
+    {
+        if (! ($row['Posted'] ?? false) || ($row['DeletionMark'] ?? false) || ! is_array($row['Товары'] ?? null)) {
+            return null;
+        }
+        if (strtolower((string) ($row['Контрагент_Key'] ?? '')) !== strtolower((string) $record->counterparty_key)
+            || in_array($row['Статус'] ?? null, ['Отменен', 'Отменён', 'Отменено'], true)) {
+            return [];
+        }
+
+        return collect($row['Товары'])->filter(fn (array $line): bool => filled($line['Номенклатура_Key'] ?? null)
+            && ! ($line['Отменено'] ?? false) && (float) ($line['Количество'] ?? 0) > 0)
+            ->groupBy(fn (array $line): string => strtolower($line['Номенклатура_Key'].'|'.(($line['Характеристика_Key'] ?? '') ?: OneCReferences::ZERO)))
+            ->map(fn ($lines): float => (float) $lines->sum('Количество'))->all();
     }
 
     public function requeued(OneCAgentTask $task): void

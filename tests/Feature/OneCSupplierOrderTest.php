@@ -61,7 +61,7 @@ class OneCSupplierOrderTest extends TestCase
     {
         Storage::fake('local');
         $admin = User::factory()->create(['role' => 'admin', 'is_active' => true]);
-        $source = IntegrationSource::query()->updateOrCreate(['code' => 'onec'], ['name' => '1C']);
+        $source = IntegrationSource::query()->updateOrCreate(['code' => 'onec'], ['name' => '1C', 'is_active' => true]);
         $category = Category::query()->firstOrCreate(['slug' => 'obogrev'], ['name' => 'Обогрев', 'is_active' => true]);
         $card = Product::query()->create(['category_id' => $category->id, 'name' => 'Ballu BEC/EMT-2000', 'slug' => 'ballu', 'sku' => 'KOTLOV-000878', 'price' => 210]);
         IntegrationProduct::query()->create(['integration_source_id' => $source->id, 'external_id' => self::ITEM, 'external_code' => 'УТ-00000878',
@@ -81,26 +81,28 @@ class OneCSupplierOrderTest extends TestCase
         $order->save();
         OrderItem::query()->create(['order_id' => $order->id, 'product_id' => $card->id, 'product_name' => $card->name, 'price' => 210, 'quantity' => 1, 'total' => 210,
             'pricing_type' => 'retail', 'fulfillment_route' => 'supplier_purchase', 'fulfillment_supplier_id' => $supplier->id, 'fulfillment_purchase_price' => 168, 'supply_delivery_days' => 5, 'fulfillment_confirmed_at' => now(), 'fulfillment_confirmed_by' => $admin->id]);
-        app(\App\Services\Orders\OrderWorkflow::class)->advance($order->fresh(), $admin);
-        app(\App\Services\Orders\OrderDeliveryPreparation::class)->confirm($order->fresh(), $admin, [
-            'method' => $order->delivery_type, 'from' => 'Тестовый склад', 'to' => 'Согласованный адрес выдачи',
-            'date' => now()->addDay()->toDateString(),
-        ]);
-
-
+        $workflow = app(\App\Services\Orders\OrderWorkflow::class);
+        $this->assertSame('Поставщик-тест — создайте заказ поставщику в 1С.', $workflow->blocker($order->fresh()));
+        try {
+            $workflow->advance($order->fresh(), $admin);
+            $this->fail('Закупка должна блокировать переход.');
+        } catch (\DomainException $exception) {
+            $this->assertStringContainsString('создайте заказ поставщику', $exception->getMessage());
+        }
+        $this->assertSame('confirmed', $order->fresh()->status);
         $order->refresh();
         $this->actingAs($admin);
 
         // The order shows what to do next in 1C, and the list finds it among «нужно заказать у поставщика».
         $journey = app(OneCOrderJourney::class);
-        $this->assertSame('Нажмите «Создать заказ в 1С».', $journey->next($order));
+        $this->assertSame('Поставщик-тест — создайте заказ поставщику в 1С.', $journey->next($order));
         $steps = collect($journey->steps($order))->keyBy('title');
         $this->assertSame('done', $steps['Товары связаны с 1С']['state']);
         $this->assertSame('todo', $steps['Заказы поставщикам в 1С']['state']);
         $this->assertSame('Поставщик-тест: не заказан', $steps['Заказы поставщикам в 1С']['detail']);
         Livewire::test(ViewOrder::class, ['record' => $order->getRouteKey()])
             ->assertSee('Состояние в 1С')
-            ->assertSeeHtml('data-order-next-action="onecOrder"')
+            ->assertSeeHtml('data-order-next-action="onecSupplierOrders"')
             ->assertDontSee('Этапы по 1С');
         $this->assertStringNotContainsString('Создать заказ в 1С', $journey->render($order)->toHtml());
         $listed = fn (): array => tap(Livewire::test(ListOrders::class), fn ($p) => $p->filterTable('onec_order', 'supplier_todo'))
@@ -113,6 +115,7 @@ class OneCSupplierOrderTest extends TestCase
             ->callMountedAction()->assertHasNoActionErrors()->assertNotified('В очереди агента 1С: Поставщик-тест');
 
         $task = OneCAgentTask::query()->where('type', 'onec_supplier_order')->sole();
+        $this->assertStringContainsString('ждём создания', $workflow->blocker($order->fresh()));
         $body = $task->payload['body'];
         $this->assertSame(self::COUNTERPARTY, $body['Контрагент_Key']);
         $this->assertSame(self::PARTNER, $body['Партнер_Key']);
@@ -140,6 +143,7 @@ class OneCSupplierOrderTest extends TestCase
             'document_key' => 'abcdabcd-0000-0000-0000-000000000700', 'existed' => '0'])->assertOk();
         $record = OneCSupplierOrder::query()->sole();
         $this->assertSame('00УТ-000700', $record->onec_order_number);
+        $this->assertStringContainsString('проведите заказ поставщику', $workflow->blocker($order->fresh()));
         Livewire::test(ViewOrder::class, ['record' => $order->getRouteKey()])->assertActionHasLabel('onecSupplierOrders', 'Поставщикам в 1С: 1 из 1');
         $this->assertSame([], $listed());
         $this->assertStringStartsWith('Поставщик-тест: 00УТ-000700', collect($journey->steps($order->fresh()))->keyBy('title')['Заказы поставщикам в 1С']['detail']);
@@ -149,8 +153,35 @@ class OneCSupplierOrderTest extends TestCase
         $agent('6')->get('/1c/agent/tasks/next')->assertOk();
         $this->call('POST', '/1c/agent/tasks/'.$check->id.'/part?name=supplier_orders_1&code=200', [], [], [], ['HTTP_AUTHORIZATION' => 'Bearer '.$key,
             'HTTP_X_KOTLOV_AGENT' => '6', 'CONTENT_TYPE' => 'application/octet-stream'],
-            json_encode(['value' => [['Ref_Key' => 'abcdabcd-0000-0000-0000-000000000700', 'Number' => '00УТ-000700', 'Posted' => true, 'DeletionMark' => false, 'Статус' => 'Закрыт']]], JSON_UNESCAPED_UNICODE))->assertOk();
+            json_encode(['value' => [['Ref_Key' => 'abcdabcd-0000-0000-0000-000000000700', 'Number' => '00УТ-000700', 'Posted' => true,
+                'DeletionMark' => false, 'Статус' => 'Закрыт', 'Контрагент_Key' => self::COUNTERPARTY, 'Товары' => $body['Товары']]]], JSON_UNESCAPED_UNICODE))->assertOk();
         $agent('6')->post('/1c/agent/tasks/'.$check->id.'/result', ['ok' => '1'])->assertOk();
         $this->assertTrue($record->fresh()->onec_posted);
+        $this->assertNull($workflow->blocker($order->fresh()));
+        $item = $order->items()->sole();
+        $item->update(['quantity' => 2]);
+        $this->assertStringContainsString('сверьте позиции и количество', $workflow->blocker($order->fresh()));
+        $item->update(['quantity' => 1]);
+        $workflow->advance($order->fresh(), $admin);
+        $this->assertSame('processing', $order->fresh()->status);
+    }
+
+    public function test_zero_own_stock_prefers_external_supplier_and_preserves_a_confirmed_purchase(): void
+    {
+        $item = new OrderItem(['quantity' => 1, 'supply_supplier_id' => 34]);
+        $offers = [
+            34 => ['own' => true, 'quantity' => 0, 'price' => 170],
+            19 => ['own' => false, 'quantity' => 56, 'price' => 168],
+        ];
+        $picker = app(\App\Services\Orders\OrderItemFulfillmentPicker::class);
+        $defaults = $picker->defaults($item, $offers);
+        $this->assertSame(19, $defaults['supplier_id']);
+        $this->assertSame('supplier_purchase', $defaults['fulfillment_route']);
+        $this->assertSame(168, $defaults['purchase_price']);
+
+        $item->forceFill(['fulfillment_route' => 'supplier_purchase', 'fulfillment_supplier_id' => 19,
+            'fulfillment_purchase_price' => 168, 'fulfillment_confirmed_at' => now()]);
+        $offers[34]['quantity'] = 5;
+        $this->assertSame(19, $picker->defaults($item, $offers)['supplier_id']);
     }
 }

@@ -24,6 +24,7 @@ class OneCSupplierOrder extends Model
         'onec_posted' => 'boolean',
         'onec_deleted' => 'boolean',
         'onec_checked_at' => 'datetime',
+        'onec_verified_goods' => 'array',
     ];
 
     public function order(): BelongsTo

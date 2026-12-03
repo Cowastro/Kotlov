@@ -77,6 +77,9 @@ class OrderWorkflow
 
     public function blocker(Order $order): ?string
     {
+        if ($reason = app(OrderProcurement::class)->blocker($order)) {
+            return $reason;
+        }
         if ($order->status === 'processing' && blank($order->onec_order_guid) && ! $order->is_internal
             && \App\Models\IntegrationSource::where('code', 'onec')->where('is_active', true)->exists()) {
             return app(OrderDeliveryPreparation::class)->blocker($order)
@@ -197,6 +200,9 @@ class OrderWorkflow
 
             if ($locked->status !== $expectedStatus) {
                 throw new DomainException('Статус заказа уже изменился. Обновите страницу и повторите действие.');
+            }
+            if ($reason = app(OrderProcurement::class)->blocker($locked)) {
+                throw new DomainException($reason);
             }
 
             $locked->transitionTo($nextStatus, $comment, $this->managerAttributes($locked, $manager));

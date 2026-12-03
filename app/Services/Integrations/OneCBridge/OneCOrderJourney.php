@@ -4,6 +4,7 @@ namespace App\Services\Integrations\OneCBridge;
 
 use App\Models\Order;
 use App\Services\Orders\OrderDeliveryPreparation;
+use App\Services\Orders\OrderProcurement;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\HtmlString;
 
@@ -107,6 +108,9 @@ class OneCOrderJourney
     /** The first thing to do, or null when nothing waits for the manager. */
     public function next(Order $order): ?string
     {
+        if ($reason = app(OrderProcurement::class)->blocker($order)) {
+            return $reason;
+        }
         if ($order->status === 'processing' && blank($order->onec_order_guid) && ! $this->tasks->activeFor($order, OrderTaskHandler::TYPE)
             && ($reason = app(OrderDeliveryPreparation::class)->destinationBlocker($order))) {
             return $reason;

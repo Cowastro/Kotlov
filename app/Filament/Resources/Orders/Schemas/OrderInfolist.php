@@ -311,11 +311,13 @@ class OrderInfolist
                                                     $moscowSupplierId = $reviewOwnStock
                                                         ? app(OrderItemAvailabilityDisplay::class)->moscowSupplierSuggestion($record)
                                                         : null;
+                                                    $picker = app(\App\Services\Orders\OrderItemFulfillmentPicker::class);
+                                                    $defaults = $picker->defaults($record, $picker->offers($record), $reviewOwnStock);
                                                     $recommendedRoute = $record->supplyContext()['status'];
-                                                    $route = $moscowSupplierId ? 'supplier_purchase' : ($record->fulfillment_route
+                                                    $route = $moscowSupplierId ? 'supplier_purchase' : ($defaults['fulfillment_route']
                                                         ?: (array_key_exists($recommendedRoute, OrderItem::FULFILLMENT_ROUTES) ? $recommendedRoute : 'supplier_purchase'));
                                                     $supplierId = $moscowSupplierId
-                                                        ?: $record->fulfillment_supplier_id
+                                                        ?: $defaults['supplier_id']
                                                         ?: data_get($record->current_availability, 'supplier_id')
                                                         ?: $record->supply_supplier_id;
                                                     $supplier = $supplierId
@@ -327,8 +329,8 @@ class OrderInfolist
                                                         'supplier_id' => $supplierId,
                                                         'purchase_price' => $moscowSupplierId && $moscowSupplierId !== (int) $record->supply_supplier_id
                                                             ? null
-                                                            : self::assignmentPrice($record, $route),
-                                                        'availability_status' => $moscowSupplierId ? 'clarifying' : $record->fulfillment_availability_status,
+                                                            : ($route === 'own_stock' ? self::assignmentPrice($record, $route) : $defaults['purchase_price']),
+                                                        'availability_status' => $moscowSupplierId ? 'clarifying' : $defaults['availability_status'],
                                                         'request_reserve_now' => ! ($arguments['fromNextStep'] ?? false),
                                                         'reservation_quantity' => $record->quantity,
                                                         'reservation_recipient' => $supplier?->contactEmailAddresses()[0] ?? null,

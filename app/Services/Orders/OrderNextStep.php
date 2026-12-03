@@ -23,6 +23,7 @@ class OrderNextStep
 
         return match (true) {
             $order->usesGuidedFulfillment() && $order->needsFulfillmentConfirmation() => ['confirmFulfillment', 'confirmItemFulfillment'],
+            app(OrderProcurement::class)->blocker($order) !== null => ['onecSupplierOrders'],
             $this->pendingSupplierReply($order) !== null => ['recordSupplierEmailResponse'],
             FinshopApplication::supports($order) && $order->payment_status === 'pending'
                 && in_array($order->status, ['checking', 'confirmed', 'processing'], true)
@@ -48,10 +49,13 @@ class OrderNextStep
         $canReviewOwnStock = $order->status !== 'new'
             && ! (filled($order->onec_order_guid) && ! $order->onec_deleted && $order->onec_posted);
         $shortages = [];
-        if ($canReviewOwnStock) {
+        if ($order->status !== 'new') {
             $display = app(OrderItemAvailabilityDisplay::class);
             foreach ($order->items as $item) {
-                if ($message = $display->ownStockShortage($item)) {
+                $message = OrderProcurement::waitsForOwnStock($item)
+                    ? 'Подтвердите резерв на нашем складе или выберите поставщика для закупки.'
+                    : ($canReviewOwnStock ? $display->ownStockShortage($item) : null);
+                if ($message) {
                     $shortages[] = ['item' => $item, 'message' => $message];
                 }
             }

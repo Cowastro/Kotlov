@@ -100,10 +100,20 @@ final class OrderItemFulfillmentPicker
         })->all();
     }
 
-    public function defaults(OrderItem $item, array $offers): array
+    public function defaults(OrderItem $item, array $offers, bool $reviewOwnStock = false): array
     {
         $ownInStock = array_filter($offers, fn (array $offer): bool => $offer['own'] && $offer['quantity'] >= $item->quantity);
-        $preferred = $item->fulfillment_supplier_id ?: array_key_first($ownInStock) ?: $item->supply_supplier_id;
+        $external = array_filter($offers, fn (array $offer): bool => ! $offer['own']);
+        $externalInStock = array_filter($external, fn (array $offer): bool => $offer['quantity'] >= $item->quantity);
+        $checkout = $offers[$item->supply_supplier_id] ?? null;
+        $confirmedSupplier = $reviewOwnStock && ($offers[$item->fulfillment_supplier_id]['own'] ?? false)
+            ? null : $item->fulfillment_supplier_id;
+        $preferred = $confirmedSupplier
+            ?: ($checkout && ! $checkout['own'] ? $item->supply_supplier_id : null)
+            ?: array_key_first($ownInStock)
+            ?: array_key_first($externalInStock)
+            ?: array_key_first($external)
+            ?: $item->supply_supplier_id;
         $supplierId = isset($offers[$preferred]) ? $preferred : ($item->product_id ? array_key_first($offers) : null);
         if ($supplierId === null && $item->fulfillment_route === 'own_stock') {
             $supplierId = array_key_first(array_filter($offers, fn (array $offer): bool => $offer['own']));
@@ -114,13 +124,15 @@ final class OrderItemFulfillmentPicker
             $route = $offer['own'] ? 'own_stock' : ($route === 'direct_supplier' ? $route : 'supplier_purchase');
         }
 
+        $sameSupplier = (int) $supplierId === (int) $item->fulfillment_supplier_id;
+
         return [
             'fulfillment_route' => $route,
             'supplier_id' => $supplierId,
-            'availability_status' => $item->fulfillment_availability_status
+            'availability_status' => ($sameSupplier ? $item->fulfillment_availability_status : null)
                 ?? ($offer !== null && $offer['quantity'] >= $item->quantity ? 'available' : null),
             'purchase_price' => $route === 'own_stock' && ! $item->fulfillment_confirmed_at
-                ? ($offer['price'] ?? null) : ($item->fulfillment_purchase_price ?? ($offer['price'] ?? null)),
+                ? ($offer['price'] ?? null) : (($sameSupplier ? $item->fulfillment_purchase_price : null) ?? ($offer['price'] ?? null)),
             'note' => $item->fulfillment_note,
         ];
     }
