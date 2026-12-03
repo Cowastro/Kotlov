@@ -149,7 +149,16 @@ class OneCSupplierOrderTest extends TestCase
         $record = OneCSupplierOrder::query()->sole();
         $this->assertSame('00УТ-000700', $record->onec_order_number);
         $this->assertStringContainsString('проведите заказ поставщику', $workflow->blocker($order->fresh()));
-        Livewire::test(ViewOrder::class, ['record' => $order->getRouteKey()])->assertActionHasLabel('onecSupplierOrders', 'Поставщикам в 1С: 1 из 1');
+        Livewire::test(ViewOrder::class, ['record' => $order->getRouteKey()])
+            ->assertActionHasLabel('onecSupplierOrders', 'Поставщикам в 1С: 1 из 1')
+            ->assertDontSeeHtml('data-order-next-action="onecSupplierOrders"')
+            ->assertSee('Поставщик-тест · Заказ отправлен в 1С · 00УТ-000700 · ожидает проведения');
+
+        $record->update(['onec_posted' => true]);
+        $this->assertStringContainsString('ждём проверки состава документа', $workflow->blocker($order->fresh()));
+        Livewire::test(ViewOrder::class, ['record' => $order->getRouteKey()])
+            ->assertDontSeeHtml('data-order-next-action="onecSupplierOrders"')
+            ->assertSee('Поставщик-тест · Заказ отправлен в 1С · 00УТ-000700 · проведён');
         $this->assertSame([], $listed());
         $this->assertStringStartsWith('Поставщик-тест: 00УТ-000700', collect($journey->steps($order->fresh()))->keyBy('title')['Заказы поставщикам в 1С']['detail']);
 

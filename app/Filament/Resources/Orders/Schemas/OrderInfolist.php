@@ -30,6 +30,7 @@ use App\Services\Integrations\OneCBridge\ODataReadTaskHandler;
 use App\Services\Integrations\OneCBridge\OneCAgentTasks;
 use App\Services\Integrations\OneCBridge\OneCItemCreator;
 use App\Services\Integrations\OneCBridge\OneCOrderJourney;
+use App\Services\Integrations\OneCBridge\OneCSupplierOrderExport;
 use App\Services\Integrations\OneCBridge\OneCOrderMatcher;
 use App\Services\Integrations\OneCBridge\OneCOrderProfiles;
 use App\Services\Integrations\OneCBridge\OneCStock;
@@ -173,6 +174,9 @@ class OrderInfolist
                                     'labelAction' => $livewire->nextStepLabelAction(),
                                     'fulfillmentStep' => $livewire->nextFulfillmentStep(),
                                     'supplierReply' => $livewire->pendingSupplierReply(),
+                                    'supplierOrderStatuses' => in_array($livewire->getRecord()->status, ['confirmed', 'processing'], true)
+                                        ? app(OneCSupplierOrderExport::class)->sentStatuses($livewire->getRecord())
+                                        : [],
                                     'onecHint' => (bool) auth()->user()?->isManager() && app(OneCItemCreator::class)->source() !== null
                                         && $livewire->getRecord()->status !== 'cancelled'
                                         ? app(OneCOrderJourney::class)->next($livewire->getRecord())

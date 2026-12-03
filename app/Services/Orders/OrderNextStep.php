@@ -9,6 +9,7 @@ use App\Models\FinshopApplication;
 use App\Models\Order;
 use App\Models\OrderItem;
 use App\Models\SupplierOrderRequest;
+use App\Services\Integrations\OneCBridge\OneCSupplierOrderExport;
 use App\Services\Integrations\OneCBridge\OrderTaskHandler;
 use App\Services\Shipping\Evropochta;
 
@@ -23,13 +24,14 @@ class OrderNextStep
 
         return match (true) {
             $order->usesGuidedFulfillment() && $order->needsFulfillmentConfirmation() => ['confirmFulfillment', 'confirmItemFulfillment'],
-            app(OrderProcurement::class)->blocker($order) !== null => ['onecSupplierOrders'],
             $this->pendingSupplierReply($order) !== null => ['recordSupplierEmailResponse'],
             FinshopApplication::supports($order) && $order->payment_status === 'pending'
                 && in_array($order->status, ['checking', 'confirmed', 'processing'], true)
                 && app(FinshopPortal::class)->enabled() => $order->finshop_send_attempted_at
                     ? ['manageFinshopApplication', 'createFinshopApplication']
                     : ['createFinshopApplication', 'manageFinshopApplication'],
+            app(OrderProcurement::class)->blocker($order) !== null => app(OneCSupplierOrderExport::class)->pendingCount($order) > 0
+                ? ['onecSupplierOrders'] : [],
             $order->needsEvropochtaShipment() => ['createEvropochtaShipment', 'prepareEvropochtaShipment'],
             app(OrderDeliveryPreparation::class)->needsPreparation($order) => ['prepareOrderDelivery'],
             $order->status === 'processing' && blank($order->onec_order_guid) => ['advanceWorkflow', 'onecOrder'],

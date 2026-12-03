@@ -128,6 +128,11 @@
                     {{ $nextAction->getLabel() }}
                 </x-filament::button>
             @endif
+            @foreach ($supplierOrderStatuses ?? [] as $supplierOrderStatus)
+                <p><x-filament::badge :color="$supplierOrderStatus['posted'] ? 'success' : 'gray'">
+                    {{ $supplierOrderStatus['label'] }}
+                </x-filament::badge></p>
+            @endforeach
             @if (! isset($fulfillmentStep) && ! $preparingDelivery && ! $checkingFinshop && ! $creatingFinshop && ! empty($onecHint) && ! str_contains($order->workflowNextStep(), $onecHint))
                 <p>{{ $onecHint }}</p>
             @endif

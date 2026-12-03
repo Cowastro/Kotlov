@@ -81,6 +81,35 @@ class OneCSupplierOrderExport
         return $record !== null && ($record->status === OneCSupplierOrder::QUEUED || ($record->onec_order_guid && ! $record->onec_deleted));
     }
 
+    public function pendingCount(Order $order): int
+    {
+        return collect($this->groups($order))->reject(fn (array $group): bool => self::sent($group['record']))->count();
+    }
+
+    /** @return list<array{label: string, posted: bool}> */
+    public function sentStatuses(Order $order): array
+    {
+        $statuses = [];
+        foreach ($this->groups($order) as $group) {
+            $document = $group['record'];
+            if (! self::sent($document)) {
+                continue;
+            }
+
+            $label = $group['supplier']->name.' · ';
+            if ($document->status === OneCSupplierOrder::QUEUED) {
+                $label .= 'Заказ в очереди на отправку в 1С';
+            } else {
+                $label .= 'Заказ отправлен в 1С'.($document->onec_order_number ? ' · '.$document->onec_order_number : '')
+                    .($document->onec_posted ? ' · проведён' : ' · ожидает проведения');
+            }
+
+            $statuses[] = ['label' => $label, 'posted' => $document->onec_posted === true];
+        }
+
+        return $statuses;
+    }
+
     public function canPrepare(Order $order): bool
     {
         return in_array($order->status, ['confirmed', 'processing'], true)
