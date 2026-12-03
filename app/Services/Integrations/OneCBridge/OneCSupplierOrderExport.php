@@ -10,6 +10,7 @@ use App\Models\Order;
 use App\Models\Supplier;
 use App\Models\User;
 use DomainException;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 
 /**
@@ -77,6 +78,12 @@ class OneCSupplierOrderExport
     public static function sent(?OneCSupplierOrder $record): bool
     {
         return $record !== null && ($record->status === OneCSupplierOrder::QUEUED || ($record->onec_order_guid && ! $record->onec_deleted));
+    }
+
+    public function canPrepare(Order $order): bool
+    {
+        return in_array($order->status, ['confirmed', 'processing'], true)
+            && ! $order->archived_at && $order->hasConfirmedFulfillmentForAllItems();
     }
 
     /** @return list<string> */
@@ -174,11 +181,23 @@ class OneCSupplierOrderExport
     /** @param array{profile_id: mixed, counterparty: ?string, contract: ?string, prices_with_vat: bool} $form */
     public function enqueue(Order $order, int $supplierId, array $form, ?User $user): OneCAgentTask
     {
-        $order = $order->fresh();
-        if (! $order->onec_order_guid && ($reason = app(\App\Services\Orders\OrderDeliveryPreparation::class)->blocker($order))) {
-            throw new DomainException($reason);
+        return DB::transaction(function () use ($order, $supplierId, $form, $user): OneCAgentTask {
+            $locked = Order::query()->lockForUpdate()->findOrFail($order->id);
+            $locked->setRelation('items', $locked->items()->lockForUpdate()->get());
+
+            return $this->enqueueLocked($locked, $supplierId, $form, $user);
+        });
+    }
+
+    private function enqueueLocked(Order $order, int $supplierId, array $form, ?User $user): OneCAgentTask
+    {
+        if (! $this->canPrepare($order)) {
+            throw new DomainException('Сначала подтвердите заказ и исполнение каждой позиции.');
         }
         $group = $this->groups($order)[$supplierId] ?? throw new DomainException('У поставщика нет позиций в этом заказе.');
+        if ($group['supplier']->code === 'sanbusinessgroup') {
+            throw new DomainException('Для закупки выберите внешнего поставщика.');
+        }
         $profile = OneCOrderProfile::query()->where('document', OneCOrderProfile::SUPPLIER_ORDER)->where('is_active', true)->find($form['profile_id'] ?? null);
         $counterparty = strtolower((string) ($form['counterparty'] ?? '')) ?: $group['counterparty']?->ref_key;
         $problems = $this->problems($group, $profile, $counterparty);
@@ -190,8 +209,14 @@ class OneCSupplierOrderExport
             'profile_id' => $profile->id, 'status' => OneCSupplierOrder::QUEUED, 'counterparty_key' => $counterparty, 'total' => $body['СуммаДокумента'],
             'onec_order_guid' => null, 'onec_order_number' => null, 'onec_posted' => null, 'onec_deleted' => false, 'onec_doc_status' => null,
         ]);
+        $record->forceFill(['onec_verified_goods' => null, 'onec_checked_at' => null])->save();
+        $comment = str_replace("'", "''", 'Под заказ клиента kotlov.by №'.$order->number);
+        $fullComment = str_replace("'", "''", $body['Комментарий']);
+        $find = ODataReadTaskHandler::path(self::ENTITY, ['$filter' => "Контрагент_Key eq guid'".$counterparty
+            ."' and DeletionMark eq false and (Комментарий eq '".$comment."' or Комментарий eq '".$fullComment."')",
+            '$select' => 'Ref_Key,Number', '$top' => '1']);
 
         return $this->tasks->enqueue(SupplierOrderTaskHandler::TYPE, $record, 'Заказ поставщику: '.Str::limit($group['supplier']->name, 60)
-            .' (заказ №'.$order->number.')', $user, ['body' => $body]);
+            .' (заказ №'.$order->number.')', $user, ['body' => $body, 'find' => $find]);
     }
 }

@@ -147,6 +147,9 @@ class OrderPortal
                 if ($order->status !== 'processing') {
                     throw new RuntimeException('Передать в доставку можно только заказ на этапе «В исполнении».');
                 }
+                if ($reason = app(OrderProcurement::class)->blocker($order)) {
+                    throw new RuntimeException($reason);
+                }
                 $label = 'Принят в доставку';
                 $order->transitionTo('shipped', 'Онлайн-заказ: '.$actor.' — '.$label.'.');
             } elseif ($action === 'delivered_paid') {

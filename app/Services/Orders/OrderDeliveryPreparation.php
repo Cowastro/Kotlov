@@ -80,6 +80,9 @@ class OrderDeliveryPreparation
             || $order->needsFulfillmentConfirmation()) {
             return 'Сначала подтвердите исполнение всех позиций.';
         }
+        if ($reason = app(OrderProcurement::class)->blocker($order)) {
+            return $reason;
+        }
         if (in_array($order->delivery_type, ['evropochta', 'vam_express'], true) && ! $this->reference($order)) {
             return $order->delivery_type === 'evropochta'
                 ? 'Сначала оформите Европочту: нужен трек-номер.'
@@ -121,6 +124,9 @@ class OrderDeliveryPreparation
             $locked->setRelation('items', $locked->items()->lockForUpdate()->get());
             if ($locked->status !== 'processing' || ! $locked->items->count() || $locked->needsFulfillmentConfirmation()) {
                 throw new DomainException('Подготовка доставки доступна после подтверждения заказа и передачи в исполнение.');
+            }
+            if ($reason = app(OrderProcurement::class)->blocker($locked)) {
+                throw new DomainException($reason);
             }
             if ($locked->onec_order_guid || app(OneCAgentTasks::class)
                 ->activeFor($locked, OrderTaskHandler::TYPE)) {

@@ -3,6 +3,7 @@
 namespace App\Services\Integrations\OneCBridge;
 
 use App\Models\Order;
+use App\Services\Orders\OrderProcurement;
 use App\Services\Orders\OrderStatusCustomerNotifier;
 use Illuminate\Support\Facades\DB;
 
@@ -57,6 +58,9 @@ class OneCOrderStages
         }
         $current = self::RANK[$order->status] ?? null;
         if ($target === null || $current === null || $order->archived_at || self::RANK[$target] <= $current) {
+            return null;
+        }
+        if (app(OrderProcurement::class)->blocker($order, fromOneC: true) !== null) {
             return null;
         }
         $silent = $current < self::RANK['confirmed'];

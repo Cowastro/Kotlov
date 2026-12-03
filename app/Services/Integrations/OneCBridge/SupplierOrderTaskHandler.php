@@ -18,8 +18,13 @@ class SupplierOrderTaskHandler implements OneCAgentTaskHandler
 
     public function lines(OneCAgentTask $task): array
     {
-        return ['entity|'.OneCSupplierOrderExport::ENTITY,
+        $lines = ['entity|'.OneCSupplierOrderExport::ENTITY,
             'body|'.base64_encode(json_encode(data_get($task->payload, 'body'), JSON_UNESCAPED_UNICODE | JSON_PRESERVE_ZERO_FRACTION))];
+        if ($find = data_get($task->payload, 'find')) {
+            $lines[] = 'find|'.$find;
+        }
+
+        return $lines;
     }
 
     public function claimed(OneCAgentTask $task): void {}
