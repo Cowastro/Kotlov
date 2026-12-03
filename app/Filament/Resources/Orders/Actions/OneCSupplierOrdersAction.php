@@ -71,7 +71,7 @@ class OneCSupplierOrdersAction
 
     private static function pending(Order $order): int
     {
-        return collect(app(OneCSupplierOrderExport::class)->groups($order))->reject(fn (array $g): bool => OneCSupplierOrderExport::sent($g['record']))->count();
+        return app(OneCSupplierOrderExport::class)->pendingCount($order);
     }
 
     private static function label(Order $order): string
