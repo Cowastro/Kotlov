@@ -8,8 +8,8 @@ use App\Models\User;
 use DomainException;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Carbon;
-use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 
 /**
@@ -87,7 +87,8 @@ class OneCAgentTasks
                     ->where('type', '!=', OrderSupplyTaskHandler::TYPE)->orWhereNull('payload->diagnose_posting')->orWhere('payload->diagnose_posting', false)))
                 ->where(fn ($q) => $q->where('status', OneCAgentTask::QUEUED)
                     ->orWhere(fn ($q) => $q->where('status', OneCAgentTask::SENDING)->where('picked_at', '<', now()->subMinutes(self::STALE_MINUTES))))
-                ->orderByRaw("CASE WHEN type = 'doc_status' AND COALESCE(JSON_EXTRACT(payload, '$.interactive'), 0) = 1 THEN 0
+                // MySQL extracts JSON true as a JSON boolean; SQLite extracts it as integer 1.
+                ->orderByRaw("CASE WHEN type = 'doc_status' AND CAST(JSON_EXTRACT(payload, '$.interactive') AS CHAR) IN ('true', '1') THEN 0
                     WHEN type IN ('onec_order', 'onec_supplier_order', 'onec_item') THEN 1 ELSE 2 END")
                 ->orderBy('id')->lockForUpdate()->first();
             if (! $task) {
