@@ -130,7 +130,9 @@ class OneCSupplierOrdersAction
                 $children[] = Select::make('counterparty.'.$key)->label('Поставщик в 1С (контрагент)')->searchable()
                     ->getSearchResultsUsing(fn (string $search): array => $refs->search('counterparty', $search))
                     ->getOptionLabelUsing(fn ($value): ?string => $refs->label('counterparty', $value))->live()
-                    ->helperText($group['counterparty'] ? 'Найден по УНП '.$group['tax_id'] : ($group['tax_id'] !== '' ? 'По УНП '.$group['tax_id'].' в 1С не найден — выберите' : 'У поставщика на сайте нет УНП — выберите'));
+                    ->helperText(fn (Get $get): string => filled($get('counterparty.'.$key))
+                        ? 'Контрагент 1С выбран.'
+                        : 'Выберите существующего контрагента 1С. Для автоматического подбора свяжите поставщика с карточкой CRM, в которой указан УНП.');
                 $children[] = Select::make('contract.'.$key)->label('Договор')
                     ->options(function (Get $get, ?string $state) use ($key, $refs): array {
                         $org = strtolower((string) (OneCOrderProfile::query()->find($get('profile_id'))?->header['Организация_Key'] ?? ''));
