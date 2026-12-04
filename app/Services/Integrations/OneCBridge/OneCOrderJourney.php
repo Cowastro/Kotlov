@@ -127,20 +127,34 @@ class OneCOrderJourney
         return null;
     }
 
-    public function render(Order $order): HtmlString
+    public function render(Order $order, bool $checking = false): HtmlString
     {
         $steps = $this->steps($order);
-        $icons = [self::DONE => ['✓', '#16a34a'], self::WAIT => ['…', '#2563eb'], self::TODO => ['!', '#d97706'], self::LATER => ['·', '#9ca3af']];
-        $html = '<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:8px">';
-        foreach ($steps as $step) {
-            [$icon, $color] = $icons[$step['state']];
-            $html .= '<div style="padding:8px 10px;border-radius:8px;border:1px solid '.($step['state'] === self::TODO ? $color : 'rgba(127,127,127,.25)').'">'
-                .'<div style="font-weight:600"><span style="display:inline-block;width:18px;height:18px;line-height:18px;text-align:center;border-radius:9px;background:'.$color
-                .';color:#fff;font-size:12px;margin-right:6px">'.$icon.'</span>'.e($step['title']).'</div>'
-                .'<div style="font-size:12px;color:#9ca3af;margin-top:4px">'.e($step['detail']).'</div></div>';
+        $rows = [['name' => 'Товары', 'number' => $steps[0]['detail'],
+            'status' => $steps[0]['state'] === self::DONE ? 'Связаны с 1С' : 'Требуется привязка', 'checked' => null]];
+        $exported = filled($order->onec_order_guid);
+        $rows[] = ['name' => 'Заказ клиента', 'number' => $order->onec_order_number ?: '—',
+            'status' => $exported ? ($order->onec_deleted ? 'Помечен на удаление' : ($order->onec_posted ? 'Проведён' : 'Не проведён')) : $steps[1]['detail'],
+            'checked' => $order->onec_checked_at];
+        $canCheck = $exported;
+        foreach ($this->suppliers->groups($order) as $group) {
+            $document = $group['record'];
+            $canCheck = $canCheck || filled($document?->onec_order_guid);
+            $rows[] = ['name' => 'Поставщику · '.$group['supplier']->name, 'number' => $document?->onec_order_number ?: '—',
+                'status' => match (true) {
+                    (bool) $document?->onec_deleted => 'Помечен на удаление',
+                    $document?->status === \App\Models\OneCSupplierOrder::QUEUED => 'Создаётся в 1С',
+                    $document?->status === \App\Models\OneCSupplierOrder::FAILED => 'Ошибка создания',
+                    (bool) $document?->onec_posted => 'Проведён',
+                    filled($document?->onec_order_guid) => 'Не проведён',
+                    default => 'Не создан',
+                }, 'checked' => $document?->onec_checked_at];
         }
 
-        return new HtmlString($html.'</div>');
+        return new HtmlString(view('filament.resources.orders.onec-state', [
+            'rows' => $rows, 'checking' => $checking,
+            'canCheck' => $canCheck && \App\Filament\Resources\Orders\OrderResource::canEdit($order),
+        ])->render());
     }
 
     private static function at(?Carbon $at): string

@@ -34,6 +34,28 @@ class DocumentStatusTaskHandler implements OneCAgentTaskHandler
         return 'Статусы документов';
     }
 
+    public function enqueueDocumentsCheck(Order $order, User $user): ?OneCAgentTask
+    {
+        return \Illuminate\Support\Facades\DB::transaction(function () use ($order, $user): ?OneCAgentTask {
+            $order = Order::query()->lockForUpdate()->findOrFail($order->id);
+            if ($active = $this->tasks->activeFor($order, self::TYPE)) {
+                return $active;
+            }
+            $queries = [];
+            if ($order->onec_order_guid) {
+                $queries['orders_1'] = ODataReadTaskHandler::path('Document_ЗаказКлиента',
+                    ['$filter' => "Ref_Key eq guid'".$order->onec_order_guid."'"]);
+            }
+            foreach (OneCSupplierOrder::query()->where('order_id', $order->id)->whereNotNull('onec_order_guid')->get() as $document) {
+                $queries['supplier_orders_'.$document->id] = ODataReadTaskHandler::path(OneCSupplierOrderExport::ENTITY,
+                    ['$filter' => "Ref_Key eq guid'".$document->onec_order_guid."'"]);
+            }
+
+            return $queries === [] ? null : $this->tasks->enqueue(self::TYPE, $order,
+                'Проверить проведение по заказу '.$order->number, $user, ['queries' => $queries, 'interactive' => true]);
+        });
+    }
+
     /** Explicit employee check must also work for an older linked document. Read only. */
     public function enqueueOrderCheck(Order $order, ?User $user): ?OneCAgentTask
     {

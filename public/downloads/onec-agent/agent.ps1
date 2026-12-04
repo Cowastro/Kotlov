@@ -5,10 +5,10 @@
 # odata_read, doc_status — read-only lists of 1C; onec_order_supply — supply actions of a posted open order.
 #   agent.ps1 -Check   read-only check: the site key and the 1C OData user work
 #   agent.ps1          one run (the scheduler starts it every 5 minutes): does every task waiting in the queue
-param([switch]$Check, [string]$NativeProbe)
+param([switch]$Check, [string]$NativeProbe, [switch]$Listen)
 
 $ErrorActionPreference = 'Stop'
-$AgentVersion = '19'
+$AgentVersion = '20'
 $Root = Split-Path -Parent $MyInvocation.MyCommand.Path
 $Curl = Join-Path $Root 'curl\bin\curl.exe'
 $ConfigPath = Join-Path $Root 'agent.config'
@@ -693,11 +693,24 @@ function Do-NativeSupplyProbe([string]$id, [string]$key, [string]$expected, [str
 if (-not (Test-Path $DoneDir)) { [void](New-Item -ItemType Directory -Path $DoneDir) }
 if ($NativeProbe) { Run-NativeProbeWorker $NativeProbe; exit 0 }
 
-for ($round = 0; $round -lt 20; $round++) {
-    $code = Invoke-Curl ($Site + '/1c/agent/tasks/next') 'GET' $SiteHeaders $null $null @() $Out
+$agentMutex = New-Object System.Threading.Mutex($false, 'Global\KOTLOV1CAgent')
+$ownsMutex = $false
+try {
+    try { $ownsMutex = $agentMutex.WaitOne(0, $false) }
+    catch [System.Threading.AbandonedMutexException] { $ownsMutex = $true }
+    if (-not $ownsMutex) { exit 0 }
+    if ($Listen) { Log 'Fast listener started: waiting for queue notifications' }
+for ($round = 0; $Listen -or $round -lt 20; $round++) {
+    $nextUrl = $Site + '/1c/agent/tasks/next'
+    if ($Listen) { $nextUrl += '?wait=20' }
+    $code = Invoke-Curl $nextUrl 'GET' $SiteHeaders $null $null @() $Out
     if ($code -ne '200') { Log ('Сайт не отдал задачу: ' + $code); exit 1 }
     $lines = [IO.File]::ReadAllLines($Out, $Utf8)
-    if ($lines.Length -eq 0 -or $lines[0] -eq 'none') { exit 0 }
+    if ($lines.Length -eq 0 -or $lines[0] -eq 'none') {
+        if (-not $Listen) { exit 0 }
+        Start-Sleep -Seconds 1
+        continue
+    }
 
     $head = $lines[0].Split('|')
     if ($head[0] -ne 'task' -or $lines[$lines.Length - 1] -ne 'end') { Log 'Задача пришла не целиком, попробую в следующий раз'; exit 1 }
@@ -734,4 +747,8 @@ for ($round = 0; $round -lt 20; $round++) {
         # The error goes to the site; if even that fails, the run goes on with the next task.
         try { [void](Send-Result $id @('ok=0', ('error=' + $err)) $null) } catch { Log ('Задача №' + $id + ': ошибка не ушла на сайт: ' + [string]$_) }
     }
+}
+} finally {
+    if ($ownsMutex) { $agentMutex.ReleaseMutex() }
+    $agentMutex.Close()
 }
