@@ -175,7 +175,7 @@ class OrderItemSupplyContextResolver
             'items.product.supplierProducts.supplier.latestChannelTransition',
         ]);
 
-        $contexts = $order->items->map(fn (OrderItem $item): array => $this->resolve($item));
+        $contexts = $order->items->map(fn (OrderItem $item): array => $this->managementContext($item));
 
         $pricedContexts = $contexts->where('has_purchase_price', true);
         $saleTotal = round((float) $order->items->sum(
@@ -233,6 +233,30 @@ class OrderItemSupplyContextResolver
             'items_count' => $contexts->count(),
             'priced_items_count' => $pricedContexts->count(),
         ];
+    }
+
+    /** Use the accounting cost for confirmed own-stock execution without rewriting its historical snapshot. */
+    private function managementContext(OrderItem $item): array
+    {
+        $context = $this->resolve($item);
+        if ($item->fulfillment_route !== 'own_stock' || ! $item->fulfillment_confirmed_at) {
+            return $context;
+        }
+        $links = collect($item->product?->integrationProducts)->filter(fn (IntegrationProduct $link): bool =>
+            $link->source?->code === 'onec' && $link->source->is_active && $link->match_status === 'matched');
+        if ($links->count() !== 1 || str_contains($links->first()->external_id, '#')) {
+            return $context;
+        }
+        $accounting = OneCItem::fromExchangeKey($links->first()->external_id);
+        if (! $accounting || $accounting->deletion_mark || $accounting->is_folder || ! ($accounting->cost_gross > 0)) {
+            return $context;
+        }
+        foreach (['wholesale_price', 'has_purchase_price', 'margin_unit', 'margin_total', 'margin_percent'] as $key) {
+            unset($context[$key]);
+        }
+        $context['wholesale_price_label'] = 'Себестоимость 1С с НДС';
+
+        return $this->pricedContext($item, $accounting->cost_gross, $context);
     }
 
     /** @return Collection<int, ProductPurchasePriceSource> */

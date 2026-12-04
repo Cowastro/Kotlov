@@ -188,6 +188,36 @@ class OrderSupplyRoutingTest extends TestCase
         $this->assertTrue($order->fresh()->managementSummary()['problems']->contains('code', 'no_stock'));
     }
 
+    public function test_confirmed_own_stock_uses_onec_gross_cost_instead_of_missing_snapshot_cost(): void
+    {
+        $fixture = $this->fixture();
+        $order = $fixture['order'];
+        $order->update(['status' => 'processing', 'manager_id' => User::factory()->create()->id]);
+        $item = $fixture['item'];
+        $item->update(['supply_purchase_price' => null, 'fulfillment_route' => 'own_stock',
+            'fulfillment_availability_status' => 'available', 'fulfillment_confirmed_at' => now()]);
+        $accounting = \App\Models\OneCItem::create(['ref_key' => 'route-onec-1', 'code' => 'УТ-00004265',
+            'description' => 'Сигнализатор', 'cost_net' => 37, 'cost_gross' => 44.40]);
+        $summary = $order->fresh()->managementSummary();
+        $this->assertSame(0, $summary['problem_count']);
+        $this->assertSame(0, $summary['missing_price_count']);
+        $this->assertSame(88.8, $summary['purchase_total']);
+        $this->assertSame(151.2, $summary['margin_total']);
+        $this->assertNull($item->fresh()->supply_purchase_price);
+        $this->assertFalse($item->fresh()->supplyContext()['has_purchase_price']);
+
+        // The warehouse cost cannot fill in the cost of a new external purchase.
+        $item->update(['fulfillment_route' => 'supplier_purchase']);
+        $this->assertSame(1, $order->fresh()->managementSummary()['missing_price_count']);
+        $item->update(['fulfillment_route' => 'own_stock']);
+        $accounting->update(['cost_gross' => null]);
+        $this->assertSame(1, $order->fresh()->managementSummary()['missing_price_count']);
+        $accounting->update(['cost_gross' => 44.40]);
+        $link = IntegrationProduct::where('external_id', 'route-onec-1')->sole();
+        $link->replicate()->fill(['external_id' => 'another-onec-link'])->save();
+        $this->assertSame(1, $order->fresh()->managementSummary()['missing_price_count']);
+    }
+
     public function test_order_snapshot_does_not_change_when_supplier_offer_or_contact_changes(): void
     {
         $fixture = $this->fixture();
