@@ -52,6 +52,7 @@ class DocumentStatusTaskHandler implements OneCAgentTaskHandler
             }
 
             $queries += app(OneCOrderStates::class)->forOrder($order);
+            $queries += app(OneCSupplierOrderStates::class)->queries($order);
 
             return $queries === [] ? null : $this->tasks->enqueue(self::TYPE, $order,
                 'Проверить проведение по заказу '.$order->number, $user, ['queries' => $queries, 'interactive' => true]);
@@ -94,7 +95,8 @@ class DocumentStatusTaskHandler implements OneCAgentTaskHandler
             ->orderBy('id')->pluck('onec_order_guid')->unique()->values();
         // The state of linked orders as 1C lists it (with payment): the stage and «Оплачен» follow it.
         $states = app(OneCOrderStates::class)->queries();
-        if ($keys->isEmpty() && $orders->isEmpty() && $supplierOrders->isEmpty() && $states === []) {
+        $supplierStates = app(OneCSupplierOrderStates::class)->queries();
+        if ($keys->isEmpty() && $orders->isEmpty() && $supplierOrders->isEmpty() && $states === [] && $supplierStates === []) {
             return null;
         }
         $queries = [];
@@ -111,7 +113,7 @@ class DocumentStatusTaskHandler implements OneCAgentTaskHandler
             $queries['supplier_orders_'.($i + 1)] = ODataReadTaskHandler::path(OneCSupplierOrderExport::ENTITY,
                 ['$filter' => $filter($chunk)]);
         }
-        $queries += $states;
+        $queries += $states + $supplierStates;
         try {
             return $this->tasks->enqueue(self::TYPE, null, 'Проверить документы в 1С: '.($keys->count() + $orders->count() + $supplierOrders->count()).($states ? ', состояния: '.count($states) : ''), $user, ['queries' => $queries]);
         } catch (DomainException) {
@@ -137,11 +139,16 @@ class DocumentStatusTaskHandler implements OneCAgentTaskHandler
         $moved = 0;
         $paid = 0;
         $stateRows = [];
+        $supplierStateRows = [];
         $checkedOrders = [];
         $cancelledKeys = [];
         $observedAt = $task->picked_at ?? $task->created_at;
         foreach (array_keys((array) data_get($task->payload, 'queries', [])) as $name) {
             $part = ODataReadTaskHandler::part($task, $name);
+            if (str_starts_with($name, 'supplier_states_')) {
+                $supplierStateRows = array_merge($supplierStateRows, $part['code'] === 200 ? (array) data_get($part['json'], 'value', []) : []);
+                continue;
+            }
             if (str_starts_with($name, 'states_')) {
                 // applied after the orders: their posting and status come first
                 $stateRows = array_merge($stateRows, $part['code'] === 200 ? (array) data_get($part['json'], 'value', []) : []);
@@ -202,6 +209,7 @@ class DocumentStatusTaskHandler implements OneCAgentTaskHandler
 
         // Apply the current register first: the previous ready state must not ship an order
         // before this same response says it is still waiting for supply.
+        app(OneCSupplierOrderStates::class)->apply($supplierStateRows, $observedAt);
         [$paid, $byState] = app(OneCOrderStates::class)->apply($stateRows, $observedAt, $cancelledKeys);
         $moved += $byState;
         foreach ($checkedOrders as $key => $order) {

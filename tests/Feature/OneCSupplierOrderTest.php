@@ -185,12 +185,15 @@ class OneCSupplierOrderTest extends TestCase
         $check = OneCAgentTask::query()->findOrFail($checkPage->get('documentCheckTaskId'));
         $checkPage->call('checkOneCDocuments')->assertSet('documentCheckTaskId', $check->id);
         $this->assertTrue($check->payload['interactive']);
-        $this->assertSame(1, count($check->payload['queries']));
+        $this->assertSame(2, count($check->payload['queries']));
         $agent('6')->get('/1c/agent/tasks/next')->assertOk();
         $this->call('POST', '/1c/agent/tasks/'.$check->id.'/part?name=supplier_orders_'.$record->id.'&code=200', [], [], [], ['HTTP_AUTHORIZATION' => 'Bearer '.$key,
             'HTTP_X_KOTLOV_AGENT' => '6', 'CONTENT_TYPE' => 'application/octet-stream'],
             json_encode(['value' => [['Ref_Key' => 'abcdabcd-0000-0000-0000-000000000700', 'Number' => '00УТ-000700', 'Posted' => true,
                 'DeletionMark' => false, 'Статус' => 'Закрыт', 'Контрагент_Key' => self::COUNTERPARTY, 'Товары' => $body['Товары']]]], JSON_UNESCAPED_UNICODE))->assertOk();
+        $this->call('POST', '/1c/agent/tasks/'.$check->id.'/part?name=supplier_states_1&code=200', [], [], [],
+            ['HTTP_AUTHORIZATION' => 'Bearer '.$key, 'HTTP_X_KOTLOV_AGENT' => '6', 'CONTENT_TYPE' => 'application/octet-stream'],
+            json_encode(['value' => [['Заказ' => $record->onec_order_guid, 'Состояние' => 'ОжидаетсяПоступление']]], JSON_UNESCAPED_UNICODE))->assertOk();
         $agent('6')->post('/1c/agent/tasks/'.$check->id.'/result', ['ok' => '1'])->assertOk();
         $this->assertTrue($record->fresh()->onec_posted);
         $this->assertSame(OneCSupplierOrder::CREATED, $record->fresh()->status);
@@ -198,6 +201,12 @@ class OneCSupplierOrderTest extends TestCase
             ->finished($task->fresh(), ['ok' => false, 'data' => []]);
         $this->assertSame(OneCSupplierOrder::CREATED, $record->fresh()->status);
         $this->assertNull($workflow->blocker($order->fresh()));
+        $states = app(\App\Services\Integrations\OneCBridge\OneCSupplierOrderStates::class);
+        $this->assertArrayHasKey('supplier_states_1', $check->payload['queries']);
+        $this->assertSame('ОжидаетсяПоступление', $record->fresh()->onec_state);
+        $this->assertStringContainsString('Ожидается поступление', $journey->render($order->fresh())->toHtml());
+        $states->apply([['Заказ' => $record->onec_order_guid, 'Состояние' => 'Закрыт']], now()->subHour());
+        $this->assertSame('ОжидаетсяПоступление', $record->fresh()->onec_state);
         $checkPage->call('refreshOneCDocuments')->assertSet('documentCheckTaskId', null)
             ->assertNotified('Проверка 1С завершена')
             ->assertSeeHtml('data-order-next-action="advanceWorkflow"')
