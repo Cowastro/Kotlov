@@ -21,6 +21,12 @@ class SupplierOrderTaskHandler implements OneCAgentTaskHandler
         $lines = ['entity|'.OneCSupplierOrderExport::ENTITY,
             'body|'.base64_encode(json_encode(data_get($task->payload, 'body'), JSON_UNESCAPED_UNICODE | JSON_PRESERVE_ZERO_FRACTION))];
         if ($find = data_get($task->payload, 'find')) {
+            // Rebuild searches for queued/failed tasks created before the unlimited-string fix.
+            $record = $task->subject;
+            if ($record instanceof OneCSupplierOrder && $record->order) {
+                $find = OneCSupplierOrderExport::findPath((string) data_get($task->payload, 'body.Контрагент_Key'),
+                    $record->order->number, (string) data_get($task->payload, 'body.Комментарий'));
+            }
             $lines[] = 'find|'.$find;
         }
 

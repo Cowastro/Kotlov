@@ -143,6 +143,12 @@ class OneCSupplierOrderTest extends TestCase
         $this->assertSame($arrive, $body['Товары'][0]['ДатаПоступления']);
         $this->assertEquals(168, $body['ЭтапыГрафикаОплаты'][0]['СуммаПлатежа']);
 
+        $task->update(['payload' => array_replace($task->payload, ['find' => 'legacy-comment-equality-search'])]);
+        $protocol = app(\App\Services\Integrations\OneCBridge\SupplierOrderTaskHandler::class)->lines($task->fresh());
+        $search = rawurldecode(collect($protocol)->first(fn ($line) => str_starts_with($line, 'find|')));
+        $this->assertStringContainsString("like(Комментарий,'Под заказ клиента kotlov.by №K-7007')", $search);
+        $this->assertStringNotContainsString('Комментарий eq', $search);
+
         [, $key] = OneCAgentToken::issue('test', $admin->id);
         $agent = fn (string $v) => $this->withHeaders(['Authorization' => 'Bearer '.$key, 'X-Kotlov-Agent' => $v]);
         $agent('5')->get('/1c/agent/tasks/next')->assertOk()->assertSee('none');
@@ -204,5 +210,14 @@ class OneCSupplierOrderTest extends TestCase
             'fulfillment_purchase_price' => 168, 'fulfillment_confirmed_at' => now()]);
         $offers[34]['quantity'] = 5;
         $this->assertSame(19, $picker->defaults($item, $offers)['supplier_id']);
+    }
+
+    public function test_supplier_document_search_escapes_literal_pattern_characters(): void
+    {
+        $path = \App\Services\Integrations\OneCBridge\OneCSupplierOrderExport::findPath(self::COUNTERPARTY, "K_10%[1]'", "Full_10%");
+        $filter = rawurldecode($path);
+        $this->assertStringContainsString("like(Комментарий,'Под заказ клиента kotlov.by №K[_]10[%][[]1]''')", $filter);
+        $this->assertStringContainsString("like(Комментарий,'Full[_]10[%]')", $filter);
+        $this->assertStringContainsString("Контрагент_Key eq guid'".self::COUNTERPARTY."' and DeletionMark eq false", $filter);
     }
 }

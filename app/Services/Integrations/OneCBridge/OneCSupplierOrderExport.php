@@ -241,13 +241,21 @@ class OneCSupplierOrderExport
             'onec_order_guid' => null, 'onec_order_number' => null, 'onec_posted' => null, 'onec_deleted' => false, 'onec_doc_status' => null,
         ]);
         $record->forceFill(['onec_verified_goods' => null, 'onec_checked_at' => null])->save();
-        $comment = str_replace("'", "''", 'Под заказ клиента kotlov.by №'.$order->number);
-        $fullComment = str_replace("'", "''", $body['Комментарий']);
-        $find = ODataReadTaskHandler::path(self::ENTITY, ['$filter' => "Контрагент_Key eq guid'".$counterparty
-            ."' and DeletionMark eq false and (Комментарий eq '".$comment."' or Комментарий eq '".$fullComment."')",
-            '$select' => 'Ref_Key,Number', '$top' => '1']);
+        $find = self::findPath($counterparty, $order->number, $body['Комментарий']);
 
         return $this->tasks->enqueue(SupplierOrderTaskHandler::TYPE, $record, 'Заказ поставщику: '.Str::limit($group['supplier']->name, 60)
             .' (заказ №'.$order->number.')', $user, ['body' => $body, 'find' => $find]);
+    }
+
+    public static function findPath(string $counterparty, string $orderNumber, string $fullComment): string
+    {
+        // 1C cannot compare its unlimited-length Comment field with eq. Exact LIKE patterns can.
+        $pattern = fn (string $value): string => strtr($value, ["'" => "''", '[' => '[[]', '%' => '[%]', '_' => '[_]']);
+        $comment = $pattern('Под заказ клиента kotlov.by №'.$orderNumber);
+        $fullComment = $pattern($fullComment);
+
+        return ODataReadTaskHandler::path(self::ENTITY, ['$filter' => "Контрагент_Key eq guid'".$counterparty
+            ."' and DeletionMark eq false and (like(Комментарий,'".$comment."') or like(Комментарий,'".$fullComment."'))",
+            '$select' => 'Ref_Key,Number', '$top' => '1']);
     }
 }
