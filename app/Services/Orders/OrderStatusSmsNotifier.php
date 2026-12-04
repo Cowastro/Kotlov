@@ -70,6 +70,26 @@ final class OrderStatusSmsNotifier
         }
     }
 
+    /** Provider read only: never queues or resends a message. */
+    public function checkDelivery(Order $order): string
+    {
+        abort_unless(\App\Filament\Resources\Orders\OrderResource::canEdit($order), 403);
+        $message = $order->statusSms()->whereNotNull('sms_id')->where('order_status', '!=', 'customer_review')
+            ->whereIn('state', ['accepted', 'delivered'])->latest('id')->first();
+        if (! $message) {
+            throw new RuntimeException('Нет отправленного СМС о статусе.');
+        }
+        if ($message->state === 'delivered') {
+            return 'Доставлено';
+        }
+        $status = $this->sms->deliveryStatus($message->sms_id);
+        if ($status === 'Доставлено') {
+            $message->forceFill(['state' => 'delivered'])->save();
+        }
+
+        return $status;
+    }
+
     public function sendPending(): int
     {
         if (! $this->sms->configuredForSms()) {

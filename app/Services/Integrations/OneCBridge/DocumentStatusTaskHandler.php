@@ -51,6 +51,8 @@ class DocumentStatusTaskHandler implements OneCAgentTaskHandler
                     ['$filter' => "Ref_Key eq guid'".$document->onec_order_guid."'"]);
             }
 
+            $queries += app(OneCOrderStates::class)->forOrder($order);
+
             return $queries === [] ? null : $this->tasks->enqueue(self::TYPE, $order,
                 'Проверить проведение по заказу '.$order->number, $user, ['queries' => $queries, 'interactive' => true]);
         });
@@ -66,7 +68,7 @@ class DocumentStatusTaskHandler implements OneCAgentTaskHandler
             return $this->tasks->enqueue(self::TYPE, null, 'Проверить проведение '.$order->onec_order_number, $user, [
                 'queries' => ['orders_1' => ODataReadTaskHandler::path('Document_ЗаказКлиента', [
                     '$filter' => "Ref_Key eq guid'".$order->onec_order_guid."'",
-                ])],
+                ])] + app(OneCOrderStates::class)->forOrder($order),
             ]);
         } catch (DomainException) {
             return null;

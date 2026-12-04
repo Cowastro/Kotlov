@@ -101,7 +101,8 @@ class OrderInfolist
                             ->label('Статус')
                             ->badge()
                             ->color($statusColor)
-                            ->formatStateUsing(fn (string $state) => Order::STATUSES[$state] ?? $state),
+                            ->formatStateUsing(fn (string $state, Order $record) => $state === 'shipped' && $record->delivery_type === 'pickup'
+                                ? 'Готов к самовывозу' : (Order::STATUSES[$state] ?? $state)),
 
                         TextEntry::make('onec_state')
                             ->label('Заказ в 1С')
@@ -1319,6 +1320,22 @@ class OrderInfolist
                     ->collapsible()
                     ->collapsed()
                     ->headerActions([
+                        Action::make('check_status_sms_delivery')
+                            ->label('Проверить доставку СМС о статусе')
+                            ->icon('heroicon-o-arrow-path')
+                            ->authorize(fn (Order $record): bool => OrderResource::canEdit($record))
+                            ->visible(fn (Order $record): bool => $record->statusSms->contains(fn ($sms): bool => filled($sms->sms_id)
+                                && $sms->order_status !== 'customer_review'))
+                            ->action(function (Order $record): void {
+                                try {
+                                    $status = app(\App\Services\Orders\OrderStatusSmsNotifier::class)->checkDelivery($record);
+                                } catch (\RuntimeException) {
+                                    Notification::make()->title('SMS.BY не вернул статус доставки')->warning()->send();
+                                    return;
+                                }
+                                $record->unsetRelation('statusSms');
+                                Notification::make()->title('СМС о статусе · '.$status)->success()->send();
+                            }),
                         Action::make('check_review_sms_delivery')
                             ->label('Проверить доставку СМС об отзыве')
                             ->icon('heroicon-o-arrow-path')
@@ -1554,7 +1571,8 @@ class OrderInfolist
     public static function onecState(Order $order): array
     {
         if (filled($order->onec_order_guid) && ! $order->onec_deleted) {
-            $status = OneCOrderProfiles::STATUSES[$order->onec_doc_status] ?? $order->onec_doc_status;
+            $status = \App\Services\Integrations\OneCBridge\OneCOrderStates::label($order->onec_state)
+                ?? (OneCOrderProfiles::STATUSES[$order->onec_doc_status] ?? $order->onec_doc_status);
 
             return [(string) $order->onec_order_number, $order->onec_posted ? 'success' : 'info',
                 ($order->onec_posted ? 'проведён' : 'не проведён').($status ? ' · '.mb_strtolower((string) $status) : '')];
