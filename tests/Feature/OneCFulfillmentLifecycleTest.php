@@ -66,6 +66,37 @@ class OneCFulfillmentLifecycleTest extends TestCase
         $this->assertSame(3, $order->statusHistory()->count());
     }
 
+    public function test_manual_check_reads_actual_shipping_state_and_notifies_pickup_only_once(): void
+    {
+        Storage::fake('local');
+        \Illuminate\Support\Facades\Http::preventStrayRequests();
+        $order = $this->order(['delivery_type' => 'pickup', 'status' => 'processing']);
+        config(['services.sms_by.enabled' => true, 'services.sms_by.token' => 'fake-token', 'services.sms_by.alphaname_id' => '42']);
+        $actor = User::factory()->create(['role' => 'admin', 'is_active' => true]);
+        $handler = app(DocumentStatusTaskHandler::class);
+        $task = $handler->enqueueDocumentsCheck($order, $actor);
+        $this->assertCount(2, $task->payload['queries']);
+        $query = rawurldecode($task->payload['queries']['states_1']);
+        $this->assertStringContainsString('InformationRegister_СостоянияЗаказовКлиентов', $query);
+        $this->assertStringContainsString($order->onec_order_guid, $query);
+        $payload = $task->payload;
+        $payload['parts'] = ['orders_1' => ['code' => 200], 'states_1' => ['code' => 200]];
+        $task->forceFill(['payload' => $payload, 'picked_at' => now()])->save();
+        Storage::disk('local')->put(ODataReadTaskHandler::file($task, 'orders_1'), json_encode(['value' => [[
+            'Ref_Key' => $order->onec_order_guid, 'Posted' => true, 'Статус' => 'КОбеспечению', 'Товары' => [['Отменено' => false]]]]]));
+        Storage::disk('local')->put(ODataReadTaskHandler::file($task, 'states_1'), json_encode(['value' => [[
+            'Заказ' => $order->onec_order_guid, 'Состояние' => 'ВПроцессеОтгрузки']]]));
+        $handler->finished($task, ['ok' => true]);
+        $order->refresh();
+        $this->assertSame('shipped', $order->status);
+        $this->assertStringContainsString('в процессе отгрузки', \App\Filament\Resources\Orders\Schemas\OrderInfolist::onecState($order)[2]);
+        $this->assertStringContainsString('готов к самовывозу', $order->workflowNextStep());
+        $handler->finished($task, ['ok' => true]);
+        $this->assertSame(1, $order->statusSms()->where('order_status', 'shipped')->count());
+        Mail::assertQueuedCount(1);
+        \Illuminate\Support\Facades\Http::assertNothingSent();
+    }
+
     public function test_ready_pickup_does_not_require_site_line_confirmation_again(): void
     {
         $order = $this->order(['delivery_type' => 'pickup']);

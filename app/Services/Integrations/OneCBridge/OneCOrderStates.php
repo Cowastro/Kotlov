@@ -46,6 +46,15 @@ class OneCOrderStates
         return $queries;
     }
 
+    /** The same register as the 1C list, scoped to one explicit employee check. */
+    public function forOrder(Order $order): array
+    {
+        return blank($order->onec_order_guid) ? [] : ['states_1' => ODataReadTaskHandler::path(self::ENTITY, [
+            '$filter' => "Заказ eq cast(guid'".strtolower($order->onec_order_guid)."', '".self::ORDER_TYPE."')",
+            '$select' => 'Заказ,Состояние,СуммаОплаты,ПроцентОплаты,ПроцентОтгрузки,СуммаДолга',
+        ])];
+    }
+
     /** @return array{0: int, 1: int} orders paid now, stages moved */
     public function apply(array $rows, ?CarbonInterface $observedAt = null, array $cancelledKeys = []): array
     {

@@ -36,6 +36,23 @@ class OrderStatusSmsTest extends TestCase
         Http::preventStrayRequests();
     }
 
+    public function test_delivery_check_reads_the_existing_sms_without_resending_it(): void
+    {
+        $this->actingAs(User::factory()->create(['role' => 'admin', 'is_active' => true]));
+        $order = $this->order();
+        DB::table('order_status_sms')->insert(['order_id' => $order->id, 'event_key' => 'shipment-test',
+            'order_status' => 'shipped', 'message' => 'Готов к самовывозу', 'sms_id' => '44146369',
+            'state' => 'accepted', 'created_at' => now(), 'updated_at' => now()]);
+        Http::fake(['*checkSMS*' => Http::response(['sms_id' => '44146369', 'sent' => true, 'delivered' => true])]);
+        $before = DB::table('order_status_sms')->count();
+        $notifier = app(\App\Services\Orders\OrderStatusSmsNotifier::class);
+        $this->assertSame('Доставлено', $notifier->checkDelivery($order));
+        $this->assertSame('delivered', $order->statusSms()->where('sms_id', '44146369')->value('state'));
+        $this->assertSame('Доставлено', $notifier->checkDelivery($order));
+        $this->assertSame($before, DB::table('order_status_sms')->count());
+        Http::assertSentCount(1);
+    }
+
     public function test_pickup_notice_uses_warehouse_number_and_working_hours_without_sending(): void
     {
         $order = $this->order(['delivery_type' => 'pickup']);

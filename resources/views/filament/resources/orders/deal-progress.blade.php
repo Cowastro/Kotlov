@@ -4,6 +4,9 @@
     $history = $order->dealStageHistory();
     $compactLabels = ['received' => 'Принят', 'contacted' => 'Проверка', 'agreed' => 'Обработка',
         'processing' => 'Сборка', 'handover' => 'Доставка', 'completed' => 'Получен'];
+    if ($order->delivery_type === 'pickup') {
+        $stages['handover'] = $compactLabels['handover'] = 'Самовывоз';
+    }
     $mobileLabels = $compactLabels;
     $currentIndex = array_search($order->effectiveDealStage(), array_keys($stages), true);
     $active = $order->dealIsActive();
