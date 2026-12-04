@@ -25,7 +25,7 @@ final class OneCSupplierOrderStates
         $keys = $records->orderBy('id')->pluck('onec_order_guid')->map(fn ($key) => strtolower($key))->unique()->values();
         foreach ($keys->chunk(5)->values() as $index => $chunk) {
             $queries['supplier_states_'.($index + 1)] = ODataReadTaskHandler::path(self::ENTITY, [
-                '$filter' => $chunk->map(fn (string $key): string => "Заказ eq cast(guid'".$key."', 'Document_ЗаказПоставщику')")->implode(' or '),
+                '$filter' => $chunk->map(fn (string $key): string => "Заказ_Key eq guid'".$key."'")->implode(' or '),
             ]);
         }
 

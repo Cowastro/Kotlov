@@ -203,6 +203,7 @@ class OneCSupplierOrderTest extends TestCase
         $this->assertNull($workflow->blocker($order->fresh()));
         $states = app(\App\Services\Integrations\OneCBridge\OneCSupplierOrderStates::class);
         $this->assertArrayHasKey('supplier_states_1', $check->payload['queries']);
+        $this->assertStringContainsString("Заказ_Key eq guid'", rawurldecode($check->payload['queries']['supplier_states_1']));
         $this->assertSame('ОжидаетсяПоступление', $record->fresh()->onec_state);
         $this->assertStringContainsString('Ожидается поступление', $journey->render($order->fresh())->toHtml());
         $states->apply([['Заказ' => $record->onec_order_guid, 'Состояние' => 'Закрыт']], now()->subHour());
