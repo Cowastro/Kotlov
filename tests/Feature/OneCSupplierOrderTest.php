@@ -171,7 +171,8 @@ class OneCSupplierOrderTest extends TestCase
         $this->assertStringContainsString('ждём проверки состава документа', $workflow->blocker($order->fresh()));
         Livewire::test(ViewOrder::class, ['record' => $order->getRouteKey()])
             ->assertDontSeeHtml('data-order-next-action="onecSupplierOrders"')
-            ->assertSee('Поставщик-тест · Заказ отправлен в 1С · 00УТ-000700 · проведён');
+            ->assertSee('Проведён')
+            ->assertDontSee('Поставщик-тест · Заказ отправлен в 1С · 00УТ-000700 · проведён');
         $this->assertSame([], $listed());
         $this->assertStringStartsWith('Поставщик-тест: 00УТ-000700', collect($journey->steps($order->fresh()))->keyBy('title')['Заказы поставщикам в 1С']['detail']);
 
@@ -211,6 +212,9 @@ class OneCSupplierOrderTest extends TestCase
         $item->update(['quantity' => 1]);
         $workflow->advance($order->fresh(), $admin);
         $this->assertSame('processing', $order->fresh()->status);
+        $processingPage = Livewire::test(ViewOrder::class, ['record' => $order->getRouteKey()]);
+        $nextStep = str($processingPage->html())->after('Следующий шаг')->before('order-deal__facts')->toString();
+        $this->assertStringNotContainsString('Заказ отправлен в 1С', $nextStep);
     }
 
     public function test_zero_own_stock_prefers_external_supplier_and_preserves_a_confirmed_purchase(): void

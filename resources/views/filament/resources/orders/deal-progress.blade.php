@@ -135,7 +135,7 @@
             @endif
             @unless ($readyForExecution)
             <div @if (collect($supplierOrderStatuses ?? [])->contains('pending', true)) wire:poll.15s.visible="refreshSupplierOrderStatus" @endif>
-            @foreach ($supplierOrderStatuses ?? [] as $supplierOrderStatus)
+            @foreach (collect($supplierOrderStatuses ?? [])->reject(fn ($status) => $status['posted']) as $supplierOrderStatus)
                 <p><x-filament::badge :color="$supplierOrderStatus['posted'] ? 'success' : 'gray'">
                     {{ $supplierOrderStatus['label'] }}
                 </x-filament::badge></p>
