@@ -202,6 +202,11 @@ class ViewOrder extends ViewRecord
         }
     }
 
+    public function refreshSupplierOrderStatus(): void
+    {
+        $this->reloadRecord();
+    }
+
     public function getCachedHeaderActions(): array
     {
         $next = $this->nextStepAction();

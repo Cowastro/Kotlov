@@ -117,10 +117,14 @@ class OneCSupplierOrderTest extends TestCase
             ->assertActionVisible('onecSupplierOrders')->assertActionHasLabel('onecSupplierOrders', 'Поставщикам в 1С: 0 из 1')
             ->mountAction('onecSupplierOrders')
             ->assertActionDataSet(['counterparty.s'.$supplier->id => self::COUNTERPARTY, 'contract.s'.$supplier->id => self::CONTRACT, 'send.s'.$supplier->id => true])
+            ->assertDontSee('Отправить заказ этому поставщику')
+            ->set('mountedActions.0.data.send', [])
             ->callMountedAction()->assertHasNoActionErrors()->assertNotified('В очереди агента 1С: Поставщик-тест');
 
         $task = OneCAgentTask::query()->where('type', 'onec_supplier_order')->sole();
         $this->assertStringContainsString('ждём создания', $workflow->blocker($order->fresh()));
+        $statusPage = Livewire::test(ViewOrder::class, ['record' => $order->getRouteKey()])
+            ->assertSeeHtml('wire:poll.15s.visible="refreshSupplierOrderStatus"');
         $body = $task->payload['body'];
         $this->assertSame(self::COUNTERPARTY, $body['Контрагент_Key']);
         $this->assertSame(self::PARTNER, $body['Партнер_Key']);
@@ -148,6 +152,9 @@ class OneCSupplierOrderTest extends TestCase
             'document_key' => 'abcdabcd-0000-0000-0000-000000000700', 'existed' => '0'])->assertOk();
         $record = OneCSupplierOrder::query()->sole();
         $this->assertSame('00УТ-000700', $record->onec_order_number);
+        $statusPage->call('refreshSupplierOrderStatus')
+            ->assertSee('Поставщик-тест · Заказ отправлен в 1С · 00УТ-000700 · ожидает проведения')
+            ->assertDontSeeHtml('wire:poll.15s.visible="refreshSupplierOrderStatus"');
         $this->assertStringContainsString('проведите заказ поставщику', $workflow->blocker($order->fresh()));
         Livewire::test(ViewOrder::class, ['record' => $order->getRouteKey()])
             ->assertActionHasLabel('onecSupplierOrders', 'Поставщикам в 1С: 1 из 1')

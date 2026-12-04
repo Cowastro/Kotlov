@@ -46,9 +46,10 @@ class OneCSupplierOrdersAction
                 $export = app(OneCSupplierOrderExport::class);
                 $sent = [];
                 $errors = [];
+                $singleSupplier = $export->pendingCount($record) === 1;
                 foreach ($export->groups($record) as $supplierId => $group) {
                     $key = 's'.$supplierId;
-                    if (OneCSupplierOrderExport::sent($group['record']) || ! ($data['send'][$key] ?? false)) {
+                    if (OneCSupplierOrderExport::sent($group['record']) || (! $singleSupplier && ! ($data['send'][$key] ?? false))) {
                         continue;
                     }
                     try {
@@ -61,10 +62,15 @@ class OneCSupplierOrdersAction
                 }
                 if ($sent !== []) {
                     Notification::make()->success()->title('В очереди агента 1С: '.implode(', ', $sent))
-                        ->body('Агент создаст непроведённые «Заказы поставщику» в течение 5 минут.')->send();
+                        ->body('Запрос принят. Ожидаем создание документа в 1С, обычно до 5 минут. Номер появится в «Следующем шаге» автоматически.')
+                        ->persistent()->send();
                 }
                 if ($errors !== []) {
                     Notification::make()->danger()->title('Не отправлено')->body(implode("\n", $errors))->persistent()->send();
+                }
+                if ($sent === [] && $errors === []) {
+                    Notification::make()->warning()->title('Заказы не отправлены')
+                        ->body('Выберите поставщиков для отправки. Уже отправленные заказы повторно не создаются.')->persistent()->send();
                 }
             });
     }
@@ -126,7 +132,9 @@ class OneCSupplierOrdersAction
                 '<table style="width:100%;font-size:13px"><tr style="color:#6b7280;text-align:left"><th style="padding:3px 8px">Позиция</th><th style="padding:3px 8px">Товар 1С</th>'
                 .'<th style="padding:3px 8px;text-align:right">Кол-во</th><th style="padding:3px 8px;text-align:right">Вход</th></tr>'.$rows.'</table>'.$state))];
             if (! $sent) {
-                $children[] = Toggle::make('send.'.$key)->label('Отправить заказ этому поставщику');
+                if (self::pending($order) > 1) {
+                    $children[] = Toggle::make('send.'.$key)->label('Отправить заказ этому поставщику');
+                }
                 $children[] = Select::make('counterparty.'.$key)->label('Поставщик в 1С (контрагент)')->searchable()
                     ->getSearchResultsUsing(fn (string $search): array => $refs->search('counterparty', $search))
                     ->getOptionLabelUsing(fn ($value): ?string => $refs->label('counterparty', $value))->live()

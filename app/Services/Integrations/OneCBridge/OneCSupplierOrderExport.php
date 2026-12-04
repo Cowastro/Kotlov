@@ -86,7 +86,7 @@ class OneCSupplierOrderExport
         return collect($this->groups($order))->reject(fn (array $group): bool => self::sent($group['record']))->count();
     }
 
-    /** @return list<array{label: string, posted: bool}> */
+    /** @return list<array{label: string, posted: bool, pending: bool}> */
     public function sentStatuses(Order $order): array
     {
         $statuses = [];
@@ -104,7 +104,8 @@ class OneCSupplierOrderExport
                     .($document->onec_posted ? ' · проведён' : ' · ожидает проведения');
             }
 
-            $statuses[] = ['label' => $label, 'posted' => $document->onec_posted === true];
+            $statuses[] = ['label' => $label, 'posted' => $document->onec_posted === true,
+                'pending' => $document->status === OneCSupplierOrder::QUEUED];
         }
 
         return $statuses;
