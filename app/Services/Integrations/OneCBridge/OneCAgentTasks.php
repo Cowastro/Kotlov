@@ -9,6 +9,8 @@ use DomainException;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Str;
 
 /**
  * «Мост 1С»: the queue of tasks for the agent on the 1C server. A subject (a price batch, an order) has at most one
@@ -53,10 +55,23 @@ class OneCAgentTasks
             throw new DomainException('Задача уже в очереди агента 1С.');
         }
 
-        return OneCAgentTask::query()->create([
+        $task = OneCAgentTask::query()->create([
             'type' => $type, 'subject_type' => $subject?->getMorphClass(), 'subject_id' => $subject?->getKey(),
             'title' => mb_substr($title, 0, 250), 'payload' => $payload, 'status' => OneCAgentTask::QUEUED, 'created_by' => $user?->id,
         ]);
+        DB::afterCommit(self::wakeAgent(...));
+
+        return $task;
+    }
+
+    public static function wakeAgent(): void
+    {
+        Cache::store('file')->put('onec-agent-queue-signal', Str::uuid()->toString(), 3600);
+    }
+
+    public static function queueSignal(): ?string
+    {
+        return Cache::store('file')->get('onec-agent-queue-signal');
     }
 
     /** @param list<string>|null $types only these types (an old agent knows prices only) */
@@ -72,6 +87,8 @@ class OneCAgentTasks
                     ->where('type', '!=', OrderSupplyTaskHandler::TYPE)->orWhereNull('payload->diagnose_posting')->orWhere('payload->diagnose_posting', false)))
                 ->where(fn ($q) => $q->where('status', OneCAgentTask::QUEUED)
                     ->orWhere(fn ($q) => $q->where('status', OneCAgentTask::SENDING)->where('picked_at', '<', now()->subMinutes(self::STALE_MINUTES))))
+                ->orderByRaw("CASE WHEN type = 'doc_status' AND COALESCE(JSON_EXTRACT(payload, '$.interactive'), 0) = 1 THEN 0
+                    WHEN type IN ('onec_order', 'onec_supplier_order', 'onec_item') THEN 1 ELSE 2 END")
                 ->orderBy('id')->lockForUpdate()->first();
             if (! $task) {
                 return null;
@@ -125,6 +142,7 @@ class OneCAgentTasks
             }
             $task->forceFill(['status' => OneCAgentTask::QUEUED, 'picked_at' => null, 'finished_at' => null, 'error' => null, 'attempts' => 0])->save();
             $this->handler($task->type)->requeued($task);
+            DB::afterCommit(self::wakeAgent(...));
         });
     }
 

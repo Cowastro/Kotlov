@@ -51,7 +51,7 @@ class ListOneCAgentTasks extends ListRecords
         }
         $parts[] = 'В очереди: '.$h['queued'].', с ошибкой: '.$h['failed'].'.';
 
-        return new HtmlString('Задачи для 1С: сайт ставит, агент на сервере 1С выполняет каждые 5 минут и отвечает. Документы в 1С создаются непроведёнными.<br>'.implode(' ', $parts));
+        return new HtmlString('Сайт ставит команды, агент на сервере 1С выполняет их и возвращает результат. В быстром режиме агент ожидает новые команды постоянно. Документы в 1С создаются непроведёнными.<br>'.implode(' ', $parts));
     }
 
     protected function getHeaderActions(): array

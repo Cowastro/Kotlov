@@ -157,7 +157,7 @@ class OrderInfolist
                         && $record->status !== 'cancelled')
                     ->schema([
                         TextEntry::make('onec_journey')->hiddenLabel()
-                            ->state(fn (Order $record): HtmlString => app(OneCOrderJourney::class)->render($record)),
+                            ->state(fn (Order $record, $livewire): HtmlString => app(OneCOrderJourney::class)->render($record, $livewire->documentCheckTaskId !== null)),
                     ]),
 
                 Group::make([

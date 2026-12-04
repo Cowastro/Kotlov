@@ -49,9 +49,23 @@ class OneCAgentController extends Controller
             $tooNew[] = OrderSupplyTaskHandler::TYPE;
         }
         $types = $tooNew !== [] ? array_values(array_diff(array_keys($this->tasks->types()), $tooNew)) : null;
+        $signal = OneCAgentTasks::queueSignal();
         $task = $this->tasks->claimNext($types, $version);
         if (! $task && $version >= 11) {
             app(OneCReadWatchdog::class)->enqueueDue();
+            $task = $this->tasks->claimNext($types, $version);
+        }
+        $waitSeconds = $version >= 20 ? max(0, min(20, (int) $request->query('wait', 0))) : 0;
+        $deadline = microtime(true) + $waitSeconds;
+        while (! $task && microtime(true) < $deadline && ! connection_aborted()) {
+            usleep(1000000);
+            $nextSignal = OneCAgentTasks::queueSignal();
+            if ($nextSignal !== $signal) {
+                $signal = $nextSignal;
+                $task = $this->tasks->claimNext($types, $version);
+            }
+        }
+        if (! $task && $waitSeconds > 0) {
             $task = $this->tasks->claimNext($types, $version);
         }
         if (! $task) {

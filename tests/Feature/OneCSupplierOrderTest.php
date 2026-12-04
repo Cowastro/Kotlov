@@ -176,15 +176,24 @@ class OneCSupplierOrderTest extends TestCase
         $this->assertStringStartsWith('Поставщик-тест: 00УТ-000700', collect($journey->steps($order->fresh()))->keyBy('title')['Заказы поставщикам в 1С']['detail']);
 
         // The accountant posts it: the site sees it at the next check.
-        $check = app(DocumentStatusTaskHandler::class)->enqueueCheck(null);
+        $checkPage = Livewire::test(ViewOrder::class, ['record' => $order->getRouteKey()])
+            ->assertSee('Проверить проведение в 1С')
+            ->assertDontSee('Проведено в 1С')
+            ->call('checkOneCDocuments')->assertSuccessful();
+        $check = OneCAgentTask::query()->findOrFail($checkPage->get('documentCheckTaskId'));
+        $checkPage->call('checkOneCDocuments')->assertSet('documentCheckTaskId', $check->id);
+        $this->assertTrue($check->payload['interactive']);
+        $this->assertSame(1, count($check->payload['queries']));
         $agent('6')->get('/1c/agent/tasks/next')->assertOk();
-        $this->call('POST', '/1c/agent/tasks/'.$check->id.'/part?name=supplier_orders_1&code=200', [], [], [], ['HTTP_AUTHORIZATION' => 'Bearer '.$key,
+        $this->call('POST', '/1c/agent/tasks/'.$check->id.'/part?name=supplier_orders_'.$record->id.'&code=200', [], [], [], ['HTTP_AUTHORIZATION' => 'Bearer '.$key,
             'HTTP_X_KOTLOV_AGENT' => '6', 'CONTENT_TYPE' => 'application/octet-stream'],
             json_encode(['value' => [['Ref_Key' => 'abcdabcd-0000-0000-0000-000000000700', 'Number' => '00УТ-000700', 'Posted' => true,
                 'DeletionMark' => false, 'Статус' => 'Закрыт', 'Контрагент_Key' => self::COUNTERPARTY, 'Товары' => $body['Товары']]]], JSON_UNESCAPED_UNICODE))->assertOk();
         $agent('6')->post('/1c/agent/tasks/'.$check->id.'/result', ['ok' => '1'])->assertOk();
         $this->assertTrue($record->fresh()->onec_posted);
         $this->assertNull($workflow->blocker($order->fresh()));
+        $checkPage->call('refreshOneCDocuments')->assertSet('documentCheckTaskId', null)
+            ->assertNotified('Проверка 1С завершена');
         $item = $order->items()->sole();
         $item->update(['quantity' => 2]);
         $this->assertStringContainsString('сверьте позиции и количество', $workflow->blocker($order->fresh()));
@@ -219,5 +228,15 @@ class OneCSupplierOrderTest extends TestCase
         $this->assertStringContainsString("like(Комментарий,'Под заказ клиента kotlov.by №K[_]10[%][[]1]''')", $filter);
         $this->assertStringContainsString("like(Комментарий,'Full[_]10[%]')", $filter);
         $this->assertStringContainsString("Контрагент_Key eq guid'".self::COUNTERPARTY."' and DeletionMark eq false", $filter);
+    }
+
+    public function test_interactive_document_check_precedes_background_tasks(): void
+    {
+        $background = OneCAgentTask::query()->create(['type' => 'odata_read', 'status' => 'queued', 'title' => 'Background']);
+        $manual = OneCAgentTask::query()->create(['type' => 'doc_status', 'status' => 'queued', 'title' => 'Manual',
+            'payload' => ['interactive' => true, 'queries' => []]]);
+        $tasks = app(\App\Services\Integrations\OneCBridge\OneCAgentTasks::class);
+        $this->assertSame($manual->id, $tasks->claimNext(null, 20)->id);
+        $this->assertSame('queued', $background->fresh()->status);
     }
 }

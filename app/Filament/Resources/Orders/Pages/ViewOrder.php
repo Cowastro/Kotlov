@@ -68,6 +68,39 @@ class ViewOrder extends ViewRecord
     #[Locked]
     public ?string $queueNextStep = null;
 
+    #[Locked]
+    public ?int $documentCheckTaskId = null;
+
+    public function checkOneCDocuments(): void
+    {
+        abort_unless(OrderResource::canEdit($this->record), 403);
+        $task = app(\App\Services\Integrations\OneCBridge\DocumentStatusTaskHandler::class)
+            ->enqueueDocumentsCheck($this->record, auth()->user());
+        $this->documentCheckTaskId = $task?->id;
+        if (! $task) {
+            Notification::make()->warning()->title('Нет документов 1С для проверки')->send();
+        }
+    }
+
+    public function refreshOneCDocuments(): void
+    {
+        abort_unless(OrderResource::canEdit($this->record), 403);
+        $task = \App\Models\OneCAgentTask::query()->find($this->documentCheckTaskId);
+        if (! $task || $task->isActive()) {
+            return;
+        }
+        $this->documentCheckTaskId = null;
+        $this->reloadRecord();
+        if ($task->status !== \App\Models\OneCAgentTask::DONE) {
+            Notification::make()->danger()->title('Не удалось проверить документы 1С')
+                ->body('Откройте задачу №'.$task->id.' в мосте 1С.')->persistent()->send();
+            return;
+        }
+        $blocker = app(\App\Services\Orders\OrderProcurement::class)->blocker($this->record);
+        Notification::make()->color($blocker ? 'warning' : 'success')->title('Проверка 1С завершена')
+            ->body($blocker ?: 'Документы проверены. Можно перейти к следующему шагу.')->send();
+    }
+
     public function mount(int|string $record): void
     {
         parent::mount($record);
