@@ -1,5 +1,7 @@
 <?php
 
+use App\Services\SmsByClient;
+
 return [
     'euroterm' => [
         'username' => env('EUROTERM_USERNAME', ''),
@@ -75,7 +77,7 @@ return [
         'vibername_id' => env('SMS_BY_VIBERNAME_ID', ''),
         'sender_name' => env('SMS_BY_SENDER_NAME', 'KOTLOV.BY'),
         'webhook_secret' => env('SMS_BY_WEBHOOK_SECRET', ''),
-        'message' => env('SMS_BY_VERIFICATION_MESSAGE', \App\Services\SmsByClient::CODE_MESSAGE),
+        'message' => env('SMS_BY_VERIFICATION_MESSAGE', SmsByClient::CODE_MESSAGE),
         'timeout' => (int) env('SMS_BY_TIMEOUT', 10),
         'verification_ttl' => (int) env('SMS_BY_VERIFICATION_TTL', 300),
     ],
@@ -86,6 +88,8 @@ return [
 
     'telegram' => [
         'bot_token' => env('TELEGRAM_BOT_TOKEN'),
+        'bot_username' => env('TELEGRAM_BOT_USERNAME'),
+        'webhook_secret' => env('TELEGRAM_WEBHOOK_SECRET'),
         'allow_in_tests' => (bool) env('TELEGRAM_ALLOW_IN_TESTS', false),
         'orders_chat_id' => env('TELEGRAM_ORDERS_CHAT_ID'),
         'contact_requests_chat_id' => env('TELEGRAM_CONTACT_REQUESTS_CHAT_ID', env('TELEGRAM_ORDERS_CHAT_ID')),

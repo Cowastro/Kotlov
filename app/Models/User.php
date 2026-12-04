@@ -49,11 +49,15 @@ class User extends Authenticatable implements FilamentUser, MustVerifyEmailContr
     protected $hidden = [
         'password',
         'remember_token',
+        'telegram_private_chat_id',
+        'telegram_private_username',
+        'telegram_private_linked_at',
     ];
 
     protected $casts = [
         'email_verified_at' => 'datetime',
         'phone_verified_at' => 'datetime',
+        'telegram_private_linked_at' => 'datetime',
         'password' => 'hashed',
         'is_active' => 'boolean',
         'is_crm_user' => 'boolean',
@@ -93,6 +97,12 @@ class User extends Authenticatable implements FilamentUser, MustVerifyEmailContr
     public function isAdmin(): bool
     {
         return $this->role === 'admin';
+    }
+
+    public function hasPersonalTelegram(): bool
+    {
+        return $this->telegram_private_linked_at !== null
+            && preg_match('/^[1-9][0-9]{0,19}$/D', (string) $this->telegram_private_chat_id) === 1;
     }
 
     public function isSupplier(): bool

@@ -7,6 +7,7 @@ use App\Models\ContactRequest;
 use App\Models\Order;
 use App\Models\User;
 use App\Services\ChimneyCalculationRequestService;
+use App\Services\ManagerTelegramLinking;
 use App\Services\TelegramApi;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -23,6 +24,24 @@ class TelegramWebhookController extends Controller
     public function handle(Request $request): JsonResponse
     {
         $update = $request->all();
+        $secret = (string) config('services.telegram.webhook_secret');
+        if ($secret !== '') {
+            abort_unless(hash_equals($secret, (string) $request->header('X-Telegram-Bot-Api-Secret-Token')), 403);
+        }
+        if (str_starts_with((string) data_get($update, 'message.text', ''), '/start')
+            && str_contains((string) data_get($update, 'message.text', ''), 'ml_')) {
+            abort_unless($secret !== '' && hash_equals($secret, (string) $request->header('X-Telegram-Bot-Api-Secret-Token')), 403);
+            $accepted = app(ManagerTelegramLinking::class)->receive((array) $update['message']);
+            if ($accepted) {
+                $this->telegram->sendMessage(data_get($update, 'message.chat.id'),
+                    'Подтвердите привязку личного Telegram в своём профиле KOTLOV. Без подтверждения уведомления в этот чат не отправляются.',
+                    ['parse_mode' => 'HTML', 'reply_markup' => json_encode(['inline_keyboard' => [[
+                        ['text' => 'Открыть мой профиль', 'url' => url('/admin/profile')],
+                    ]]], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES)]);
+            }
+
+            return response()->json(['ok' => true]);
+        }
         // Обрабатываем только callback_query
         if (! isset($update['callback_query'])) {
             return response()->json(['ok' => true]);

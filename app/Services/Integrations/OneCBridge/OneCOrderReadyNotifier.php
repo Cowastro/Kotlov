@@ -19,7 +19,8 @@ class OneCOrderReadyNotifier
     {
         if ($order->onec_state !== 'ГотовКОтгрузке' || blank($order->onec_order_guid)
             || ! $order->onec_posted || $order->onec_deleted || $order->onec_doc_status === 'Закрыт'
-            || $order->archived_at || in_array($order->status, ['cancelled', 'shipped', 'delivered', 'completed'], true)) {
+            || $order->archived_at || in_array($order->status, ['cancelled', 'delivered', 'completed'], true)
+            || ($order->status === 'shipped' && $order->delivery_type !== 'pickup')) {
             return;
         }
 
@@ -44,15 +45,25 @@ class OneCOrderReadyNotifier
                 'type' => DatabaseNotification::class, 'data' => $data, 'read_at' => null,
             ]);
             if ($target->id === $telegramTargetId && config('services.telegram.bot_token') && config('services.telegram.orders_chat_id')) {
-                $delivery = OneCReadyTelegramDelivery::firstOrCreate(['id' => $id], [
-                    'order_id' => $order->id, 'user_id' => $target->id, 'document_key' => $order->onec_order_guid,
-                    'status' => 'pending',
-                ]);
-                if ($delivery->wasRecentlyCreated || OneCReadyTelegramDelivery::whereKey($id)
-                    ->whereIn('status', ['failed', 'cancelled'])->update(['status' => 'pending']) === 1) {
-                    SendOneCOrderReadyToTelegram::dispatch($id)->afterCommit();
-                }
+                $this->queueDelivery($id, $id, $order, $target, 'group');
             }
+            if ($manager?->is_active && $manager->isManager() && $manager->id === $target->id
+                && config('services.telegram.bot_token') && $target->hasPersonalTelegram()) {
+                $privateId = Uuid::uuid5(Uuid::NAMESPACE_URL, 'kotlov:onec-ready-private:'.$id)->toString();
+                $this->queueDelivery($privateId, $id, $order, $target, 'private', $target->telegram_private_chat_id);
+            }
+        }
+    }
+
+    private function queueDelivery(string $id, string $notificationId, Order $order, User $target, string $channel, ?string $chat = null): void
+    {
+        $delivery = OneCReadyTelegramDelivery::firstOrCreate(['id' => $id], [
+            'order_id' => $order->id, 'user_id' => $target->id, 'document_key' => $order->onec_order_guid,
+            'status' => 'pending', 'channel' => $channel, 'chat_id' => $chat, 'notification_id' => $notificationId,
+        ]);
+        if ($delivery->wasRecentlyCreated || OneCReadyTelegramDelivery::whereKey($id)
+            ->whereIn('status', ['failed', 'cancelled'])->update(['status' => 'pending', 'chat_id' => $chat]) === 1) {
+            SendOneCOrderReadyToTelegram::dispatch($id)->afterCommit();
         }
     }
 }
