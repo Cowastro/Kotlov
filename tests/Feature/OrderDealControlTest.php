@@ -115,6 +115,14 @@ class OrderDealControlTest extends TestCase
         $this->assertNull($item->fresh()->fulfillment_supplier_id);
 
         $supplier = \App\Models\Supplier::create(['name' => 'Поставщик для проверки', 'code' => 'deal-test-supplier']);
+        $item->update(['supply_supplier_id' => $supplier->id, 'supply_supplier_name' => $supplier->name,
+            'supply_status' => 'supplier_purchase', 'supply_captured_at' => now()]);
+        $availability = $card()->assertSee('Уточните наличие у поставщика Поставщик для проверки.')
+            ->assertSee('Уточнить наличие')
+            ->assertDontSee('Для этой позиции нужно назначить поставщика.')
+            ->call('openNextFulfillmentStep')
+            ->assertSet('mountedActions.0.data.request_reserve_now', false);
+        $this->assertSame('assignItemSupplier', $availability->instance()->getMountedAction()?->getName());
         $item->update(['fulfillment_supplier_id' => $supplier->id, 'fulfillment_confirmed_at' => now()]);
         $request = $order->supplierOrderRequests()->create([
             'supplier_id' => $supplier->id, 'supplier_name' => $supplier->name, 'number' => 'REQ-DEAL-1',

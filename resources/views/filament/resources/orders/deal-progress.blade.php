@@ -89,15 +89,17 @@
                 @php
                     $item = $fulfillmentStep['item'];
                     $shortage = $fulfillmentStep['message'];
+                    $knownSupplier = $item->fulfillment_supplier_name ?: $item->fulfillmentSupplier?->name
+                        ?: data_get($item->current_availability, 'supplier_name') ?: $item->supplyContext()['supplier_name'];
                 @endphp
                 <p><strong>{{ $item->product_name }}{{ $item->product_sku ? ' · '.$item->product_sku : '' }}</strong></p>
-                <p>{{ $shortage ?? 'Для этой позиции нужно назначить поставщика.' }}</p>
+                <p>{{ $shortage ?? ($knownSupplier ? 'Уточните наличие у поставщика '.$knownSupplier.'.' : 'Для этой позиции нужно назначить поставщика.') }}</p>
                 @if ($fulfillmentStep['count'] > 1)
                     <p>Позиций, требующих внимания: {{ $fulfillmentStep['count'] }}</p>
                 @endif
                 <x-filament::button type="button" size="sm" :color="$shortage ? 'warning' : 'primary'"
                     data-order-next-action="openNextFulfillmentStep" wire:click="openNextFulfillmentStep">
-                    {{ $shortage ? 'Проверить исполнение' : 'Назначить поставщика' }}
+                    {{ $shortage ? 'Проверить исполнение' : ($knownSupplier ? 'Уточнить наличие' : 'Назначить поставщика') }}
                 </x-filament::button>
             @elseif (($nextAction ?? null)?->getName() === 'recordSupplierEmailResponse' && isset($supplierReply))
                 <p>Ждём ответ от {{ $supplierReply->supplier_name }} по заявке {{ $supplierReply->number }}.</p>
