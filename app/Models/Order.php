@@ -493,7 +493,9 @@ class Order extends Model
 
         if ($this->status === 'processing' && blank($this->onec_order_guid)) {
             $delivery = app(\App\Services\Orders\OrderDeliveryPreparation::class);
-            return $delivery->blocker($this) ?: 'Доставка согласована. Нажмите «Создать заказ в 1С»: проверьте адреса, трек / ID, оплату и передайте заказ.';
+            return $delivery->blocker($this) ?: ($this->delivery_type === 'pickup'
+                ? 'Оформите заказ в 1С. О готовности к самовывозу сообщим клиенту с номером заказа.'
+                : 'Доставка согласована. Нажмите «Создать заказ в 1С»: проверьте адреса, трек / ID, оплату и передайте заказ.');
         }
 
         return match ($this->status) {
@@ -645,13 +647,22 @@ class Order extends Model
         return $item->customerFulfillmentLabel($this->status);
     }
 
+    public function pickupReadyMessage(): string
+    {
+        $number = filled($this->onec_order_number) && ! $this->onec_deleted ? $this->onec_order_number : $this->number;
+        $address = trim((string) config('shop.delivery_methods.pickup.address'));
+
+        return 'Заказ '.$number.' готов к самовывозу. Ждём вас в рабочее время.'
+            .($address !== '' ? ' Адрес: '.$address.'.' : '');
+    }
+
     public function customerStatusLabel(): string
     {
         if ($this->status !== 'cancelled' && $this->customerCarrierLabel() !== null) return $this->customerCarrierLabel();
         return match ($this->status) {
             'new', 'checking', 'confirmed' => 'Принят в обработку',
             'processing' => $this->hasFreshOneCReadiness() ? 'Готов к отгрузке' : 'Комплектация',
-            'shipped' => $this->isOneCOrderShipped() ? 'Отгружен' : ($this->delivery_type === 'pickup' ? 'Готов к самовывозу' : 'Передан в доставку'),
+            'shipped' => $this->delivery_type === 'pickup' ? 'Готов к самовывозу' : ($this->isOneCOrderShipped() ? 'Отгружен' : 'Передан в доставку'),
             'delivered' => 'Получен',
             'cancelled' => 'Отменён',
             default => self::STATUSES[$this->status] ?? 'Состояние уточняется',

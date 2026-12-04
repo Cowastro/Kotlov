@@ -36,6 +36,22 @@ class OrderStatusSmsTest extends TestCase
         Http::preventStrayRequests();
     }
 
+    public function test_pickup_notice_uses_warehouse_number_and_working_hours_without_sending(): void
+    {
+        $order = $this->order(['delivery_type' => 'pickup']);
+        $order->forceFill(['status' => 'shipped', 'onec_order_number' => 'МПУТ-000900',
+            'onec_order_guid' => '11111111-1111-1111-1111-111111111111', 'onec_state' => 'Закрыт']);
+        app(\App\Services\Orders\OrderStatusSmsNotifier::class)->record($order, 'shipped', 'pickup-test');
+        $message = DB::table('order_status_sms')->where('event_key', 'pickup-test')->value('message');
+        $this->assertStringContainsString('МПУТ-000900', $message);
+        $this->assertStringContainsString('Ждём вас в рабочее время', $message);
+        $this->assertStringContainsString(config('shop.delivery_methods.pickup.address'), $message);
+        $mail = new \App\Mail\OrderStatusUpdatedMail($order);
+        $this->assertSame('Готов к самовывозу', $order->customerStatusLabel());
+        $this->assertSame($order->pickupReadyMessage(), $mail->statusDetails['message']);
+        Http::assertNothingSent();
+    }
+
     public function test_order_lifecycle_sends_the_buyer_each_status_and_includes_the_tracking_number_on_handover(): void
     {
         // This scenario exercises the standalone workflow, without export to 1C.
@@ -104,7 +120,7 @@ class OrderStatusSmsTest extends TestCase
 
         $this->assertSame([
             'KOTLOV: ORD-2026-0010 принят.',
-            'KOTLOV: ORD-2026-0010 готов к самовывозу.',
+            'KOTLOV: '.$order->pickupReadyMessage(),
             'KOTLOV: ORD-2026-0010 доставлен.',
             'KOTLOV: Оставьте отзыв: https://kotlov.by/r/'.$order->fresh()->review_sms_token,
         ], Http::recorded()->map(fn (array $entry): string => $entry[0]['message'])->all());

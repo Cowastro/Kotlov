@@ -24,7 +24,7 @@ class PrepareOrderDeliveryAction
             ->icon('heroicon-o-truck')
             ->color(fn (Order $record): string => app(OrderDeliveryPreparation::class)->blocker($record) === null ? 'gray' : 'primary')
             ->authorize(fn (Order $record): bool => OrderResource::canEdit($record))
-            ->visible(fn (Order $record): bool => $record->status === 'processing' && blank($record->onec_order_guid))
+            ->visible(fn (Order $record): bool => $record->status === 'processing' && $record->delivery_type !== 'pickup' && blank($record->onec_order_guid))
             ->modalHeading(fn (Order $record): string => 'Согласовать '.$preparation->handoverLabel($record).' перед оформлением в 1С')
             ->modalDescription(fn (Order $record): string => match ($record->delivery_type) {
                 'pickup' => 'Укажите, откуда забрать товар и где выдать его покупателю.',
