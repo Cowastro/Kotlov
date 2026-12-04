@@ -187,11 +187,23 @@ class OrderItemSupplyContextResolver
         $pricedSaleTotal = round((float) $pricedContexts->sum('sale_total'), 2);
         $marginTotal = round((float) $pricedContexts->sum('margin_total'), 2);
         $minimumMarginPercent = (float) config('shop.order_management.minimum_margin_percent', 10);
+        // A confirmed external purchase supersedes the captured catalogue stock.
+        // Own-stock shortages still need a physical reservation and remain visible.
+        $availabilityContexts = $contexts->map(function (array $context, int $key) use ($order): array {
+            $item = $order->items[$key];
+            if ($item->fulfillment_confirmed_at
+                && in_array($item->fulfillment_route, ['supplier_purchase', 'direct_supplier'], true)
+                && in_array($item->fulfillment_availability_status, ['available', 'reserved'], true)) {
+                $context['is_available'] = true;
+            }
+
+            return $context;
+        });
         $problemContexts = [
             'missing_supplier' => $contexts->where('status', 'unresolved'),
             'missing_price' => $contexts->where('has_purchase_price', false),
-            'no_stock' => $contexts->whereStrict('is_available', false),
-            'availability_unknown' => $contexts->whereStrict('is_available', null),
+            'no_stock' => $availabilityContexts->whereStrict('is_available', false),
+            'availability_unknown' => $availabilityContexts->whereStrict('is_available', null),
             'negative_margin' => $pricedContexts->filter(fn (array $context): bool => (float) $context['margin_total'] < 0),
             'low_margin' => $pricedContexts->filter(
                 fn (array $context): bool => (float) $context['margin_total'] >= 0

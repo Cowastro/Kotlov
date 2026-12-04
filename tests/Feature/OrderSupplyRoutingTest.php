@@ -168,6 +168,26 @@ class OrderSupplyRoutingTest extends TestCase
         $this->assertFalse($summary['problems']->pluck('label')->contains('Маржа ниже 10%: 1'));
     }
 
+    public function test_confirmed_external_availability_replaces_old_stock_warning_but_keeps_real_errors(): void
+    {
+        $fixture = $this->fixture();
+        $order = $fixture['order'];
+        $order->update(['status' => 'confirmed', 'manager_id' => User::factory()->create()->id]);
+        $item = $fixture['item'];
+        $item->update(['supply_is_available' => false, 'fulfillment_route' => 'supplier_purchase',
+            'fulfillment_availability_status' => 'available', 'fulfillment_confirmed_at' => now()]);
+        $this->assertSame(0, $order->fresh()->managementSummary()['problem_count']);
+        $order->update(['payment_status' => 'failed']);
+        $this->assertSame(['payment_failed'], $order->fresh()->managementSummary()['problems']->pluck('code')->all());
+        $order->update(['payment_status' => 'pending']);
+        foreach ([['own_stock', 'available'], ['supplier_purchase', 'unavailable']] as [$route, $availability]) {
+            $item->update(['fulfillment_route' => $route, 'fulfillment_availability_status' => $availability]);
+            $this->assertTrue($order->fresh()->managementSummary()['problems']->contains('code', 'no_stock'));
+        }
+        $item->update(['fulfillment_route' => 'supplier_purchase', 'fulfillment_availability_status' => 'available', 'fulfillment_confirmed_at' => null]);
+        $this->assertTrue($order->fresh()->managementSummary()['problems']->contains('code', 'no_stock'));
+    }
+
     public function test_order_snapshot_does_not_change_when_supplier_offer_or_contact_changes(): void
     {
         $fixture = $this->fixture();

@@ -22,6 +22,9 @@
     $preparingDelivery = ($nextAction ?? null)?->getName() === 'prepareOrderDelivery';
     $checkingFinshop = ($nextAction ?? null)?->getName() === 'manageFinshopApplication';
     $creatingFinshop = ($nextAction ?? null)?->getName() === 'createFinshopApplication';
+    $readyForExecution = ! $isTable && $order->status === 'confirmed'
+        && ($nextAction ?? null)?->getName() === 'advanceWorkflow'
+        && app(\App\Services\Orders\OrderWorkflow::class)->blocker($order) === null;
     $showFinshop = $isTable && \App\Models\FinshopApplication::supports($order);
 @endphp
 <section class="order-deal {{ $isTable ? 'order-deal--compact' : 'order-deal--full' }}"
@@ -120,7 +123,7 @@
                 @else
                     <p>{{ $order->finshopApplication ? 'Ожидаем результат Finshop.' : 'Привяжите существующую заявку на рассрочку.' }}</p>
                 @endif
-            @else
+            @elseif (! $readyForExecution)
                 <p>{{ $order->workflowNextStep() }}</p>
             @endif
             @if (! isset($fulfillmentStep) && isset($nextAction) && $nextAction->getName() !== 'recordSupplierEmailResponse')
@@ -130,6 +133,7 @@
                     {{ $nextAction->getLabel() }}
                 </x-filament::button>
             @endif
+            @unless ($readyForExecution)
             <div @if (collect($supplierOrderStatuses ?? [])->contains('pending', true)) wire:poll.15s.visible="refreshSupplierOrderStatus" @endif>
             @foreach ($supplierOrderStatuses ?? [] as $supplierOrderStatus)
                 <p><x-filament::badge :color="$supplierOrderStatus['posted'] ? 'success' : 'gray'">
@@ -140,6 +144,7 @@
             @if (! isset($fulfillmentStep) && ! $preparingDelivery && ! $checkingFinshop && ! $creatingFinshop && ! empty($onecHint) && ! str_contains($order->workflowNextStep(), $onecHint))
                 <p>{{ $onecHint }}</p>
             @endif
+            @endunless
             @if (isset($labelAction))
                 @php
                     $trackingNumber = $order->evropochta_tracking_number;

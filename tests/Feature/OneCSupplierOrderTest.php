@@ -198,7 +198,13 @@ class OneCSupplierOrderTest extends TestCase
         $this->assertSame(OneCSupplierOrder::CREATED, $record->fresh()->status);
         $this->assertNull($workflow->blocker($order->fresh()));
         $checkPage->call('refreshOneCDocuments')->assertSet('documentCheckTaskId', null)
-            ->assertNotified('Проверка 1С завершена');
+            ->assertNotified('Проверка 1С завершена')
+            ->assertSeeHtml('data-order-next-action="advanceWorkflow"')
+            ->assertDontSee('Нажмите «Передать в исполнение».')
+            ->assertDontSee('Сначала подтвердите заказ и нажмите «Передать в исполнение».');
+        $nextStep = str($checkPage->html())->after('Следующий шаг')->before('order-deal__facts')->toString();
+        $this->assertSame(1, substr_count($nextStep, 'Передать в исполнение'));
+        $this->assertStringNotContainsString('Заказ отправлен в 1С', $nextStep);
         $item = $order->items()->sole();
         $item->update(['quantity' => 2]);
         $this->assertStringContainsString('сверьте позиции и количество', $workflow->blocker($order->fresh()));
