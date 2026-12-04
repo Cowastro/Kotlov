@@ -203,6 +203,16 @@ class OrderSupplyRoutingTest extends TestCase
         $this->assertSame(0, $summary['missing_price_count']);
         $this->assertSame(88.8, $summary['purchase_total']);
         $this->assertSame(151.2, $summary['margin_total']);
+        $table = \App\Filament\Resources\Orders\Tables\OrdersTable::class;
+        $label = new \ReflectionMethod($table, 'economicSummary');
+        $details = new \ReflectionMethod($table, 'economicDetails');
+        $displayOrder = $order->fresh();
+        $snapshot = new \App\Models\OrderEconomicSnapshot(['missing_purchase_price_count' => 1]);
+        $displayOrder->setRelation('placedEconomicSnapshot', $snapshot);
+        $this->assertSame('Маржа 63.0%', $label->invoke(null, $displayOrder));
+        $this->assertStringContainsString('88.80 BYN', $details->invoke(null, $displayOrder));
+        $this->assertSame(1, $snapshot->missing_purchase_price_count);
+
         $this->assertNull($item->fresh()->supply_purchase_price);
         $this->assertFalse($item->fresh()->supplyContext()['has_purchase_price']);
 
