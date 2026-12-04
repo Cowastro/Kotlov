@@ -5,20 +5,30 @@ namespace Tests\Feature;
 use App\Filament\Resources\OneCAgentTasks\OneCAgentTaskResource;
 use App\Filament\Resources\Orders\Pages\ListOrders;
 use App\Filament\Resources\Orders\Pages\ViewOrder;
-use App\Models\Order;
+use App\Models\IntegrationSource;
 use App\Models\OneCAgentTask;
+use App\Models\Order;
+use App\Models\Supplier;
 use App\Models\User;
 use App\Models\VamExpressShipment;
+use App\Services\Integrations\OneCBridge\OrderTaskHandler;
+use App\Services\Orders\OrderCarrierAttention;
 use App\Services\Orders\OrderDealControl;
 use App\Services\Orders\OrderDealControlNotifier;
+use App\Services\Orders\OrderDeliveryPreparation;
+use App\Services\Orders\OrderWorkflow;
 use App\Services\Orders\StaleOrderFollowUpReminder;
-use App\Services\Integrations\OneCBridge\OrderTaskHandler;
 use App\Services\Shipping\Evropochta;
+use Filament\Actions\Action;
 use Filament\Facades\Filament;
+use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Carbon;
+use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Facades\Mail;
 use Illuminate\Validation\ValidationException;
 use Livewire\Livewire;
-use Illuminate\Support\Facades\Mail;
 use Tests\TestCase;
 
 class OrderDealControlTest extends TestCase
@@ -49,7 +59,7 @@ class OrderDealControlTest extends TestCase
     public function test_order_card_offers_the_current_step_and_the_existing_europochta_label(): void
     {
         config(['services.evropochta.token' => 'test-token']);
-        \Illuminate\Support\Facades\Http::preventStrayRequests();
+        Http::preventStrayRequests();
         Filament::setCurrentPanel(Filament::getPanel('admin'));
         $manager = $this->manager();
         $order = $this->order();
@@ -64,7 +74,7 @@ class OrderDealControlTest extends TestCase
             ->assertActionVisible('confirmInternalOrder');
         $this->assertNotContains(
             'confirmFulfillment',
-            collect($confirmation->instance()->getCachedHeaderActions())->filter(fn ($action) => $action instanceof \Filament\Actions\Action)->map->getName(),
+            collect($confirmation->instance()->getCachedHeaderActions())->filter(fn ($action) => $action instanceof Action)->map->getName(),
         );
         $confirmation->mountAction('confirmFulfillment')->assertActionMounted('confirmFulfillment');
         $this->assertNull($item->fresh()->fulfillment_confirmed_at);
@@ -90,7 +100,7 @@ class OrderDealControlTest extends TestCase
         $card()->assertSeeInOrder(['Следующий шаг', 'Трек-номер Европочты', '9999900000001', 'Проверяем готовность этикетки'])
             ->assertDontSeeHtml('data-order-next-action="createEvropochtaShipment"');
         $this->assertSame('processing', $order->fresh()->status);
-        \Illuminate\Support\Facades\Http::assertNothingSent();
+        Http::assertNothingSent();
     }
 
     public function test_order_card_opens_supplier_assignment_and_preselects_the_sent_request(): void
@@ -114,7 +124,7 @@ class OrderDealControlTest extends TestCase
         $assignment->call('unmountAction');
         $this->assertNull($item->fresh()->fulfillment_supplier_id);
 
-        $supplier = \App\Models\Supplier::create(['name' => 'Поставщик для проверки', 'code' => 'deal-test-supplier']);
+        $supplier = Supplier::create(['name' => 'Поставщик для проверки', 'code' => 'deal-test-supplier']);
         $item->update(['supply_supplier_id' => $supplier->id, 'supply_supplier_name' => $supplier->name,
             'supply_status' => 'supplier_purchase', 'supply_captured_at' => now()]);
         $availability = $card()->assertSee('Уточните наличие у поставщика Поставщик для проверки.')
@@ -145,12 +155,12 @@ class OrderDealControlTest extends TestCase
     public function test_pending_agent_transfer_does_not_offer_duplicate_execution(): void
     {
         $order = $this->order('confirmed');
-        \App\Models\OneCAgentTask::create([
-            'type' => \App\Services\Integrations\OneCBridge\OrderTaskHandler::TYPE,
+        OneCAgentTask::create([
+            'type' => OrderTaskHandler::TYPE,
             'subject_type' => $order->getMorphClass(), 'subject_id' => $order->id,
             'title' => 'Передача заказа', 'status' => 'queued',
         ]);
-        $this->assertNull(app(\App\Services\Orders\OrderWorkflow::class)->step($order));
+        $this->assertNull(app(OrderWorkflow::class)->step($order));
         $this->assertStringContainsString('повторно отправлять заказ не нужно', $order->workflowNextStep());
         $this->assertSame('agreed', $order->effectiveDealStage());
     }
@@ -182,27 +192,43 @@ class OrderDealControlTest extends TestCase
         $this->assertNull($items->first()->fresh()->fulfillment_supplier_id);
     }
 
-    public function test_attention_queue_opens_pickup_preparation_and_rechecks_stale_links(): void
+    public function test_attention_queue_opens_delivery_preparation_and_rechecks_stale_links(): void
     {
         Filament::setCurrentPanel(Filament::getPanel('admin'));
         $manager = $this->manager();
         $order = $this->order('processing');
+        $order->update(['delivery_type' => 'courier']);
         $item = $order->items()->create([
             'product_name' => 'Товар', 'price' => 100, 'quantity' => 1, 'total' => 100,
             'fulfillment_confirmed_at' => now(), 'fulfillment_route' => 'own_stock', 'fulfillment_availability_status' => 'available',
         ]);
 
         Livewire::actingAs($manager)->test(ListOrders::class)->call('selectOrderTab', 'attention')
-            ->assertCanSeeTableRecords([$order])->assertSee('Подготовить самовывоз')->assertSeeHtml('next-step=delivery');
+            ->assertCanSeeTableRecords([$order])->assertSee('Подготовить доставку')->assertSeeHtml('next-step=delivery');
 
         $card = fn () => Livewire::withQueryParams(['next-step' => 'delivery'])->test(ViewOrder::class, ['record' => $order->id])
             ->call('openQueueNextStep');
-        $card()->assertActionMounted('prepareOrderDelivery')->assertSet('mountedActions.0.data.method', 'pickup')
+        $card()->assertActionMounted('prepareOrderDelivery')->assertSet('mountedActions.0.data.method', 'courier')
             ->call('unmountAction');
         $this->assertNull($order->fresh()->delivery_preparation);
 
         $item->update(['fulfillment_confirmed_at' => null]);
         $this->assertNull($card()->instance()->getMountedAction());
+        $this->assertSame('processing', $order->fresh()->status);
+    }
+
+    public function test_pickup_does_not_open_an_unnecessary_delivery_preparation_from_a_stale_link(): void
+    {
+        Filament::setCurrentPanel(Filament::getPanel('admin'));
+        $manager = $this->manager();
+        $order = $this->order('processing');
+        $order->items()->create(['product_name' => 'Товар', 'price' => 100, 'quantity' => 1, 'total' => 100,
+            'fulfillment_confirmed_at' => now(), 'fulfillment_route' => 'own_stock', 'fulfillment_availability_status' => 'available']);
+        $this->assertFalse(app(OrderDeliveryPreparation::class)->needsPreparation($order));
+        $card = Livewire::actingAs($manager)->withQueryParams(['next-step' => 'delivery'])
+            ->test(ViewOrder::class, ['record' => $order->id])->call('openQueueNextStep');
+        $this->assertNull($card->instance()->getMountedAction());
+        $this->assertNull($order->fresh()->delivery_preparation);
         $this->assertSame('processing', $order->fresh()->status);
     }
 
@@ -217,7 +243,7 @@ class OrderDealControlTest extends TestCase
         $supplierOrder->update(['manager_id' => $manager->id]);
         $labelOrder->forceFill(['delivery_type' => 'evropochta', 'evropochta_tracking_number' => 'BY080027046773'])->save();
 
-        $supplier = \App\Models\Supplier::create(['name' => 'Тестовый поставщик', 'code' => 'queue-wait-supplier']);
+        $supplier = Supplier::create(['name' => 'Тестовый поставщик', 'code' => 'queue-wait-supplier']);
         $request = $supplierOrder->supplierOrderRequests()->create([
             'supplier_id' => $supplier->id, 'supplier_name' => $supplier->name, 'number' => 'REQ-WAIT-1',
             'route' => 'supplier_purchase', 'status' => 'sent', 'transfer_mode' => 'email',
@@ -229,9 +255,9 @@ class OrderDealControlTest extends TestCase
         $oldTask = OneCAgentTask::create($taskData);
         $failedTask = OneCAgentTask::create($taskData);
         $cacheKey = 'evropochta.label-status.thermal.'.$labelOrder->evropochta_tracking_number;
-        \Illuminate\Support\Facades\Cache::put($cacheKey, Evropochta::LABEL_PENDING, 60);
-        \Illuminate\Support\Facades\Http::preventStrayRequests();
-        \Illuminate\Support\Facades\Http::fake();
+        Cache::put($cacheKey, Evropochta::LABEL_PENDING, 60);
+        Http::preventStrayRequests();
+        Http::fake();
 
         $queue = Livewire::actingAs($manager)->test(ListOrders::class)
             ->assertDontSeeHtml('data-order-queue-wait')
@@ -246,11 +272,11 @@ class OrderDealControlTest extends TestCase
 
         OneCAgentTask::create(array_replace($taskData, ['status' => OneCAgentTask::QUEUED]));
         $request->update(['status' => 'acknowledged']);
-        \Illuminate\Support\Facades\Cache::put($cacheKey, Evropochta::LABEL_READY, 60);
+        Cache::put($cacheKey, Evropochta::LABEL_READY, 60);
         $queue->call('$refresh')->assertCanNotSeeTableRecords([$failedOrder, $supplierOrder])
             ->assertDontSee('Ошибка 1С')->assertDontSee('Ждём ответ поставщика · Тестовый поставщик')
             ->assertDontSee('Этикетка Европочты ещё готовится');
-        \Illuminate\Support\Facades\Http::assertNothingSent();
+        Http::assertNothingSent();
     }
 
     public function test_attention_queue_shows_delivery_exceptions_with_links_to_exact_shipments(): void
@@ -277,7 +303,7 @@ class OrderDealControlTest extends TestCase
         ]));
 
         $this->assertEqualsCanonicalizing([$euro->id, $vam->id],
-            \App\Services\Orders\OrderCarrierAttention::query(Order::query())->pluck('id')->all());
+            OrderCarrierAttention::query(Order::query())->pluck('id')->all());
         $queue = Livewire::actingAs($manager)->test(ListOrders::class)->call('selectOrderTab', 'attention')
             ->assertCanSeeTableRecords([$euro, $vam])
             ->assertSee('Европочта · Отказ получателя')
@@ -291,7 +317,7 @@ class OrderDealControlTest extends TestCase
 
         $euro->forceFill(['evropochta_tracking_number' => 'BY999999999999'])->save();
         $shipment->update(['carrier_status' => 'В пути', 'synced_at' => now()]);
-        $this->assertFalse(\App\Services\Orders\OrderCarrierAttention::query(Order::query())->exists());
+        $this->assertFalse(OrderCarrierAttention::query(Order::query())->exists());
         $queue->call('$refresh')->assertCanNotSeeTableRecords([$euro, $vam]);
     }
 
@@ -485,7 +511,7 @@ class OrderDealControlTest extends TestCase
         $this->assertSame($manager->id, $order->manager_id);
         $this->assertSame(1, $order->deal_version);
         $this->assertSame(
-            \Illuminate\Support\Carbon::parse($localDeadline, 'Europe/Minsk')->utc()->format('Y-m-d H:i:s'),
+            Carbon::parse($localDeadline, 'Europe/Minsk')->utc()->format('Y-m-d H:i:s'),
             $order->deal_control_at->utc()->format('Y-m-d H:i:s'),
         );
         $event = $order->statusHistory()->where('comment', 'like', 'Контроль сделки.%')->latest('id')->first();
@@ -549,7 +575,7 @@ class OrderDealControlTest extends TestCase
     public function test_customer_cannot_change_order_deal_control(): void
     {
         $customer = User::factory()->create(['role' => 'client', 'is_active' => true]);
-        $this->expectException(\Illuminate\Auth\Access\AuthorizationException::class);
+        $this->expectException(AuthorizationException::class);
         $this->save($this->order(), $customer);
     }
 
@@ -585,7 +611,10 @@ class OrderDealControlTest extends TestCase
         $hint = "Проверка\n".$manager->name."\n".$enteredAt->timezone('Europe/Minsk')->format('d.m.Y H:i').' (Минск)';
         $this->assertStringContainsString('title="'.e($hint).'"', $html);
         $this->assertStringContainsString('>Обработка</span>', $html);
-        $this->assertStringContainsString('>Доставка</span>', $html);
+        $this->assertStringContainsString('>Самовывоз</span>', $html);
+        $order->delivery_type = 'courier';
+        $courierHtml = view('filament.resources.orders.deal-progress', ['getRecord' => fn () => $order, 'isTable' => true])->render();
+        $this->assertStringContainsString('>Доставка</span>', $courierHtml);
     }
 
     public function test_legacy_stage_history_ignores_reminder_edits_and_requested_transitions(): void
@@ -613,7 +642,7 @@ class OrderDealControlTest extends TestCase
         Mail::fake();
         config()->set('onec.order_queue_enabled', false);
         // This scenario exercises the standalone workflow, without export to 1C.
-        \App\Models\IntegrationSource::query()->where('code', 'onec')->update(['is_active' => false]);
+        IntegrationSource::query()->where('code', 'onec')->update(['is_active' => false]);
 
         $manager = $this->manager();
         $this->actingAs($manager);
@@ -672,7 +701,7 @@ class OrderDealControlTest extends TestCase
     {
         $manager = $this->manager();
         $order = $this->order('processing');
-        $workflow = $this->mock(\App\Services\Orders\OrderWorkflow::class);
+        $workflow = $this->mock(OrderWorkflow::class);
         $workflow->shouldReceive('blocker')->once()->andReturnNull();
         $workflow->shouldReceive('advance')->once()->andThrow(new \DomainException('Состояние заказа изменилось.'));
         try {

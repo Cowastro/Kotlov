@@ -135,7 +135,8 @@ class OrderEconomicSnapshotTest extends TestCase
             ->assertSeeText('Без входной цены')
             ->assertSeeText('Без поставщика')
             ->assertSeeText('Маржа под риском')
-            ->assertSeeText('Снимок: товары 150.00 BYN · входная стоимость не определена · без цены: 1');
+            ->assertSeeText('Товары 150.00 BYN · Входная стоимость не рассчитана · Без цены: 1')
+            ->assertDontSeeText('Снимок: товары 150.00 BYN');
 
         $this->actingAs($admin)
             ->get(OrderResource::getUrl('view', ['record' => $order], panel: 'admin'))

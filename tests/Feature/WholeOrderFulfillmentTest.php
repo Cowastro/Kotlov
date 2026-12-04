@@ -11,6 +11,7 @@ use App\Models\IntegrationSource;
 use App\Models\OneCAgentTask;
 use App\Models\OneCItem;
 use App\Models\OneCOrderProfile;
+use App\Models\OneCReference;
 use App\Models\Order;
 use App\Models\Product;
 use App\Models\Supplier;
@@ -19,6 +20,7 @@ use App\Services\Integrations\OneCBridge\DocumentStatusTaskHandler;
 use App\Services\Integrations\OneCBridge\ODataReadTaskHandler;
 use App\Services\Integrations\OneCBridge\OneCOrderExport;
 use App\Services\Integrations\OneCBridge\OrderTaskHandler;
+use App\Services\Orders\OrderDeliveryPreparation;
 use App\Services\Orders\OrderWorkflow;
 use App\Services\Orders\WholeOrderFulfillment;
 use Filament\Facades\Filament;
@@ -38,7 +40,9 @@ class WholeOrderFulfillmentTest extends TestCase
     private function fixture(): array
     {
         Mail::fake();
-        $actor = User::factory()->create(['role' => 'admin', 'is_active' => true]);
+        $actor = User::factory()->create(['role' => 'admin', 'is_active' => true, 'name' => 'Тестов Иван Петрович']);
+        OneCReference::create(['kind' => 'user', 'ref_key' => 'eeeeeeee-0000-0000-0000-000000000001',
+            'description' => $actor->name, 'deletion_mark' => false, 'is_folder' => false]);
         $client = User::factory()->create(['email' => 'whole-order@example.test']);
         $this->actingAs($actor);
         $supplier = Supplier::updateOrCreate(['code' => 'sanbusinessgroup'], ['name' => 'Секретный поставщик', 'is_active' => true]);
@@ -135,7 +139,7 @@ class WholeOrderFulfillmentTest extends TestCase
         $service->confirm($order, $actor, $service->fingerprint($order));
         app(OrderWorkflow::class)->advance($order->fresh(), $actor);
         $order->refresh();
-        app(\App\Services\Orders\OrderDeliveryPreparation::class)->confirm($order, $actor, [
+        app(OrderDeliveryPreparation::class)->confirm($order, $actor, [
             'method' => 'courier', 'from' => 'Склад', 'to' => 'Адрес клиента', 'date' => now()->addDay()->toDateString(),
         ]);
         $order->refresh();
@@ -143,6 +147,7 @@ class WholeOrderFulfillmentTest extends TestCase
         $writer->enqueue($order, $writer->defaults($order), $actor);
         $export = OneCAgentTask::where('type', 'onec_order')->sole();
         $this->assertTrue($export->payload['live_supply']);
+        $this->assertSame('eeeeeeee-0000-0000-0000-000000000001', $export->payload['body']['Автор_Key']);
         $this->assertCount(4, $export->payload['body']['Товары']);
         foreach ($export->payload['body']['Товары'] as $row) {
             $this->assertSame(OneCOrderExport::PROVIDE, $row['ВариантОбеспечения']);

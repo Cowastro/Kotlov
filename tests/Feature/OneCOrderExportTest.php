@@ -6,6 +6,7 @@ use App\Filament\Resources\OneCOrderProfiles\Pages\EditOneCOrderProfile;
 use App\Filament\Resources\OneCOrderProfiles\Pages\ListOneCOrderProfiles;
 use App\Filament\Resources\Orders\Pages\ListOrders;
 use App\Filament\Resources\Orders\Pages\ViewOrder;
+use App\Filament\Resources\Orders\Schemas\OrderInfolist;
 use App\Models\Category;
 use App\Models\IntegrationProduct;
 use App\Models\IntegrationSource;
@@ -20,6 +21,7 @@ use App\Models\Product;
 use App\Models\Supplier;
 use App\Models\User;
 use App\Services\Integrations\OneCBridge\DocumentStatusTaskHandler;
+use App\Services\Integrations\OneCBridge\OneCOrderAuthor;
 use App\Services\Integrations\OneCBridge\OneCOrderExport;
 use App\Services\Integrations\OneCBridge\OneCOrderMatcher;
 use App\Services\Integrations\OneCBridge\OneCOrderProfiles;
@@ -32,6 +34,7 @@ use App\Services\Orders\OrderDeliveryPreparation;
 use App\Services\Orders\OrderItemFulfillmentPicker;
 use App\Services\Orders\OrderStatusCustomerNotifier;
 use App\Services\Orders\OrderWorkflow;
+use App\Services\Orders\WholeOrderFulfillment;
 use DomainException;
 use Filament\Actions\Testing\TestAction;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -163,7 +166,7 @@ class OneCOrderExportTest extends TestCase
         OneCReference::create(['kind' => 'user', 'ref_key' => 'eeeeeeee-0000-0000-0000-000000000098',
             'description' => 'Готто Денис Иванович', 'deletion_mark' => false, 'is_folder' => false]);
         $this->expectException(DomainException::class);
-        app(\App\Services\Integrations\OneCBridge\OneCOrderAuthor::class)->key($sender);
+        app(OneCOrderAuthor::class)->key($sender);
     }
 
     public function test_unplanned_shipping_uses_tomorrow_in_minsk_after_local_midnight(): void
@@ -404,6 +407,7 @@ class OneCOrderExportTest extends TestCase
 
     public function test_an_order_never_confirmed_on_the_site_follows_1c_silently(): void
     {
+        config(['shop.delivery_methods.pickup.address' => 'Тестовый склад']);
         // An old order the manager agreed with the customer outside the site: in work in 1C, never confirmed here.
         config(['services.sms_by.enabled' => true, 'services.sms_by.base_url' => 'https://app.sms.by', 'services.sms_by.token' => 'test-token', 'services.sms_by.alphaname_id' => '42']);
         $notifier = $this->spy(OrderStatusCustomerNotifier::class);
@@ -424,7 +428,7 @@ class OneCOrderExportTest extends TestCase
         // Self-pickup ready: the SMS names the 1C order for the warehouse.
         $pickup = $this->order(['number' => 'K-1003', 'status' => 'processing', 'delivery_type' => 'pickup', 'onec_order_number' => 'МПУТ-000758']);
         $pickup->transitionTo('shipped', 'Готов к отгрузке');
-        $this->assertSame('KOTLOV: заказ МПУТ-000758 готов к самовывозу.', \DB::table('order_status_sms')->where('order_id', $pickup->id)->where('order_status', 'shipped')->value('message'));
+        $this->assertSame('KOTLOV: Заказ МПУТ-000758 готов к самовывозу. Ждём вас в рабочее время. Адрес: Тестовый склад.', \DB::table('order_status_sms')->where('order_id', $pickup->id)->where('order_status', 'shipped')->value('message'));
     }
 
     public function test_the_order_stages_follow_1c_once_the_customer_got_the_confirmation(): void
@@ -531,14 +535,14 @@ class OneCOrderExportTest extends TestCase
     {
         $item = $this->order()->items()->first();
         $item->update(['supply_purchase_price' => 208.50]);
-        $line = fn (): string => (string) \App\Filament\Resources\Orders\Schemas\OrderInfolist::onecItemLine($item);
+        $line = fn (): string => (string) OrderInfolist::onecItemLine($item);
         $this->assertStringContainsString('Себестоимость 1С с НДС за шт.: нет данных', $line());
         OneCItem::query()->create(['ref_key' => self::ITEM, 'code' => 'УТ-00000001', 'description' => 'Переход Моно',
             'cost_net' => 147.69, 'cost_gross' => 177.23, 'cost_date' => '2026-11-24', 'cost_doc' => 'П-17']);
         $this->assertStringContainsString('Себестоимость 1С с НДС за шт.: 177,23 BYN', $line());
         $this->assertStringNotContainsString('147,69', $line());
-        $this->assertSame(177.23, \App\Filament\Resources\Orders\Schemas\OrderInfolist::assignmentPrice($item, 'own_stock'));
-        $this->assertSame(208.50, \App\Filament\Resources\Orders\Schemas\OrderInfolist::assignmentPrice($item, 'supplier_purchase'));
+        $this->assertSame(177.23, OrderInfolist::assignmentPrice($item, 'own_stock'));
+        $this->assertSame(208.50, OrderInfolist::assignmentPrice($item, 'supplier_purchase'));
         $this->assertStringContainsString('П-17 · 24.11.2026', $line());
     }
 
@@ -560,12 +564,12 @@ class OneCOrderExportTest extends TestCase
         $this->assertStringContainsString('себестоимость 1С', (string) $offers[$sbg->id]['source']);
         $defaults = $picker->defaults($item, $offers);
         $this->assertSame(['own_stock', 'available', 177.23], [$defaults['fulfillment_route'], $defaults['availability_status'], $defaults['purchase_price']]);
-        $plan = app(\App\Services\Orders\WholeOrderFulfillment::class)->preview($item->order);
+        $plan = app(WholeOrderFulfillment::class)->preview($item->order);
         $this->assertSame(177.23, $plan[0]['price']);
         $this->assertStringContainsString('177,23 BYN', $plan[0]['own_cost_label']);
         $this->assertStringNotContainsString('пересчёт', $plan[0]['own_cost_label']);
         OneCItem::where('ref_key', self::ITEM)->update(['cost_from_rub' => true]);
-        $converted = app(\App\Services\Orders\WholeOrderFulfillment::class)->preview($item->order);
+        $converted = app(WholeOrderFulfillment::class)->preview($item->order);
         $this->assertSame('Себестоимость 1С с НДС за шт.: 177,23 BYN', $converted[0]['own_cost_label']);
 
         // Filled in by itself after the stock read: «Наш склад» at the 1C cost, not confirmed — the manager confirms.
@@ -588,6 +592,7 @@ class OneCOrderExportTest extends TestCase
 
     public function test_the_state_and_the_payment_come_from_1c_as_its_list_shows_them(): void
     {
+        config(['shop.delivery_methods.pickup.address' => 'Тестовый склад']);
         config(['services.sms_by.enabled' => true, 'services.sms_by.base_url' => 'https://app.sms.by', 'services.sms_by.token' => 'test-token', 'services.sms_by.alphaname_id' => '42']);
         $guid = 'dddddddd-0000-0000-0000-000000000758';
         $order = $this->order(['status' => 'processing', 'payment_status' => 'pending', 'payment_type' => 'cash', 'delivery_type' => 'pickup',
@@ -598,16 +603,17 @@ class OneCOrderExportTest extends TestCase
         $this->assertSame(['processing', 'ОжидаетсяОбеспечение'], [$order->fresh()->status, $order->fresh()->onec_state]);
         $this->assertSame('Ожидается обеспечение', OneCOrderStates::label('ОжидаетсяОбеспечение'));
 
-        // Self-pickup ready in 1C: «Готов к самовывозу», the SMS gives the 1C number only.
+        // Pickup readiness names the warehouse order, pickup address and working-time instruction.
         $this->check1cState($guid, 'ГотовКОтгрузке', 0);
         $this->assertSame('shipped', $order->fresh()->status);
-        $this->assertSame('KOTLOV: заказ МПУТ-000758 готов к самовывозу.', \DB::table('order_status_sms')->where('order_id', $order->id)->where('order_status', 'shipped')->value('message'));
+        $this->assertSame('KOTLOV: Заказ МПУТ-000758 готов к самовывозу. Ждём вас в рабочее время. Адрес: Тестовый склад.', \DB::table('order_status_sms')->where('order_id', $order->id)->where('order_status', 'shipped')->value('message'));
 
         // Paid and shipped does not prove receipt by the customer.
         $this->check1cState($guid, 'ГотовКЗакрытию', 100, 49.98);
         $order->refresh();
         $this->assertSame(['shipped', 'paid'], [$order->status, $order->payment_status]);
-        $this->assertSame('Отгружен', $order->customerStatusLabel());
+        $this->assertSame('Готов к самовывозу', $order->customerStatusLabel());
+        $this->assertSame(1, $order->statusSms()->where('order_status', 'shipped')->count());
         $this->assertSame(1, $order->managerComments()->where('body', 'like', '%МПУТ-000758 оплачен полностью (49,98 BYN)%')->count());
         // The order remains tracked until its document is closed in 1C.
         $this->assertArrayHasKey('states_1', app(DocumentStatusTaskHandler::class)->enqueueCheck(null)->payload['queries']);

@@ -4,6 +4,7 @@ namespace Tests\Feature;
 
 use App\Filament\Resources\Orders\Pages\ListOrders;
 use App\Filament\Resources\Orders\Pages\ViewOrder;
+use App\Filament\Resources\Orders\Schemas\OrderInfolist;
 use App\Models\Category;
 use App\Models\CrmCounterparty;
 use App\Models\IntegrationProduct;
@@ -19,9 +20,14 @@ use App\Models\Product;
 use App\Models\Supplier;
 use App\Models\SupplierProduct;
 use App\Models\User;
-use App\Services\Integrations\OneCBridge\DocumentStatusTaskHandler;
+use App\Services\Integrations\OneCBridge\OneCAgentTasks;
 use App\Services\Integrations\OneCBridge\OneCOrderJourney;
 use App\Services\Integrations\OneCBridge\OneCOrderProfiles;
+use App\Services\Integrations\OneCBridge\OneCSupplierOrderExport;
+use App\Services\Integrations\OneCBridge\OneCSupplierOrderStates;
+use App\Services\Integrations\OneCBridge\SupplierOrderTaskHandler;
+use App\Services\Orders\OrderItemFulfillmentPicker;
+use App\Services\Orders\OrderWorkflow;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Storage;
 use Livewire\Livewire;
@@ -84,9 +90,9 @@ class OneCSupplierOrderTest extends TestCase
         $order->save();
         $item = OrderItem::query()->create(['order_id' => $order->id, 'product_id' => $card->id, 'product_name' => $card->name, 'price' => 210, 'quantity' => 1, 'total' => 210,
             'pricing_type' => 'retail', 'fulfillment_route' => 'supplier_purchase', 'fulfillment_supplier_id' => $supplier->id, 'supply_delivery_days' => 5, 'fulfillment_confirmed_at' => now(), 'fulfillment_confirmed_by' => $admin->id]);
-        $this->assertSame(168.0, \App\Filament\Resources\Orders\Schemas\OrderInfolist::assignmentPrice($item, 'supplier_purchase', $supplier->id));
-        $this->assertNull(\App\Filament\Resources\Orders\Schemas\OrderInfolist::assignmentPrice($item, 'supplier_purchase', 0));
-        $workflow = app(\App\Services\Orders\OrderWorkflow::class);
+        $this->assertSame(168.0, OrderInfolist::assignmentPrice($item, 'supplier_purchase', $supplier->id));
+        $this->assertNull(OrderInfolist::assignmentPrice($item, 'supplier_purchase', 0));
+        $workflow = app(OrderWorkflow::class);
         $this->assertSame('Поставщик-тест — создайте заказ поставщику в 1С.', $workflow->blocker($order->fresh()));
         try {
             $workflow->advance($order->fresh(), $admin);
@@ -144,7 +150,7 @@ class OneCSupplierOrderTest extends TestCase
         $this->assertEquals(168, $body['ЭтапыГрафикаОплаты'][0]['СуммаПлатежа']);
 
         $task->update(['payload' => array_replace($task->payload, ['find' => 'legacy-comment-equality-search'])]);
-        $protocol = app(\App\Services\Integrations\OneCBridge\SupplierOrderTaskHandler::class)->lines($task->fresh());
+        $protocol = app(SupplierOrderTaskHandler::class)->lines($task->fresh());
         $search = rawurldecode(collect($protocol)->first(fn ($line) => str_starts_with($line, 'find|')));
         $this->assertStringContainsString("like(Комментарий,'Под заказ клиента kotlov.by №K-7007')", $search);
         $this->assertStringNotContainsString('Комментарий eq', $search);
@@ -197,11 +203,11 @@ class OneCSupplierOrderTest extends TestCase
         $agent('6')->post('/1c/agent/tasks/'.$check->id.'/result', ['ok' => '1'])->assertOk();
         $this->assertTrue($record->fresh()->onec_posted);
         $this->assertSame(OneCSupplierOrder::CREATED, $record->fresh()->status);
-        app(\App\Services\Integrations\OneCBridge\SupplierOrderTaskHandler::class)
+        app(SupplierOrderTaskHandler::class)
             ->finished($task->fresh(), ['ok' => false, 'data' => []]);
         $this->assertSame(OneCSupplierOrder::CREATED, $record->fresh()->status);
         $this->assertNull($workflow->blocker($order->fresh()));
-        $states = app(\App\Services\Integrations\OneCBridge\OneCSupplierOrderStates::class);
+        $states = app(OneCSupplierOrderStates::class);
         $this->assertArrayHasKey('supplier_states_1', $check->payload['queries']);
         $this->assertStringContainsString("Заказ_Key eq guid'", rawurldecode($check->payload['queries']['supplier_states_1']));
         $this->assertSame('ОжидаетсяПоступление', $record->fresh()->onec_state);
@@ -234,7 +240,7 @@ class OneCSupplierOrderTest extends TestCase
             34 => ['own' => true, 'quantity' => 0, 'price' => 170],
             19 => ['own' => false, 'quantity' => 56, 'price' => 168],
         ];
-        $picker = app(\App\Services\Orders\OrderItemFulfillmentPicker::class);
+        $picker = app(OrderItemFulfillmentPicker::class);
         $defaults = $picker->defaults($item, $offers);
         $this->assertSame(19, $defaults['supplier_id']);
         $this->assertSame('supplier_purchase', $defaults['fulfillment_route']);
@@ -248,7 +254,7 @@ class OneCSupplierOrderTest extends TestCase
 
     public function test_supplier_document_search_escapes_literal_pattern_characters(): void
     {
-        $path = \App\Services\Integrations\OneCBridge\OneCSupplierOrderExport::findPath(self::COUNTERPARTY, "K_10%[1]'", "Full_10%");
+        $path = OneCSupplierOrderExport::findPath(self::COUNTERPARTY, "K_10%[1]'", 'Full_10%');
         $filter = rawurldecode($path);
         $this->assertStringContainsString("like(Комментарий,'Под заказ клиента kotlov.by №K[_]10[%][[]1]''')", $filter);
         $this->assertStringContainsString("like(Комментарий,'Full[_]10[%]')", $filter);
@@ -258,10 +264,14 @@ class OneCSupplierOrderTest extends TestCase
     public function test_interactive_document_check_precedes_background_tasks(): void
     {
         $background = OneCAgentTask::query()->create(['type' => 'odata_read', 'status' => 'queued', 'title' => 'Background']);
+        $scheduled = OneCAgentTask::query()->create(['type' => 'doc_status', 'status' => 'queued', 'title' => 'Scheduled',
+            'payload' => ['interactive' => false, 'queries' => []]]);
         $manual = OneCAgentTask::query()->create(['type' => 'doc_status', 'status' => 'queued', 'title' => 'Manual',
             'payload' => ['interactive' => true, 'queries' => []]]);
-        $tasks = app(\App\Services\Integrations\OneCBridge\OneCAgentTasks::class);
+        $tasks = app(OneCAgentTasks::class);
         $this->assertSame($manual->id, $tasks->claimNext(null, 20)->id);
         $this->assertSame('queued', $background->fresh()->status);
+        $this->assertSame('queued', $scheduled->fresh()->status);
+        $this->assertSame($background->id, $tasks->claimNext(null, 20)->id);
     }
 }
