@@ -151,7 +151,10 @@ class OneCOrderJourney
                     filled($document?->onec_order_guid) => 'Не проведён',
                     $document?->status === \App\Models\OneCSupplierOrder::FAILED => 'Ошибка создания',
                     default => 'Не создан',
-                }, 'checked' => $document?->onec_checked_at];
+                }, 'checked' => $document?->onec_checked_at,
+                'stage' => filled($document?->onec_order_guid) ? (OneCOrderStates::label($document?->onec_state) ?: 'Этап ещё не получен') : null,
+                'stage_color' => str_contains((string) $document?->onec_state, 'Ожида') ? 'warning'
+                    : ($document?->onec_state === 'Закрыт' ? 'success' : 'info')];
         }
 
         return new HtmlString(view('filament.resources.orders.onec-state', [

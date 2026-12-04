@@ -17,13 +17,14 @@ class OneCSupplierOrder extends Model
     protected $table = 'onec_supplier_orders';
 
     protected $fillable = ['order_id', 'supplier_id', 'profile_id', 'status', 'counterparty_key', 'total', 'onec_order_guid', 'onec_order_number',
-        'onec_doc_status', 'onec_posted', 'onec_deleted', 'onec_checked_at'];
+        'onec_state', 'onec_state_checked_at', 'onec_doc_status', 'onec_posted', 'onec_deleted', 'onec_checked_at'];
 
     protected $casts = [
         'total' => 'decimal:2',
         'onec_posted' => 'boolean',
         'onec_deleted' => 'boolean',
         'onec_checked_at' => 'datetime',
+        'onec_state_checked_at' => 'datetime',
         'onec_verified_goods' => 'array',
     ];
 
