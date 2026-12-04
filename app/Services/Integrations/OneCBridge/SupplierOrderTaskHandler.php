@@ -42,7 +42,9 @@ class SupplierOrderTaskHandler implements OneCAgentTaskHandler
             return null;
         }
         if (! $result['ok']) {
-            $record->forceFill(['status' => OneCSupplierOrder::FAILED])->save();
+            if (! $record->onec_order_guid) {
+                $record->forceFill(['status' => OneCSupplierOrder::FAILED])->save();
+            }
 
             return null;
         }

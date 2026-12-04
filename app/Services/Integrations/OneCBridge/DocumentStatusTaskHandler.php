@@ -153,7 +153,7 @@ class DocumentStatusTaskHandler implements OneCAgentTaskHandler
                     if ($record && ! $record->onec_checked_at?->gt($observedAt)) {
                         $checked++;
                         $posted += ($row['Posted'] ?? false) ? 1 : 0;
-                        $record->forceFill(['onec_posted' => (bool) ($row['Posted'] ?? false), 'onec_deleted' => (bool) ($row['DeletionMark'] ?? false),
+                        $record->forceFill(['status' => OneCSupplierOrder::CREATED, 'onec_posted' => (bool) ($row['Posted'] ?? false), 'onec_deleted' => (bool) ($row['DeletionMark'] ?? false),
                             'onec_doc_status' => ($row['Статус'] ?? '') ?: $record->onec_doc_status, 'onec_checked_at' => $observedAt,
                             'onec_verified_goods' => self::supplierGoods($record, $row),
                             'onec_order_number' => ($row['Number'] ?? '') ?: $record->onec_order_number])->save();
