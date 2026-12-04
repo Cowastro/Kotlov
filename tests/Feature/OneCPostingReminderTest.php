@@ -129,10 +129,11 @@ class OneCPostingReminderTest extends TestCase
             ->assertHasNoActionErrors()->assertNotified('Проверка проведения поставлена в очередь');
         $task = OneCAgentTask::sole();
         $this->assertSame('doc_status', $task->type);
-        $this->assertSame(['orders_1'], array_keys($task->payload['queries']));
+        $this->assertSame(['orders_1', 'states_1'], array_keys($task->payload['queries']));
         $query = urldecode($task->payload['queries']['orders_1']);
         $this->assertStringContainsString($order->onec_order_guid, $query);
         $this->assertStringNotContainsString('Post()', $query);
+        $this->assertStringContainsString($order->onec_order_guid, urldecode($task->payload['queries']['states_1']));
         $this->assertNull(app(DocumentStatusTaskHandler::class)->enqueueOrderCheck($order, $manager));
         $this->assertStringContainsString('проведите его', app(OneCOrderJourney::class)->next($order));
         $this->assertFalse((bool) config('onec.supply_sync_enabled'));
