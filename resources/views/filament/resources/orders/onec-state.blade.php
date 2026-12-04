@@ -13,7 +13,19 @@
                     <th scope="row" style="padding:8px;font-weight:500">{{ $row['name'] }}</th>
                     <td style="padding:8px">{{ $row['number'] }}</td>
                     <td style="padding:8px">
-                        {{ $row['status'] }}
+                        @php
+                            [$statusColor, $statusIcon] = match ($row['status']) {
+                                'Проведён', 'Связаны с 1С' => ['success', 'heroicon-o-check-circle'],
+                                'Не проведён', 'Требуется привязка' => ['warning', 'heroicon-o-exclamation-triangle'],
+                                'Ошибка создания', 'Помечен на удаление' => ['danger', 'heroicon-o-x-circle'],
+                                'Создаётся в 1С', 'отправляется' => ['info', 'heroicon-o-arrow-path'],
+                                default => ['gray', null],
+                            };
+                        @endphp
+                        <x-filament::badge :color="$statusColor" :icon="$statusIcon"
+                            style="width:fit-content;font-weight:700">
+                            {{ $row['status'] }}
+                        </x-filament::badge>
                         @if ($row['checked'])
                             <span style="display:block;font-size:11px;color:#9ca3af">Проверено {{ $row['checked']->timezone('Europe/Minsk')->format('d.m H:i:s') }}</span>
                         @endif
