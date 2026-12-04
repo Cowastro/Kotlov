@@ -144,9 +144,9 @@ class OneCOrderJourney
                 'status' => match (true) {
                     (bool) $document?->onec_deleted => 'Помечен на удаление',
                     $document?->status === \App\Models\OneCSupplierOrder::QUEUED => 'Создаётся в 1С',
-                    $document?->status === \App\Models\OneCSupplierOrder::FAILED => 'Ошибка создания',
                     (bool) $document?->onec_posted => 'Проведён',
                     filled($document?->onec_order_guid) => 'Не проведён',
+                    $document?->status === \App\Models\OneCSupplierOrder::FAILED => 'Ошибка создания',
                     default => 'Не создан',
                 }, 'checked' => $document?->onec_checked_at];
         }

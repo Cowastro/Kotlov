@@ -176,6 +176,7 @@ class OneCSupplierOrderTest extends TestCase
         $this->assertStringStartsWith('Поставщик-тест: 00УТ-000700', collect($journey->steps($order->fresh()))->keyBy('title')['Заказы поставщикам в 1С']['detail']);
 
         // The accountant posts it: the site sees it at the next check.
+        $record->update(['status' => OneCSupplierOrder::FAILED]);
         $checkPage = Livewire::test(ViewOrder::class, ['record' => $order->getRouteKey()])
             ->assertSee('Проверить проведение в 1С')
             ->assertDontSee('Проведено в 1С')
@@ -191,6 +192,10 @@ class OneCSupplierOrderTest extends TestCase
                 'DeletionMark' => false, 'Статус' => 'Закрыт', 'Контрагент_Key' => self::COUNTERPARTY, 'Товары' => $body['Товары']]]], JSON_UNESCAPED_UNICODE))->assertOk();
         $agent('6')->post('/1c/agent/tasks/'.$check->id.'/result', ['ok' => '1'])->assertOk();
         $this->assertTrue($record->fresh()->onec_posted);
+        $this->assertSame(OneCSupplierOrder::CREATED, $record->fresh()->status);
+        app(\App\Services\Integrations\OneCBridge\SupplierOrderTaskHandler::class)
+            ->finished($task->fresh(), ['ok' => false, 'data' => []]);
+        $this->assertSame(OneCSupplierOrder::CREATED, $record->fresh()->status);
         $this->assertNull($workflow->blocker($order->fresh()));
         $checkPage->call('refreshOneCDocuments')->assertSet('documentCheckTaskId', null)
             ->assertNotified('Проверка 1С завершена');
