@@ -135,7 +135,10 @@ class OneCOrderJourney
         $exported = filled($order->onec_order_guid);
         $rows[] = ['name' => 'Заказ клиента', 'number' => $order->onec_order_number ?: '—',
             'status' => $exported ? ($order->onec_deleted ? 'Помечен на удаление' : ($order->onec_posted ? 'Проведён' : 'Не проведён')) : $steps[1]['detail'],
-            'checked' => $order->onec_checked_at];
+            'checked' => $order->onec_checked_at,
+            'stage' => $exported ? (OneCOrderStates::label($order->onec_state) ?: 'Этап ещё не получен') : null,
+            'stage_color' => str_contains((string) $order->onec_state, 'Ожида') ? 'warning'
+                : ($order->onec_state === 'Закрыт' ? 'success' : 'info')];
         $canCheck = $exported;
         foreach ($this->suppliers->groups($order) as $group) {
             $document = $group['record'];
