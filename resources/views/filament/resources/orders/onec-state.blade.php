@@ -20,6 +20,14 @@
                         {{ $row['status'] }}
                     </x-filament::badge>
                     <span style="font-size:12px">{{ $row['number'] }}</span>
+                    @if (filled($row['stage'] ?? null))
+                        <div style="font-size:12px;display:grid;gap:4px">
+                            <span>Этап в 1С</span>
+                            <x-filament::badge :color="$row['stage_color']" style="width:fit-content;font-weight:700">
+                                {{ $row['stage'] }}
+                            </x-filament::badge>
+                        </div>
+                    @endif
                     @if ($row['checked'])
                         <span style="font-size:11px;color:#9ca3af">Проверено {{ $row['checked']->timezone('Europe/Minsk')->format('d.m H:i:s') }}</span>
                     @endif

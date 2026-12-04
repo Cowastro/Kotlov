@@ -49,9 +49,13 @@ class OneCFulfillmentLifecycleTest extends TestCase
         $order = $this->order();
         $this->state($order, 'ОжидаетсяОбеспечение');
         $this->assertSame('processing', $order->status);
+        $overview = app(\App\Services\Integrations\OneCBridge\OneCOrderJourney::class)->render($order)->toHtml();
+        $this->assertStringContainsString('Этап в 1С', $overview);
+        $this->assertStringContainsString('Ожидается обеспечение', $overview);
         $this->assertStringContainsString('Ожидаем поступление', $order->customerItemFulfillment($order->items()->first()));
         $this->state($order, 'ГотовКОтгрузке');
         $this->assertSame('Готов к отгрузке', $order->customerStatusLabel());
+        $this->assertStringContainsString('Готов к отгрузке', app(\App\Services\Integrations\OneCBridge\OneCOrderJourney::class)->render($order)->toHtml());
         $this->assertStringContainsString('Подготовлено к отгрузке: 2', $order->customerItemFulfillment($order->items()->first()));
         $this->actingAs($order->user)->get(route('account.orders.show', $order))->assertOk()->assertSeeText('Готов к отгрузке');
         $this->state($order, 'ВПроцессеОтгрузки');
@@ -92,6 +96,32 @@ class OneCFulfillmentLifecycleTest extends TestCase
         $this->assertStringContainsString('в процессе отгрузки', \App\Filament\Resources\Orders\Schemas\OrderInfolist::onecState($order)[2]);
         $this->assertStringContainsString('готов к самовывозу', $order->workflowNextStep());
         $handler->finished($task, ['ok' => true]);
+        $this->assertSame(1, $order->statusSms()->where('order_status', 'shipped')->count());
+        Mail::assertQueuedCount(1);
+        \Illuminate\Support\Facades\Http::assertNothingSent();
+    }
+
+    public function test_background_check_updates_waiting_pickup_and_queues_only_one_ready_sms(): void
+    {
+        Storage::fake('local');
+        \Illuminate\Support\Facades\Http::preventStrayRequests();
+        $order = $this->order(['delivery_type' => 'pickup', 'status' => 'processing', 'onec_exported_at' => now(),
+            'onec_checked_at' => now()->subMinute(), 'onec_state' => 'ОжидаетсяОбеспечение']);
+        config(['services.sms_by.enabled' => true, 'services.sms_by.token' => 'fake-token', 'services.sms_by.alphaname_id' => '42']);
+        $handler = app(DocumentStatusTaskHandler::class);
+        $task = $handler->enqueueCheck(null);
+        $this->assertNull($task->created_by);
+        $this->assertStringContainsString($order->onec_order_guid, rawurldecode($task->payload['queries']['states_1']));
+        $payload = $task->payload;
+        $payload['parts'] = ['orders_1' => ['code' => 200], 'states_1' => ['code' => 200]];
+        $task->forceFill(['payload' => $payload, 'picked_at' => now()])->save();
+        Storage::disk('local')->put(ODataReadTaskHandler::file($task, 'orders_1'), json_encode(['value' => [[
+            'Ref_Key' => $order->onec_order_guid, 'Posted' => true, 'Статус' => 'КОбеспечению', 'Товары' => [['Отменено' => false]]]]]));
+        Storage::disk('local')->put(ODataReadTaskHandler::file($task, 'states_1'), json_encode(['value' => [[
+            'Заказ' => $order->onec_order_guid, 'Состояние' => 'ГотовКОтгрузке']]]));
+        $handler->finished($task, ['ok' => true]);
+        $handler->finished($task, ['ok' => true]);
+        $this->assertSame('Готов к самовывозу', $order->fresh()->customerStatusLabel());
         $this->assertSame(1, $order->statusSms()->where('order_status', 'shipped')->count());
         Mail::assertQueuedCount(1);
         \Illuminate\Support\Facades\Http::assertNothingSent();
