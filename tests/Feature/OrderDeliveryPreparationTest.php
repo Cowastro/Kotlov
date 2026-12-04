@@ -108,6 +108,27 @@ class OrderDeliveryPreparationTest extends TestCase
         Http::assertNothingSent();
     }
 
+    public function test_pickup_skips_route_and_date_without_claiming_goods_are_ready(): void
+    {
+        $actor = User::factory()->create(['role' => 'admin', 'is_active' => true]);
+        $this->actingAs($actor);
+        Filament::setCurrentPanel(Filament::getPanel('admin'));
+        $order = $this->order();
+        $service = app(OrderDeliveryPreparation::class);
+        $this->assertNull($service->blocker($order));
+        $this->assertFalse($service->needsPreparation($order));
+        Livewire::test(ViewOrder::class, ['record' => $order->id])
+            ->assertActionHidden('prepareOrderDelivery')->assertActionVisible('onecOrder')
+            ->assertDontSeeHtml('data-order-next-action="prepareOrderDelivery"');
+        $this->assertNull($order->fresh()->planned_delivery_date);
+        $this->assertNull($order->fresh()->delivery_preparation);
+        $this->assertSame('processing', $order->fresh()->status);
+        $order->items()->update(['fulfillment_confirmed_at' => null]);
+        $this->assertNotNull($service->blocker($order->fresh()));
+        Http::assertNothingSent();
+        Mail::assertNothingQueued();
+    }
+
     public function test_europochta_requires_a_real_track_not_a_quote(): void
     {
         $order = $this->order('processing', 'evropochta');
@@ -158,7 +179,7 @@ class OrderDeliveryPreparationTest extends TestCase
 
     public function test_recipient_or_items_change_requires_reconfirmation(): void
     {
-        $order = $this->order();
+        $order = $this->order('processing', 'courier');
         $this->plan($order);
         $order->update(['customer_phone' => '+375291119999']);
         $this->assertStringContainsString('изменились', app(OrderDeliveryPreparation::class)->blocker($order));
@@ -186,7 +207,7 @@ class OrderDeliveryPreparationTest extends TestCase
         $early = $this->order('confirmed');
         Livewire::test(ViewOrder::class, ['record' => $early->id])
             ->assertActionHidden('onecOrder')->assertActionHidden('prepareOrderDelivery');
-        $order = $this->order();
+        $order = $this->order('processing', 'courier');
         Livewire::test(ViewOrder::class, ['record' => $order->id])
             ->assertActionHidden('onecOrder')->assertActionVisible('prepareOrderDelivery');
         $this->plan($order);
@@ -207,7 +228,7 @@ class OrderDeliveryPreparationTest extends TestCase
         $this->actingAs($actor);
         Filament::setCurrentPanel(Filament::getPanel('admin'));
 
-        foreach (['pickup' => 'самовывоз', 'transport' => 'доставку'] as $method => $label) {
+        foreach (['transport' => 'доставку'] as $method => $label) {
             $order = $this->order('processing', $method);
             $page = Livewire::test(ViewOrder::class, ['record' => $order->id])
                 ->assertSeeHtml('data-order-next-action="prepareOrderDelivery"')

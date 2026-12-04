@@ -94,6 +94,10 @@ class OrderDeliveryPreparation
 
     private function planBlocker(Order $order): ?string
     {
+        if ($order->delivery_type === 'pickup') {
+            return null;
+        }
+
         $plan = $order->delivery_preparation ?? [];
         if (blank($plan['from'] ?? null) || blank($plan['to'] ?? null) || blank($plan['prepared_at'] ?? null)) {
             return $order->delivery_type === 'pickup'
