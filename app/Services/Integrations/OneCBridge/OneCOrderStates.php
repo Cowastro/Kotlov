@@ -83,6 +83,10 @@ class OneCOrderStates
                     $paid++;
                 }
 
+                if (! in_array($key, $cancelledKeys, true)) {
+                    app(OneCOrderReadyNotifier::class)->notify($order);
+                }
+
                 return [$paid, app(OneCOrderStages::class)->apply($order, in_array($key, $cancelledKeys, true)) ? 1 : 0];
             });
             $paid += $rowPaid;
