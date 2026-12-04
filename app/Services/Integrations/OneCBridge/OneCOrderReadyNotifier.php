@@ -3,6 +3,8 @@
 namespace App\Services\Integrations\OneCBridge;
 
 use App\Filament\Resources\Orders\OrderResource;
+use App\Jobs\SendOneCOrderReadyToTelegram;
+use App\Models\OneCReadyTelegramDelivery;
 use App\Models\Order;
 use App\Models\User;
 use Filament\Actions\Action;
@@ -10,7 +12,7 @@ use Filament\Notifications\DatabaseNotification;
 use Filament\Notifications\Notification;
 use Ramsey\Uuid\Uuid;
 
-/** Internal notification only, after a fresh customer-order register response from 1C. */
+/** Staff bell notification and a durable Telegram delivery after a fresh 1C readiness response. */
 class OneCOrderReadyNotifier
 {
     public function notify(Order $order): void
@@ -24,6 +26,7 @@ class OneCOrderReadyNotifier
         $manager = $order->manager ?: User::find(Order::managerIdFor($order->assigned_to));
         $targets = $manager?->is_active && $manager->isManager()
             ? collect([$manager]) : User::query()->where('role', 'admin')->where('is_active', true)->get();
+        $telegramTargetId = $targets->sortBy('id')->first()?->id;
         foreach ($targets as $target) {
             // The primary key also deduplicates overlapping background and manual checks.
             // Keeping the existing row preserves read_at when a read notification is checked again.
@@ -40,6 +43,16 @@ class OneCOrderReadyNotifier
             $target->notifications()->firstOrCreate(['id' => $id], [
                 'type' => DatabaseNotification::class, 'data' => $data, 'read_at' => null,
             ]);
+            if ($target->id === $telegramTargetId && config('services.telegram.bot_token') && config('services.telegram.orders_chat_id')) {
+                $delivery = OneCReadyTelegramDelivery::firstOrCreate(['id' => $id], [
+                    'order_id' => $order->id, 'user_id' => $target->id, 'document_key' => $order->onec_order_guid,
+                    'status' => 'pending',
+                ]);
+                if ($delivery->wasRecentlyCreated || OneCReadyTelegramDelivery::whereKey($id)
+                    ->whereIn('status', ['failed', 'cancelled'])->update(['status' => 'pending']) === 1) {
+                    SendOneCOrderReadyToTelegram::dispatch($id)->afterCommit();
+                }
+            }
         }
     }
 }
