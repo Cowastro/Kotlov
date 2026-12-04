@@ -1007,6 +1007,9 @@ class OrdersTable
         }
 
         $snapshot = $record->placedEconomicSnapshot;
+        if (($snapshot?->missing_purchase_price_count ?? 0) > 0) {
+            $snapshot = null; // An incomplete historical snapshot is not the current cost of fulfillment.
+        }
         $summary = $snapshot ? null : $record->managementSummary();
         $missing = $snapshot?->missing_purchase_price_count ?? $summary['missing_price_count'] ?? 0;
         if ($missing > 0) {
@@ -1029,6 +1032,9 @@ class OrdersTable
         }
 
         $snapshot = $record->placedEconomicSnapshot;
+        if (($snapshot?->missing_purchase_price_count ?? 0) > 0) {
+            $snapshot = null; // An incomplete historical snapshot is not the current cost of fulfillment.
+        }
         if ($snapshot) {
             $goods = 'Снимок: товары '.number_format((float) $snapshot->goods_sale_total, 2, '.', ' ').' BYN';
 
