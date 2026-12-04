@@ -371,7 +371,7 @@ class OneCOrderExport
         'МаксимальныйКодСтроки', 'АдресДоставкиЗначение', 'АдресДоставкиЗначенияПолей', 'ВремяДоставкиС', 'ВремяДоставкиПо'];
 
     private const MAIN_FIELDS = ['Date', 'Организация_Key', 'Партнер_Key', 'Контрагент_Key', 'Соглашение_Key', 'Договор_Key', 'Склад_Key', 'Валюта_Key',
-        'Подразделение_Key', 'Менеджер_Key', 'НалогообложениеНДС', 'ХозяйственнаяОперация', 'ПорядокРасчетов', 'ЦенаВключаетНДС', 'Статус',
+        'Подразделение_Key', 'Менеджер_Key', 'Автор_Key', 'НалогообложениеНДС', 'ХозяйственнаяОперация', 'ПорядокРасчетов', 'ЦенаВключаетНДС', 'Статус',
         'СпособДоставки', 'ДополнительнаяИнформацияПоДоставке', 'ЖелаемаяДатаОтгрузки', 'ДатаОтгрузки', 'НомерПоДаннымКлиента', 'Комментарий',
         'СуммаДокумента', 'Товары'];
 
@@ -386,7 +386,7 @@ class OneCOrderExport
         $has = fn (string $key): bool => in_array($key, (array) ($meta['keys'] ?? []), true);
         $now = now('Europe/Minsk')->format('Y-m-d\TH:i:s');
         // A scheme made before these fields were left out of samples: payment id and reserve designation belong to the sample order.
-        $doc = collect($profile->header)->except(['ИдентификаторПлатежа', 'МаксимальныйКодСтроки', 'Назначение_Key'])->all();
+        $doc = collect($profile->header)->except(['ИдентификаторПлатежа', 'МаксимальныйКодСтроки', 'Назначение_Key', 'Автор_Key'])->all();
         foreach (array_keys(OneCOrderProfiles::FIELDS) as $field) {
             if (array_key_exists($field, $form['h'] ?? []) || array_key_exists($field, $doc)) {
                 $doc[$field] = ($form['h'][$field] ?? null) ?: OneCReferences::ZERO;
@@ -501,6 +501,9 @@ class OneCOrderExport
             $doc['ЭтапыГрафикаОплаты'] = [$stage];
         }
 
+        if (filled($form['author_key'] ?? null)) {
+            $doc['Автор_Key'] = $form['author_key'];
+        }
         $body = self::simplify($doc, $variant);
         // The sending terminal is the driver's actual destination, including on a simplified retry.
         if (app(OneCCarrierDelivery::class)->carrier($order)) {
@@ -551,6 +554,7 @@ class OneCOrderExport
             if ($problems !== []) {
                 throw new DomainException(implode('; ', array_slice($problems, 0, 6)).(count($problems) > 6 ? '; и ещё '.(count($problems) - 6) : ''));
             }
+            $form['author_key'] = app(OneCOrderAuthor::class)->key($user);
             $body = $this->body($order, $profile, $form);
             $find = in_array('НомерПоДаннымКлиента', (array) ($profile->meta['keys'] ?? []), true)
                 ? ODataReadTaskHandler::path('Document_ЗаказКлиента', ['$filter' => "НомерПоДаннымКлиента eq '".self::clientNumber($order)."' and DeletionMark eq false",
@@ -576,6 +580,9 @@ class OneCOrderExport
             return null;
         }
 
+        $form['author_key'] ??= data_get($failed->payload, 'body.Автор_Key')
+            ?: app(OneCOrderAuthor::class)->key(User::find($failed->created_by));
+
         return OneCAgentTask::query()->create(['type' => OrderTaskHandler::TYPE, 'subject_type' => $order->getMorphClass(), 'subject_id' => $order->id,
             'title' => mb_substr('Заказ №'.$order->number.' → 1С ('.$profile->name.', черновиком)', 0, 250),
             'payload' => array_merge((array) $failed->payload, ['body' => $this->body($order->fresh(), $profile, $form, 0), 'variant' => 0, 'load' => true]),
@@ -592,6 +599,9 @@ class OneCOrderExport
         if (! $order instanceof Order || ! $profile || ! is_array($form) || $variant > self::MAX_VARIANT) {
             return null;
         }
+
+        $form['author_key'] ??= data_get($failed->payload, 'body.Автор_Key')
+            ?: app(OneCOrderAuthor::class)->key(User::find($failed->created_by));
 
         return OneCAgentTask::query()->create(['type' => OrderTaskHandler::TYPE, 'subject_type' => $order->getMorphClass(), 'subject_id' => $order->id,
             'title' => mb_substr('Заказ №'.$order->number.' → 1С ('.$profile->name.', упрощённый вариант '.$variant.')', 0, 250),

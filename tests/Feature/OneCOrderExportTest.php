@@ -142,6 +142,30 @@ class OneCOrderExportTest extends TestCase
         return $order->fresh();
     }
 
+    public function test_author_is_the_actual_sender_and_survives_simplified_retries(): void
+    {
+        $this->syncReferences();
+        $profile = app(OneCOrderProfiles::class)->fromTemplate(app(OneCReferences::class)->templates()[0], 'Автор', OneCOrderProfile::RETAIL);
+        $sender = User::factory()->create(['name' => 'Денис Готто']);
+        $key = 'eeeeeeee-0000-0000-0000-000000000099';
+        OneCReference::create(['kind' => 'user', 'ref_key' => $key, 'description' => 'Готто Денис Геннадьевич', 'deletion_mark' => false, 'is_folder' => false]);
+        $export = app(OneCOrderExport::class);
+        $order = $this->order(['manager_id' => $this->admin->id]);
+        $form = $export->defaults($order);
+        $form['author_key'] = 'eeeeeeee-0000-0000-0000-000000000001';
+        $task = $export->enqueue($order, $form, $sender);
+        $this->assertSame($key, $task->payload['body']['Автор_Key']);
+        $this->assertSame('eeeeeeee-0000-0000-0000-000000000002', $task->payload['body']['Менеджер_Key']);
+        $this->assertSame($sender->id, $task->created_by);
+        $this->assertSame($key, OneCOrderExport::simplify($task->payload['body'], 4)['Автор_Key']);
+        $this->assertSame($key, $export->retryAsDraft($task)->payload['body']['Автор_Key']);
+        $this->assertSame($key, $export->retrySimpler($task)->payload['body']['Автор_Key']);
+        OneCReference::create(['kind' => 'user', 'ref_key' => 'eeeeeeee-0000-0000-0000-000000000098',
+            'description' => 'Готто Денис Иванович', 'deletion_mark' => false, 'is_folder' => false]);
+        $this->expectException(DomainException::class);
+        app(\App\Services\Integrations\OneCBridge\OneCOrderAuthor::class)->key($sender);
+    }
+
     public function test_unplanned_shipping_uses_tomorrow_in_minsk_after_local_midnight(): void
     {
         $this->travelTo(new \DateTimeImmutable('2026-11-25T21:15:00Z'));
@@ -173,6 +197,7 @@ class OneCOrderExportTest extends TestCase
 
         $task = $export->enqueue($order, array_replace($form, ['status' => 'КВыполнению']), $this->admin);
         $body = $task->payload['body'];
+        $this->assertSame('eeeeeeee-0000-0000-0000-000000000002', $body['Автор_Key']);
         $this->assertSame('КОбеспечению', $body['Статус']);
         $this->assertSame('ДоКлиента', $body['СпособДоставки']);
         $this->assertSame('Тестовск, Ул. Примерная, 1', $body['АдресДоставки']);
