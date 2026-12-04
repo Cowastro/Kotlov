@@ -96,6 +96,14 @@ class ViewOrder extends ViewRecord
                 ->body('Откройте задачу №'.$task->id.' в мосте 1С.')->persistent()->send();
             return;
         }
+        $failedParts = collect(data_get($task->payload, 'queries', []))->keys()->filter(
+            fn ($name) => (int) data_get($task->payload, 'parts.'.$name.'.code', 0) !== 200);
+        if ($failedParts->isNotEmpty()) {
+            Notification::make()->warning()->title('Часть состояний 1С не получена')
+                ->body('Откройте задачу №'.$task->id.' в мосте 1С. Не получено: '.$failedParts->implode(', '))
+                ->persistent()->send();
+            return;
+        }
         $blocker = app(\App\Services\Orders\OrderProcurement::class)->blocker($this->record);
         Notification::make()->color($blocker ? 'warning' : 'success')->title('Проверка 1С завершена')
             ->body($blocker ?: 'Документы проверены. Можно перейти к следующему шагу.')->send();
