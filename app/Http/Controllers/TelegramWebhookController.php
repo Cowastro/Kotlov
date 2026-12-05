@@ -58,12 +58,30 @@ class TelegramWebhookController extends Controller
         $name = trim(($from['first_name'] ?? '').' '.($from['last_name'] ?? ''));
         $username = isset($from['username']) ? '@'.$from['username'] : $name;
 
+        $mutatingCallback = str_starts_with($data, 'take_order:')
+            || str_starts_with($data, 'take_contact_request:')
+            || str_starts_with($data, 'confirm_chimney:');
+        $crmUser = null;
+        if ($mutatingCallback) {
+            $login = mb_strtolower(ltrim(trim((string) ($from['username'] ?? '')), '@'));
+            $matches = $login === '' ? collect() : User::query()
+                ->whereNotNull('telegram_username')
+                ->get()
+                ->filter(fn (User $user): bool => mb_strtolower(ltrim(trim((string) $user->telegram_username), '@')) === $login);
+            $crmUser = $matches->count() === 1 ? $matches->first() : null;
+            if (! $crmUser || ! $crmUser->is_active || ! $crmUser->isManager()) {
+                $this->telegram->answerCallbackQuery($callbackId, '❌ Ваш Telegram не привязан к активному пользователю CRM.', true);
+
+                return response()->json(['ok' => true]);
+            }
+        }
+
         if (str_starts_with($data, 'confirm_chimney:')) {
-            return $this->confirmChimneyCalculation($data, $callbackId, $from, $messageId, $msgChatId);
+            return $this->confirmChimneyCalculation($data, $callbackId, $from, $messageId, $msgChatId, $crmUser);
         }
 
         if (str_starts_with($data, 'take_contact_request:')) {
-            return $this->takeContactRequest($data, $callbackId, $from, $messageId, $msgChatId);
+            return $this->takeContactRequest($data, $callbackId, $from, $messageId, $msgChatId, $crmUser);
         }
 
         if (! str_starts_with($data, 'take_order:')) {
@@ -86,12 +104,6 @@ class TelegramWebhookController extends Controller
 
             return response()->json(['ok' => true]);
         }
-
-        // Ищем CRM-пользователя по Telegram username (без @)
-        $telegramLogin = $from['username'] ?? null;
-        $crmUser = $telegramLogin
-            ? User::where('telegram_username', $telegramLogin)->first()
-            : null;
 
         // Назначаем ответственного. Взять заказ — значит начать проверку,
         // а не подтвердить наличие и не передать его в исполнение.
@@ -125,6 +137,7 @@ class TelegramWebhookController extends Controller
         array $from,
         ?int $messageId,
         string|int|null $chatId,
+        User $crmUser,
     ): JsonResponse {
         $allowedChats = array_values(array_filter([
             (string) config('services.telegram.contact_requests_chat_id'),
@@ -153,20 +166,6 @@ class TelegramWebhookController extends Controller
 
         if (! in_array($contactRequest->status, ['new', 'read'], true)) {
             $this->telegram->answerCallbackQuery($callbackId, '⚠️ Заявка уже находится в обработке.', true);
-
-            return response()->json(['ok' => true]);
-        }
-
-        $telegramLogin = ltrim((string) ($from['username'] ?? ''), '@');
-        $crmUser = User::query()
-            ->whereIn('role', ['admin', 'manager', 'sales_manager'])
-            ->where('is_active', true)
-            ->whereNotNull('telegram_username')
-            ->get()
-            ->first(fn (User $user): bool => mb_strtolower(ltrim((string) $user->telegram_username, '@')) === mb_strtolower($telegramLogin));
-
-        if (! $crmUser) {
-            $this->telegram->answerCallbackQuery($callbackId, '❌ Ваш Telegram не привязан к активному пользователю CRM.', true);
 
             return response()->json(['ok' => true]);
         }
@@ -212,6 +211,7 @@ class TelegramWebhookController extends Controller
         array $from,
         ?int $messageId,
         string|int|null $chatId,
+        User $crmUser,
     ): JsonResponse {
         $allowedChats = array_values(array_filter([
             (string) config('services.telegram.contact_requests_chat_id'),
@@ -232,10 +232,6 @@ class TelegramWebhookController extends Controller
 
         $name = trim(($from['first_name'] ?? '').' '.($from['last_name'] ?? ''));
         $username = isset($from['username']) ? '@'.$from['username'] : ($name ?: 'Менеджер Telegram');
-        $crmUser = isset($from['username'])
-            ? User::where('telegram_username', $from['username'])->first()
-            : null;
-
         try {
             $result = $this->chimneyCalculations->confirm($calculation, $username, $crmUser);
         } catch (ValidationException $exception) {
