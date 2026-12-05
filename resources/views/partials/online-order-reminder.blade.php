@@ -11,12 +11,15 @@
     <button type="button" class="online-order-reminder__close" data-online-order-reminder-close aria-label="Закрыть">×</button>
     @if($afterHoursOnline)
     <span class="online-order-reminder__eyebrow">Менеджеры офлайн · заказы 24/7</span>
-    <strong>Оформите сами — сэкономьте 3%</strong>
-    <p>Промокод ONLINE3 применится автоматически к участвующим товарам. Вы экономите деньги, мы — время на оформлении. Заказ обработаем в рабочее время.</p>
+    <strong class="online-order-reminder__full">Оформите сами — сэкономьте 3%</strong>
+    <strong class="online-order-reminder__compact">−3% за онлайн-заказ</strong>
+    <p class="online-order-reminder__full">Промокод ONLINE3 применится автоматически к участвующим товарам. Вы экономите деньги, мы — время на оформлении. Заказ обработаем в рабочее время.</p>
+    <p class="online-order-reminder__compact">ONLINE3 — автоматически в корзине.<br>На участвующие товары.</p>
     @else
     <span class="online-order-reminder__eyebrow">Удобно онлайн</span>
     <strong>Итоговая стоимость — в корзине</strong>
-    <p>Оформите заказ самостоятельно — все доступные условия будут учтены автоматически. Заказы принимаются 24/7.</p>
+    <p class="online-order-reminder__full">Оформите заказ самостоятельно — все доступные условия будут учтены автоматически. Заказы принимаются 24/7.</p>
+    <p class="online-order-reminder__compact">Оформляйте онлайн в любое время.</p>
     @endif
     <a href="{{ session('cart', []) ? route('cart') : '/catalog' }}" class="tf-btn animate-btn" data-analytics-event="online_discount_reminder_click">
         {{ session('cart', []) ? 'Завершить оформление' : 'Выбрать товар' }}
