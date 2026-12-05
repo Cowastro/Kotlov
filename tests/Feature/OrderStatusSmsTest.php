@@ -106,14 +106,13 @@ class OrderStatusSmsTest extends TestCase
         $this->assertSame([
             'KOTLOV: ORD-2026-0010 принят.',
             'KOTLOV: ORD-2026-0010 проверяем наличие.',
-            'KOTLOV: ORD-2026-0010 принят в обработку. Состав и сроки — в письме или у менеджера.',
-            'KOTLOV: ORD-2026-0010 комплектация.',
+            'KOTLOV: Заказ ORD-2026-0010 принят. Дату отправки и детали уточнит менеджер.',
             'KOTLOV: ORD-2026-0010 передан в доставку. Трек BY080027046773.',
             'KOTLOV: ORD-2026-0010 отменён.',
         ], $sent);
         $this->assertDatabaseHas('order_status_sms', [
             'order_id' => $order->id, 'order_status' => 'cancelled',
-            'state' => 'accepted', 'sms_id' => 'order-test-6',
+            'state' => 'accepted', 'sms_id' => 'order-test-5',
         ]);
 
         $this->actingAs(User::factory()->create(['role' => 'admin', 'is_active' => true]));
@@ -229,6 +228,94 @@ class OrderStatusSmsTest extends TestCase
         $this->artisan('orders:send-status-sms')->assertSuccessful();
         Http::assertSentCount(1);
         $this->assertDatabaseHas('order_status_sms', ['order_id' => $order->id, 'order_status' => 'processing', 'state' => 'outdated']);
+    }
+
+    public function test_confirmation_uses_dispatch_date_without_supplier_or_restock_details(): void
+    {
+        $this->travelTo(new \DateTimeImmutable('2026-12-05T10:00:00+03:00'));
+        $order = $this->order(['planned_delivery_date' => '2026-12-08', 'fulfillment_customer_note' => 'Докупить у поставщика в понедельник']);
+        $order->items()->create(['product_name' => 'Счётчик', 'quantity' => 2, 'price' => 100,
+            'fulfillment_availability_status' => 'awaiting_supply', 'fulfillment_expected_date' => '2026-12-07']);
+        $notifier = app(\App\Services\Orders\OrderStatusSmsNotifier::class);
+        $notifier->record($order, 'confirmed', 'estimate');
+        $notifier->record($order, 'confirmed', 'estimate');
+        $this->assertSame('KOTLOV: Заказ ORD-2026-0010 принят. Ориентировочная отправка — 08.12. Детали уточнит менеджер.',
+            $order->statusSms()->where('event_key', 'estimate')->sole()->message);
+        Http::assertNothingSent();
+    }
+
+    public function test_unknown_or_past_dispatch_date_is_not_replaced_by_restock_date(): void
+    {
+        $this->travelTo(new \DateTimeImmutable('2026-12-05T10:00:00+03:00'));
+        foreach ([null, '2026-12-04'] as $index => $date) {
+            $order = $this->order(['number' => 'ORD-ESTIMATE-'.$index, 'planned_delivery_date' => $date]);
+            $order->items()->create(['product_name' => 'Счётчик', 'quantity' => 2, 'price' => 100,
+                'fulfillment_availability_status' => 'awaiting_supply', 'fulfillment_expected_date' => '2026-12-07']);
+            $this->assertSame('KOTLOV: Заказ '.$order->number.' принят. Дату отправки и детали уточнит менеджер.',
+                app(\App\Services\Orders\OrderStatusSmsNotifier::class)->confirmationMessage($order));
+        }
+        Http::assertNothingSent();
+    }
+
+    public function test_pickup_acceptance_does_not_promise_dispatch_or_claim_readiness(): void
+    {
+        $order = $this->order(['delivery_type' => 'pickup', 'planned_delivery_date' => today()->addDays(2)]);
+        $this->assertSame('KOTLOV: Заказ ORD-2026-0010 принят. О готовности к самовывозу сообщим дополнительно.',
+            app(\App\Services\Orders\OrderStatusSmsNotifier::class)->confirmationMessage($order));
+        Http::assertNothingSent();
+    }
+
+    public function test_quick_transfer_preserves_one_acceptance_notice_instead_of_duplicate_stage_sms(): void
+    {
+        Http::fake([self::SMS_URL => Http::response(['sms_id' => 'estimate-test'])]);
+        $order = $this->order(['planned_delivery_date' => today()->addDays(2)]);
+        $order->transitionTo('confirmed');
+        $order->transitionTo('processing');
+        $this->artisan('orders:send-status-sms')->assertSuccessful();
+        $this->artisan('orders:send-status-sms')->assertSuccessful();
+        $notices = Http::recorded(fn (Request $request): bool => str_contains($request['message'], 'Ориентировочная отправка'));
+        $this->assertCount(1, $notices);
+        $this->assertSame('accepted', $order->statusSms()->where('order_status', 'confirmed')->sole()->state);
+        $this->assertSame(0, $order->statusSms()->where('order_status', 'processing')->count());
+    }
+
+    public function test_already_sent_confirmation_is_not_repeated_when_execution_starts(): void
+    {
+        Http::fake([self::SMS_URL => Http::response(['sms_id' => 'estimate-test'])]);
+        $order = $this->order(['planned_delivery_date' => today()->addDays(2)]);
+        $order->transitionTo('confirmed');
+        $this->artisan('orders:send-status-sms')->assertSuccessful();
+        $order->transitionTo('processing');
+        $this->artisan('orders:send-status-sms')->assertSuccessful();
+        $this->assertCount(1, Http::recorded(fn (Request $request): bool => str_contains($request['message'], 'Ориентировочная отправка')));
+        $this->assertSame(0, $order->statusSms()->where('order_status', 'processing')->count());
+    }
+
+    public function test_a_changed_estimate_replaces_the_pending_old_confirmation(): void
+    {
+        Http::fake([self::SMS_URL => Http::response(['sms_id' => 'estimate-test'])]);
+        $order = $this->order(['planned_delivery_date' => today()->addDays(2)]);
+        $order->transitionTo('confirmed');
+        $order->update(['planned_delivery_date' => today()->addDays(3)]);
+        $order->transitionTo('processing');
+        $this->artisan('orders:send-status-sms')->assertSuccessful();
+        $notices = Http::recorded(fn (Request $request): bool => str_contains($request['message'], 'Ориентировочная отправка'));
+        $this->assertCount(1, $notices);
+        $this->assertStringContainsString(today()->addDays(3)->format('d.m'), $notices->first()[0]['message']);
+        $this->assertSame('outdated', $order->statusSms()->where('order_status', 'confirmed')->sole()->state);
+    }
+
+    public function test_legacy_confirmation_does_not_gain_permission_to_send_after_transfer(): void
+    {
+        Http::fake([self::SMS_URL => Http::response(['sms_id' => 'estimate-test'])]);
+        $order = $this->order();
+        DB::table('order_status_sms')->insert(['order_id' => $order->id, 'event_key' => 'legacy-confirmed',
+            'order_status' => 'confirmed', 'message' => 'KOTLOV: '.$order->number.' принят в обработку. Состав и сроки — в письме или у менеджера.',
+            'state' => 'pending', 'created_at' => now(), 'updated_at' => now()]);
+        $order->transitionTo('processing');
+        $this->artisan('orders:send-status-sms')->assertSuccessful();
+        $this->assertSame('outdated', $order->statusSms()->where('event_key', 'legacy-confirmed')->sole()->state);
+        $this->assertCount(0, Http::recorded(fn (Request $request): bool => str_contains($request['message'], 'Состав и сроки')));
     }
 
     private function order(array $overrides = []): Order

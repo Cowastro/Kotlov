@@ -1085,7 +1085,10 @@ class ViewOrder extends ViewRecord
             ->modalHeading('Подтвердить исполнение заказа')->modalWidth(Width::FiveExtraLarge)
             ->modalDescription('Проверьте источник и доступное количество. Недостающие позиции останутся в заказе с ожиданием поступления. После подтверждения можно передать заказ в исполнение.')
             ->modalSubmitActionLabel('Подтвердить исполнение')
-            ->fillForm(fn (): array => ['fingerprint' => app(\App\Services\Orders\WholeOrderFulfillment::class)->fingerprint($this->record)])
+            ->fillForm(fn (): array => [
+                'fingerprint' => app(\App\Services\Orders\WholeOrderFulfillment::class)->fingerprint($this->record),
+                'planned_delivery_date' => $this->record->planned_delivery_date?->format('Y-m-d'),
+            ])
             ->schema([
                 Hidden::make('fingerprint')->required(),
                 Placeholder::make('whole_order_plan')->label('Все позиции заказа')
@@ -1093,11 +1096,22 @@ class ViewOrder extends ViewRecord
                         'plan' => app(\App\Services\Orders\WholeOrderFulfillment::class)->preview($this->record),
                     ])),
                 DatePicker::make('expected_date')->label('Ориентировочное поступление недостающих товаров')->minDate(today())
-                    ->helperText('Укажите только согласованную дату. Если даты нет, клиент увидит «Срок уточняется».'),
+                    ->helperText('Дата поступления на склад. Ориентировочная отправка покупателю указывается отдельно.'),
+                DatePicker::make('planned_delivery_date')->label('Ориентировочная отправка заказа')->minDate(today())->live()
+                    ->visible(fn (): bool => $this->record->delivery_type !== 'pickup')
+                    ->helperText('Плановая дата передачи в доставку. Если не выбрана, дату уточнит менеджер.'),
+                Placeholder::make('confirmation_sms')->label('СМС покупателю')
+                    ->content(function (Get $get): string {
+                        $preview = clone $this->record;
+                        $preview->planned_delivery_date = $get('planned_delivery_date');
+
+                        return app(\App\Services\Orders\OrderStatusSmsNotifier::class)->confirmationMessage($preview);
+                    }),
                 Textarea::make('customer_note')->label('Комментарий клиенту')->rows(2)->maxLength(1000)
                     ->helperText('Этот текст попадёт в письмо и личный кабинет. Входные цены и служебные комментарии не отправляются.'),
             ])->action(function (array $data): void {
-                $result = app(\App\Services\Orders\WholeOrderFulfillment::class)->confirm($this->record, auth()->user(), $data['fingerprint'], $data['expected_date'] ?? null, $data['customer_note'] ?? null);
+                $result = app(\App\Services\Orders\WholeOrderFulfillment::class)->confirm($this->record, auth()->user(), $data['fingerprint'], $data['expected_date'] ?? null, $data['customer_note'] ?? null,
+                    deliveryPlan: ['planned_delivery_date' => $data['planned_delivery_date'] ?? null]);
                 $this->showFulfillmentConfirmation($result);
             });
     }
