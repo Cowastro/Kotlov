@@ -3,6 +3,7 @@
 namespace App\Filament\Resources\Users\Schemas;
 
 use App\Models\User;
+use App\Services\Integrations\OneCBridge\OneCOrderAuthor;
 use Filament\Forms\Components\FileUpload;
 use Filament\Forms\Components\Select;
 use Filament\Forms\Components\TextInput;
@@ -10,6 +11,7 @@ use Filament\Forms\Components\Toggle;
 use Filament\Schemas\Components\Section;
 use Filament\Schemas\Components\Utilities\Get;
 use Filament\Schemas\Schema;
+use Illuminate\Validation\Rule;
 
 class UserForm
 {
@@ -60,6 +62,18 @@ class UserForm
                         Toggle::make('is_active')
                             ->label('Активен')
                             ->default(true),
+
+                        Select::make('onec_user_key')
+                            ->label('Пользователь в 1С')
+                            ->placeholder('Автоматически по имени и фамилии')
+                            ->options(fn (): array => app(OneCOrderAuthor::class)->options())
+                            ->searchable()
+                            ->visible(fn (?User $record): bool => (bool) auth()->user()?->isAdmin() && $record !== null)
+                            ->dehydrated(fn (?User $record): bool => (bool) auth()->user()?->isAdmin() && $record !== null)
+                            ->rules([Rule::exists('onec_references', 'ref_key')->where('kind', 'user')
+                                ->where('deletion_mark', false)->where('is_folder', false)])
+                            ->helperText('Автор документов, отправленных этим сотрудником. При одинаковых ФИО выберите точную запись один раз. В конце указан идентификатор записи 1С.')
+                            ->columnSpanFull(),
                     ]),
 
                 Section::make('Карточка сотрудника CRM')
