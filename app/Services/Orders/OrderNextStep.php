@@ -78,7 +78,10 @@ class OrderNextStep
     {
         if (! OrderResource::canEdit($order)
             || ! in_array($order->status, ['new', 'checking', 'confirmed', 'processing'], true)
-            || ! $order->availabilityConfirmedForAllItems()) {
+            || ! $order->availabilityConfirmedForAllItems()
+            || (FinshopApplication::supports($order) && $order->payment_status === 'pending'
+                && in_array($order->status, ['checking', 'confirmed', 'processing'], true)
+                && app(FinshopPortal::class)->enabled())) {
             return null;
         }
 

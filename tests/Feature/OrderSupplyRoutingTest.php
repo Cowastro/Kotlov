@@ -461,7 +461,7 @@ class OrderSupplyRoutingTest extends TestCase
             ->assertActionVisible('printEvropochtaLabel_address');
     }
 
-    public function test_first_fulfillment_confirmation_starts_availability_check_and_does_not_confirm_the_order(): void
+    public function test_last_available_item_confirmation_confirms_the_order_without_rechecking(): void
     {
         $fixture = $this->fixture();
         $manager = User::factory()->create([
@@ -495,10 +495,11 @@ class OrderSupplyRoutingTest extends TestCase
             ->assertActionDisabled('confirmItemFulfillment');
 
         $order = $fixture['order']->fresh();
-        $this->assertSame('checking', $order->status);
+        $this->assertSame('confirmed', $order->status);
         $this->assertSame($manager->id, $order->manager_id);
-        $this->assertSame('Проверка наличия', $order->status_label);
-        $this->assertSame('К подтверждению наличия', $order->workflowDestination());
+        $this->assertSame('Принят в обработку', $order->status_label);
+        $this->assertTrue($order->availabilityConfirmedForAllItems());
+        $this->assertNotNull($order->availability_confirmed_at);
         $this->assertDatabaseHas('order_status_history', [
             'order_id' => $order->id,
             'user_id' => $manager->id,
@@ -507,7 +508,7 @@ class OrderSupplyRoutingTest extends TestCase
         ]);
     }
 
-    public function test_manager_explicitly_confirms_order_only_after_all_items_are_confirmed(): void
+    public function test_confirming_all_items_skips_repeated_whole_order_confirmation(): void
     {
         $fixture = $this->fixture();
         $manager = User::factory()->create(['role' => 'admin', 'is_active' => true]);
@@ -526,10 +527,8 @@ class OrderSupplyRoutingTest extends TestCase
                 'availability_status' => 'available',
             ])
             ->assertHasNoActionErrors()
-            ->assertActionEnabled('advanceWorkflow')
-            ->assertActionHasLabel('advanceWorkflow', 'Подтвердить заказ клиенту')
-            ->callAction('advanceWorkflow')
-            ->assertHasNoActionErrors();
+            ->assertActionHasLabel('advanceWorkflow', 'Передать в исполнение')
+            ->assertDontSeeHtml('data-order-next-action="advanceWorkflow"');
 
         $order = $fixture['order']->fresh();
         $this->assertSame('confirmed', $order->status);
