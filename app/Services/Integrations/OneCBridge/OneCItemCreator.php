@@ -136,6 +136,44 @@ class OneCItemCreator
         return $templateKey ? OneCItem::query()->where('ref_key', strtolower($templateKey))->value('parent_key') : null;
     }
 
+    /**
+     * The groups to offer before anything is typed: the group of the sample, then the groups of the similar 1C items.
+     *
+     * @return array<string, string>
+     */
+    public function suggestedGroups(Product $product, ?string $templateKey): array
+    {
+        $keys = collect([$this->defaultGroup($product, $templateKey)])
+            ->merge(OneCItem::query()->whereIn('ref_key', collect($this->candidates($product, 8))->pluck('row')->map(self::itemKey(...))->filter()->all())
+                ->pluck('parent_key'))
+            ->filter()->unique()->values();
+        $folders = OneCItem::query()->whereIn('ref_key', $keys->all())->where('is_folder', true)->where('deletion_mark', false)
+            ->get(['ref_key', 'description', 'path'])->keyBy('ref_key');
+
+        return $keys->filter(fn (string $key): bool => $folders->has($key))
+            ->mapWithKeys(fn (string $key): array => [$key => trim(($folders[$key]->path ? $folders[$key]->path.' / ' : '').$folders[$key]->description)])
+            ->all();
+    }
+
+    /**
+     * Samples to offer before anything is typed: the default one and the similar 1C items.
+     *
+     * @return array<string, string>
+     */
+    public function similarTemplates(Product $product): array
+    {
+        $rows = collect($this->candidates($product, 8))->pluck('row');
+        $default = $this->defaultTemplate($product);
+        $options = $default ? [$default => (string) $this->templateLabel($default)] : [];
+        foreach ($rows as $row) {
+            if ($key = self::itemKey($row)) {
+                $options[$key] ??= trim(($row->external_code ? $row->external_code.' · ' : '').$row->name);
+            }
+        }
+
+        return $options;
+    }
+
     public function defaultGroup(Product $product, ?string $templateKey): ?string
     {
         if ($this->isWoodSaunaStove($product)) {
@@ -237,8 +275,11 @@ class OneCItemCreator
         }
 
         return IntegrationProduct::query()->where('integration_source_id', $source->id)
-            ->where(fn ($q) => $q->where('name', 'like', '%'.trim($text).'%')->orWhere('external_code', 'like', trim($text).'%'))
-            ->limit(30)->get(['external_id', 'external_code', 'name'])
+            ->where(fn ($q) => OneCSearch::constrain($q, $text))
+            ->orderByRaw('LENGTH(name)')
+            ->limit(300)->get(['external_id', 'external_code', 'external_sku', 'name'])
+            ->sortByDesc(fn (IntegrationProduct $p): float => OneCSearch::score($p->external_code.' '.$p->external_sku.' '.$p->name, $text))
+            ->take(30)
             ->mapWithKeys(fn (IntegrationProduct $p): array => [self::itemKey($p) => trim(($p->external_code ? $p->external_code.' · ' : '').$p->name)])
             ->filter(fn ($label, $key): bool => (bool) $key)->all();
     }

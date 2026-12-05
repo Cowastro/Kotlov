@@ -150,8 +150,11 @@ class OneCOrderExport
 
         return IntegrationProduct::query()->where('integration_source_id', $source->id)->whereNull('product_id')
             ->where(fn ($q) => $q->whereNull('match_status')->orWhere('match_status', '!=', 'ignored'))
-            ->where(fn ($q) => $q->where('name', 'like', '%'.$text.'%')->orWhere('external_code', 'like', $text.'%')->orWhere('external_sku', 'like', $text.'%'))
-            ->orderBy('name')->limit($limit)->get(['id', 'external_code', 'name', 'stock_quantity'])
+            ->where(fn ($q) => OneCSearch::constrain($q, $text))
+            ->orderByRaw('LENGTH(name)')
+            ->limit(300)->get(['id', 'external_code', 'external_sku', 'name', 'stock_quantity'])
+            ->sortByDesc(fn (IntegrationProduct $p): float => OneCSearch::score($p->external_code.' '.$p->external_sku.' '.$p->name, $text))
+            ->take($limit)
             ->mapWithKeys(fn (IntegrationProduct $p): array => [$p->id => trim(($p->external_code ? $p->external_code.' · ' : '').$p->name
                 .' · остаток '.rtrim(rtrim(number_format((float) $p->stock_quantity, 3, '.', ''), '0'), '.'))])->all();
     }
