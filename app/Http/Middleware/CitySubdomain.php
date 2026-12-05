@@ -63,6 +63,7 @@ class CitySubdomain
             ]
             : $this->contactResolver->resolve($request);
         view()->share('selectedCity', $selected['city']);
+        $request->attributes->set('storefront_city_slug', $selected['city']?->slug ?? 'minsk');
         view()->share('selectedCityName', $selected['city_name']);
         view()->share('cityContact', $selected['contact']);
 

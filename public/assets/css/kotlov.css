@@ -3669,6 +3669,21 @@ body.mobile-catalog-menu-is-open .ai-selector__assistance-menu { display: none !
 .online-order-promo__code span { color:#bbb; font-size:12px; margin-right:5px; }
 .online-order-promo__code strong { letter-spacing:.08em; }
 .online-order-promo__code.is-copied { border-color:#fff; background:#fff; color:#151515; }
+.online-order-promo--after-hours { background:#173d35; border-bottom:3px solid #e6b951; }
+.online-order-promo--after-hours .online-order-promo__inner { justify-content:space-between; gap:24px; padding-top:16px; padding-bottom:16px; }
+.online-order-promo--after-hours .online-order-promo__text { display:grid; gap:5px; }
+.online-order-promo--after-hours .online-order-promo__text strong { font-size:clamp(18px,2vw,24px); line-height:1.2; }
+.online-order-promo--after-hours .online-order-promo__text span { color:#fff; font-size:14px; }
+.online-order-promo--after-hours .online-order-promo__text small { color:#d5e6df; font-size:12px; line-height:1.45; }
+.online-order-promo--after-hours .online-order-promo__code { display:grid; gap:3px; justify-items:center; min-width:155px; border:0; border-radius:12px; background:#f6cb68; color:#183e35; padding:12px 20px; }
+.online-order-promo--after-hours .online-order-promo__code span { display:block; margin:0; color:inherit; font-size:11px; }
+.online-order-promo--after-hours .online-order-promo__code strong { font-size:19px; }
+.online-order-promo--after-hours .online-order-promo__code small { font-size:12px; }
+@media(max-width:767px) {
+    .online-order-promo--after-hours .online-order-promo__inner { align-items:flex-start; flex-direction:column; gap:12px; padding-top:14px; padding-bottom:14px; }
+    .online-order-promo--after-hours .online-order-promo__text span { font-size:13px; }
+    .online-order-promo--after-hours .online-order-promo__code { grid-template-columns:auto auto auto; align-items:center; gap:10px; min-width:0; width:100%; padding:10px 12px; }
+}
 
 @media (max-width:767px) {
     .online-order-promo__inner { justify-content:space-between; gap:10px; min-height:58px; }

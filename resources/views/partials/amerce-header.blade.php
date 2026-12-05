@@ -34,7 +34,11 @@
                     ];
                 @endphp
                 @if($cityContact['online_only'] ?? false)
+                    @if(app(\App\Services\AfterHoursOnline::class)->active())
+                    <a href="{{ route('cart') }}" class="site-topbar__phone text-white" title="Менеджер подтвердит заказ в рабочее время">Заказы только онлайн</a>
+                    @else
                     <span class="site-topbar__phone text-white" title="Менеджер подтвердит заказ в рабочее время">Заказы только онлайн</span>
+                    @endif
                 @else
                     <a href="tel:{{ $headerPhone['href'] }}" class="site-topbar__phone text-white">
                         {{ $headerPhone['display'] }}

@@ -102,7 +102,10 @@ class CheckoutController extends Controller
         $selectedPayment = in_array($requestedPayment, $checkoutPaymentMethods, true)
             ? $requestedPayment
             : null;
-        $couponCode = session('cart_coupon');
+        $couponCode = $couponService->codeForRetailCart(session('cart_coupon'), $cart);
+        if ($couponCode && ! session('cart_coupon')) {
+            session(['cart_coupon' => $couponCode]);
+        }
         if ($couponService->isOnlineOrderDiscountCode($couponCode)
             && $couponService->onlineOrderDiscountSubtotal($cart) <= 0) {
             session()->forget('cart_coupon');
@@ -396,7 +399,10 @@ class CheckoutController extends Controller
         }
 
         $subtotal = $this->calcSubtotal($cart);
-        $couponCode = session('cart_coupon');
+        $couponCode = $couponService->codeForRetailCart(session('cart_coupon'), $cart);
+        if ($couponCode && ! session('cart_coupon')) {
+            session(['cart_coupon' => $couponCode]);
+        }
         if ($couponService->isOnlineOrderDiscountCode($couponCode)
             && $couponService->onlineOrderDiscountSubtotal($cart) <= 0) {
             session()->forget('cart_coupon');
@@ -463,6 +469,9 @@ class CheckoutController extends Controller
             }
 
             $finalQuote = $couponService->quoteForCart($lockedCoupon?->code, $cart);
+            if ($lockedCoupon && ! $finalQuote['valid']) {
+                return null;
+            }
             $discount = $finalQuote['discount'];
             $total = round($subtotal - $discount + $deliveryPrice, 2);
             $termsSnapshot = $b2bCheckout['terms_snapshot'];

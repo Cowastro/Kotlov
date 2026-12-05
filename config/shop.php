@@ -55,6 +55,21 @@ return [
         ],
     ],
 
+    'after_hours_online' => [
+        'enabled' => false,
+        'city_slug' => 'minsk',
+        'operator_unp' => '193265863',
+        'timezone' => 'Europe/Minsk',
+        'working_hours' => [
+            1 => ['09:00', '18:00'],
+            2 => ['09:00', '18:00'],
+            3 => ['09:00', '18:00'],
+            4 => ['09:00', '18:00'],
+            5 => ['09:00', '17:00'],
+        ],
+        'schedule_label' => 'Пн–Чт 9:00–18:00, Пт 9:00–17:00 (Минск)',
+    ],
+
     // Операционные пороги для очереди менеджера.
     'order_management' => [
         'minimum_margin_percent' => 10,
