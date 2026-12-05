@@ -7,6 +7,7 @@ use App\Models\Order;
 use App\Models\Supplier;
 use App\Models\User;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Validator;
 use Illuminate\Validation\ValidationException;
 
 class WholeOrderFulfillment
@@ -62,12 +63,12 @@ class WholeOrderFulfillment
         })->all();
     }
 
-    public function confirm(Order $order, User $actor, string $fingerprint, ?string $expectedDate = null, ?string $customerNote = null, bool $requireOwnStock = false): array
+    public function confirm(Order $order, User $actor, string $fingerprint, ?string $expectedDate = null, ?string $customerNote = null, bool $requireOwnStock = false, array $deliveryPlan = []): array
     {
         $actor = $actor->fresh();
         abort_unless($actor?->is_active && $actor->isManager(), 403);
         $warning = null;
-        $order = DB::transaction(function () use ($order, $actor, $fingerprint, $expectedDate, $customerNote, $requireOwnStock, &$warning) {
+        $order = DB::transaction(function () use ($order, $actor, $fingerprint, $expectedDate, $customerNote, $requireOwnStock, $deliveryPlan, &$warning) {
             $locked = Order::lockForUpdate()->findOrFail($order->id);
             if (! in_array($locked->status, ['new', 'checking', 'confirmed'], true) || $locked->archived_at) {
                 throw ValidationException::withMessages(['fingerprint' => 'Заказ уже передан в исполнение или закрыт. Обновите страницу.']);
@@ -82,6 +83,10 @@ class WholeOrderFulfillment
             $plan = $this->preview($locked);
             if ($requireOwnStock && ! $this->isOwnStockPlan($plan)) {
                 throw ValidationException::withMessages(['fingerprint' => 'Данные склада изменились. Откройте подтверждение исполнения заново и проверьте позиции.']);
+            }
+            if ($locked->delivery_type !== 'pickup' && array_key_exists('planned_delivery_date', $deliveryPlan)) {
+                $dates = Validator::make($deliveryPlan, ['planned_delivery_date' => ['nullable', 'date_format:Y-m-d', 'after_or_equal:today']])->validate();
+                $locked->update(['planned_delivery_date' => $dates['planned_delivery_date'] ?: null]);
             }
             foreach ($plan as $row) {
                 $item = $row['item'];

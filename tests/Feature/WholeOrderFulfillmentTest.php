@@ -140,6 +140,45 @@ class WholeOrderFulfillmentTest extends TestCase
         return [$actor, $order, $first];
     }
 
+    public function test_confirmation_saves_dispatch_date_separately_from_arrival_and_previews_the_sms(): void
+    {
+        [$actor, , $order] = $this->fixture();
+        $this->travelTo(new \DateTimeImmutable('2026-12-05T10:00:00+03:00'));
+        $order->update(['delivery_type' => 'courier']);
+        config(['services.sms_by.enabled' => true, 'services.sms_by.token' => 'test-token', 'services.sms_by.alphaname_id' => '42']);
+        \Illuminate\Support\Facades\Http::preventStrayRequests();
+        Filament::setCurrentPanel(Filament::getPanel('admin'));
+        $component = Livewire::actingAs($actor)->test(ViewOrder::class, ['record' => $order->id])
+            ->mountAction('confirmFulfillment')
+            ->setActionData(['fingerprint' => app(WholeOrderFulfillment::class)->fingerprint($order),
+                'expected_date' => '2026-12-07', 'planned_delivery_date' => '2026-12-09']);
+        $schema = $component->instance()->getSchema($component->instance()->getMountedActionSchemaName());
+        $preview = collect($schema->getComponents())->first(fn ($field): bool => $field instanceof \Filament\Forms\Components\Placeholder && $field->getName() === 'confirmation_sms');
+        $this->assertStringContainsString('Ориентировочная отправка — 09.12.', $preview->getContent());
+        $component->callMountedAction()->assertHasNoActionErrors();
+        $this->assertSame('2026-12-09', $order->fresh()->planned_delivery_date->format('Y-m-d'));
+        $this->assertSame('2026-12-07', $order->items()->orderBy('id')->skip(1)->first()->fulfillment_expected_date->format('Y-m-d'));
+        $this->assertStringContainsString('Ориентировочная отправка — 09.12.', $order->statusSms()->where('order_status', 'confirmed')->sole()->message);
+        \Illuminate\Support\Facades\Http::assertNothingSent();
+    }
+
+    public function test_past_dispatch_date_rejects_confirmation_without_partial_writes(): void
+    {
+        [$actor, , $order] = $this->fixture();
+        $order->update(['delivery_type' => 'courier']);
+        $service = app(WholeOrderFulfillment::class);
+        try {
+            $service->confirm($order, $actor, $service->fingerprint($order), deliveryPlan: ['planned_delivery_date' => today()->subDay()->format('Y-m-d')]);
+            $this->fail('A past dispatch date was accepted');
+        } catch (ValidationException $exception) {
+            $this->assertArrayHasKey('planned_delivery_date', $exception->errors());
+        }
+        $this->assertSame('new', $order->fresh()->status);
+        $this->assertNull($order->fresh()->planned_delivery_date);
+        $this->assertSame(0, $order->items()->whereNotNull('fulfillment_confirmed_at')->count());
+        Mail::assertNothingQueued();
+    }
+
     public function test_own_stock_is_confirmed_by_one_click_without_a_modal_or_creating_one_c_documents(): void
     {
         [$actor, $order, $item] = $this->ownStockOrder();

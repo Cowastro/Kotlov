@@ -2,6 +2,7 @@
 
 namespace App\Services\Orders;
 
+use App\Filament\Resources\Orders\OrderResource;
 use App\Models\Order;
 use App\Models\OrderStatusSms;
 use App\Services\SmsByClient;
@@ -15,6 +16,19 @@ final class OrderStatusSmsNotifier
 
     public function __construct(private readonly SmsByClient $sms) {}
 
+    public function confirmationMessage(Order $order): string
+    {
+        $message = 'KOTLOV: Заказ '.$order->number.' принят.';
+        if ($order->delivery_type === 'pickup') {
+            return $message.' О готовности к самовывозу сообщим дополнительно.';
+        }
+        if ($order->planned_delivery_date && ! $order->planned_delivery_date->lt(today())) {
+            return $message.' Ориентировочная отправка — '.$order->planned_delivery_date->format('d.m').'. Детали уточнит менеджер.';
+        }
+
+        return $message.' Дату отправки и детали уточнит менеджер.';
+    }
+
     public function record(Order $order, string $status, string $eventKey): void
     {
         if ($order->is_internal || ! $this->sms->configuredForSms() || str_starts_with($order->number, 'DBY-')) {
@@ -24,8 +38,7 @@ final class OrderStatusSmsNotifier
         $text = match ($status) {
             'new' => 'принят.',
             'checking' => 'проверяем наличие.',
-            'confirmed' => 'принят в обработку. Состав и сроки — в письме или у менеджера.',
-            'processing' => 'комплектация.',
+            'confirmed', 'processing' => '',
             'waiting_payment' => 'ожидает оплаты.',
             'paid' => 'оплачен.',
             'shipped' => $order->isOneCOrderShipped() ? 'отгружен.' : ($order->delivery_type === 'pickup' ? 'готов к самовывозу.' : 'передан в доставку.'),
@@ -39,6 +52,14 @@ final class OrderStatusSmsNotifier
         }
 
         $message = 'KOTLOV: '.$order->number.' '.$text;
+        if (in_array($status, ['confirmed', 'processing'], true)) {
+            $message = $this->confirmationMessage($order);
+            // Acceptance remains relevant while the manager transfers the order into execution.
+            if ($status === 'processing' && $order->statusSms()->where('order_status', 'confirmed')
+                ->where('message', $message)->whereIn('state', ['pending', 'accepted', 'delivered', 'unconfirmed'])->exists()) {
+                return;
+            }
+        }
         if ($status === 'shipped' && $order->delivery_type === 'pickup') {
             $message = 'KOTLOV: '.$order->pickupReadyMessage();
         }
@@ -73,7 +94,7 @@ final class OrderStatusSmsNotifier
     /** Provider read only: never queues or resends a message. */
     public function checkDelivery(Order $order): string
     {
-        abort_unless(\App\Filament\Resources\Orders\OrderResource::canEdit($order), 403);
+        abort_unless(OrderResource::canEdit($order), 403);
         $message = $order->statusSms()->whereNotNull('sms_id')->where('order_status', '!=', 'customer_review')
             ->whereIn('state', ['accepted', 'delivered'])->latest('id')->first();
         if (! $message) {
@@ -111,7 +132,12 @@ final class OrderStatusSmsNotifier
     private function send(OrderStatusSms $message): bool
     {
         $stage = $message->order_status;
+        $acceptanceStillCurrent = $stage === 'confirmed' && $message->order?->status === 'processing'
+            && str_starts_with($message->message, 'KOTLOV: Заказ ')
+            && ! $message->order->statusSms()->where('order_status', 'processing')->where('id', '>', $message->id)
+                ->whereIn('state', ['pending', 'accepted', 'delivered', 'unconfirmed'])->exists();
         if (array_key_exists($stage, Order::STATUSES) && $stage !== $message->order?->status
+            && ! $acceptanceStillCurrent
             && ! ($stage === 'new' && in_array($message->order?->status, ['new', 'checking', 'confirmed', 'processing'], true))) {
             OrderStatusSms::whereKey($message->id)->where('state', 'pending')->update(['state' => 'outdated']);
 
