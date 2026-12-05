@@ -12,9 +12,11 @@
     <div class="container online-order-promo__inner">
         <div class="online-order-promo__text">
             @if($afterHoursOnline)
-            <strong>−3% за самостоятельный заказ онлайн</strong>
-            <span>Вы оформляете заказ без менеджера — мы экономим время на оформлении и снижаем вашу цену.</span>
-            <small>ONLINE3 применяется в корзине автоматически к участвующим товарам. Заказ обработаем в рабочее время.</small>
+            <strong class="online-order-promo__title-full">−3% за самостоятельный заказ онлайн</strong>
+            <strong class="online-order-promo__title-compact">−3% за онлайн-заказ</strong>
+            <span class="online-order-promo__details-full">Вы оформляете заказ без менеджера — мы экономим время на оформлении и снижаем вашу цену.</span>
+            <small class="online-order-promo__details-full">ONLINE3 применяется в корзине автоматически к участвующим товарам. Заказ обработаем в рабочее время.</small>
+            <small class="online-order-promo__details-compact">Скидка в корзине на участвующие товары</small>
             @else
             <strong>Специальные условия онлайн</strong>
             <span>Оформляйте через корзину в любое время — итоговая стоимость рассчитывается в корзине. Условия зависят от товара.</span>
