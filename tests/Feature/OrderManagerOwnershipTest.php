@@ -158,7 +158,8 @@ class OrderManagerOwnershipTest extends TestCase
         $request = $this->request($order, $owner);
         $original = $this->thread($request);
         CrmMailMessage::create(['thread_id' => $original->id, 'mailbox_id' => $original->mailbox_id,
-            'direction' => 'outgoing', 'text_body' => 'Уже отправлено', 'sent_at' => now()]);
+            'direction' => 'outgoing', 'from_email' => 'order@kotlov.by', 'subject' => 'Тест',
+            'to' => [['email' => 'supplier@example.test']], 'text_body' => 'Уже отправлено', 'sent_at' => now()]);
         $duplicate = $this->thread($request);
         $this->expectException(RuntimeException::class);
         $this->expectExceptionMessage('Повторная отправка запрещена');
