@@ -68,7 +68,9 @@ class OrderConfirmedAvailabilityNextStepTest extends TestCase
             ->callInfolistAction('items.0.supply_supplier', 'assignItemSupplier', [
                 'fulfillment_route' => 'supplier_purchase', 'supplier_id' => $this->supplier->id,
                 'availability_status' => 'available', 'purchase_price' => 38.25, 'request_reserve_now' => false,
-            ])->assertHasNoInfolistActionErrors();
+            ])->assertHasNoInfolistActionErrors()
+            ->assertSeeHtml('data-order-next-action="openNextCatalogStep"')
+            ->assertDontSeeHtml('data-order-next-action="advanceWorkflow"');
 
         $this->assertSame('confirmed', $this->order->fresh()->status);
         $this->assertSame('Наличие подтверждено', $this->order->fresh()->customerStatusLabel());

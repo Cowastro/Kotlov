@@ -423,7 +423,7 @@ class OrderInfolist
                                                         ->rows(3)
                                                         ->maxLength(2000),
                                                 ])
-                                                ->action(function (OrderItem $record, array $data): void {
+                                                ->action(function (OrderItem $record, array $data, $livewire): void {
                                                     $supplier = filled($data['supplier_id'] ?? null)
                                                         ? Supplier::query()->with('crmCounterparty.contactPoints')->findOrFail($data['supplier_id'])
                                                         : null;
@@ -457,6 +457,7 @@ class OrderInfolist
 
                                                     app(\App\Services\Orders\OrderAvailabilityConfirmation::class)
                                                         ->confirmIfAvailable($record->order, auth()->user());
+                                                    $livewire->getRecord()->refresh();
 
                                                     if ($sendReserve) {
                                                         try {
