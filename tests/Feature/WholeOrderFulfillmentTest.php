@@ -124,10 +124,71 @@ class WholeOrderFulfillmentTest extends TestCase
         [$actor, , $order] = $this->fixture();
         Filament::setCurrentPanel(Filament::getPanel('admin'));
         Livewire::actingAs($actor)->test(ViewOrder::class, ['record' => $order->id])
-            ->assertActionHasLabel('confirmFulfillment', 'Принять весь заказ')
+            ->assertActionHasLabel('confirmFulfillment', 'Подтвердить исполнение')
             ->mountAction('confirmFulfillment')->callMountedAction()->assertHasNoActionErrors();
         $this->assertSame(4, $order->items()->whereNotNull('fulfillment_confirmed_at')->count());
         $this->assertSame('confirmed', $order->fresh()->status);
+    }
+
+    private function ownStockOrder(): array
+    {
+        [$actor, , $order] = $this->fixture();
+        $first = $order->items()->orderBy('id')->first();
+        $order->items()->where('id', '!=', $first->id)->delete();
+        OneCItem::where('ref_key', $first->integrationProduct->external_id)->update(['cost_net' => 85, 'cost_gross' => 102]);
+
+        return [$actor, $order, $first];
+    }
+
+    public function test_own_stock_is_confirmed_by_one_click_without_a_modal_or_creating_one_c_documents(): void
+    {
+        [$actor, $order, $item] = $this->ownStockOrder();
+        Filament::setCurrentPanel(Filament::getPanel('admin'));
+        $this->assertTrue(app(WholeOrderFulfillment::class)->canConfirmFromOwnStock($order));
+        $component = Livewire::actingAs($actor)->test(ViewOrder::class, ['record' => $order->id]);
+        $component->assertActionHasLabel('confirmFulfillment', 'Подтвердить исполнение');
+        $this->assertFalse($component->instance()->getAction('confirmFulfillment')->shouldOpenModal());
+        $component->callAction('confirmFulfillment')->assertHasNoActionErrors();
+        $component->assertActionHidden('confirmFulfillment');
+        $this->assertSame('advanceWorkflow', $component->instance()->nextStepAction()?->getName());
+        $this->assertSame('Передать в исполнение', $component->instance()->nextStepAction()?->getLabel());
+        $this->assertSame('confirmed', $order->fresh()->status);
+        $this->assertSame($actor->id, $item->fresh()->fulfillment_confirmed_by);
+        $this->assertSame('own_stock', $item->fresh()->fulfillment_route);
+        $this->assertSame('available', $item->fresh()->fulfillment_availability_status);
+        $this->assertSame('102.00', $item->fresh()->fulfillment_purchase_price);
+        $this->assertNotNull($item->fresh()->fulfillment_confirmed_at);
+        $this->assertSame(0, OneCAgentTask::where('type', 'onec_order')->count());
+        $this->assertSame(1, $order->fulfillmentHistory()->count());
+        Mail::assertQueuedCount(1);
+    }
+
+    public function test_quick_confirmation_rechecks_stock_and_rolls_back_if_it_has_been_used(): void
+    {
+        [$actor, $order, $item] = $this->ownStockOrder();
+        $service = app(WholeOrderFulfillment::class);
+        $this->assertTrue($service->canConfirmFromOwnStock($order));
+        OneCItem::where('ref_key', $item->integrationProduct->external_id)->update(['stock_reserved' => 10]);
+        IntegrationProduct::where('id', $item->integration_product_id)->update(['stock_quantity' => 0]);
+        $this->assertFalse($service->canConfirmFromOwnStock($order->fresh()));
+        try {
+            $service->confirm($order, $actor, $service->fingerprint($order), requireOwnStock: true);
+            $this->fail('A shortage must not be silently accepted by the quick action.');
+        } catch (ValidationException $exception) {
+            $this->assertArrayHasKey('fingerprint', $exception->errors());
+        }
+        $this->assertNull($item->fresh()->fulfillment_confirmed_at);
+        $this->assertSame('new', $order->fresh()->status);
+        $this->assertSame(0, $order->fulfillmentHistory()->count());
+        Mail::assertNothingQueued();
+    }
+
+    public function test_missing_cost_keeps_the_detailed_confirmation(): void
+    {
+        [$actor, $order, $item] = $this->ownStockOrder();
+        $service = app(WholeOrderFulfillment::class);
+        OneCItem::where('ref_key', $item->integrationProduct->external_id)->update(['cost_gross' => null]);
+        $this->assertFalse($service->canConfirmFromOwnStock($order->fresh()));
     }
 
     public function test_entire_order_waits_for_supply_then_ships_from_one_c_without_extra_manager_steps(): void

@@ -571,7 +571,9 @@ class OrderInfolist
                                                 $record->fulfillment_supplier_name
                                                     ?: ($record->fulfillment_route === 'own_stock' ? 'Собственный склад' : null),
                                                 $price,
-                                                $record->fulfillmentAvailabilityLabel(),
+                                                $record->fulfillment_confirmed_at
+                                                    ? $record->fulfillmentAvailabilityLabel()
+                                                    : 'Исполнение ещё не подтверждено',
                                                 $record->fulfillment_confirmed_at
                                                     ? 'подтвердил '.($record->fulfillmentConfirmedBy?->name ?? 'система')
                                                         .' · '.$record->fulfillment_confirmed_at->timezone('Europe/Minsk')->format('d.m.Y H:i')
@@ -579,8 +581,8 @@ class OrderInfolist
                                             ])->filter()->implode(' · ');
                                         })
                                         ->badge()
-                                        ->color(fn ($record): string => $record->fulfillment_route ? 'success' : 'warning')
-                                        ->icon(fn ($record): string => $record->fulfillment_route
+                                        ->color(fn ($record): string => $record->fulfillment_confirmed_at ? 'success' : ($record->fulfillment_route ? 'info' : 'warning'))
+                                        ->icon(fn ($record): string => $record->fulfillment_confirmed_at
                                             ? 'heroicon-o-check-circle'
                                             : 'heroicon-o-exclamation-triangle'),
 

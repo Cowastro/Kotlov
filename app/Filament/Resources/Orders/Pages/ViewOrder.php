@@ -1057,19 +1057,37 @@ class ViewOrder extends ViewRecord
 
     private function confirmFulfillmentAction(): Action
     {
-        return Action::make('confirmFulfillment')->label('Принять весь заказ')
+        $action = Action::make('confirmFulfillment')->label('Подтвердить исполнение')
             ->icon('heroicon-o-check-badge')->color('primary')
             ->extraAttributes(['class' => 'order-view-action order-view-action--primary'])
             ->authorize(fn (): bool => OrderResource::canEdit($this->record))
             ->disabled(fn (): bool => ! $this->record->needsFulfillmentConfirmation())
-            ->visible(fn (): bool => $this->record->needsFulfillmentConfirmation() && in_array($this->record->status, ['new', 'checking', 'confirmed'], true))
-            ->requiresConfirmation()
-            ->modalHeading('План исполнения всего заказа')->modalWidth(Width::FiveExtraLarge)
-            ->modalDescription('Все позиции, включая ожидаемые, останутся в заказе. Сначала подтвердите заказ, затем передайте в исполнение и согласуйте доставку. Оформление в 1С выполняется отдельным шагом после подготовки доставки.')
-            ->modalSubmitActionLabel('Принять заказ')
+            ->visible(fn (): bool => $this->record->needsFulfillmentConfirmation() && in_array($this->record->status, ['new', 'checking', 'confirmed'], true));
+
+        if ($this->record->needsFulfillmentConfirmation() && in_array($this->record->status, ['new', 'checking', 'confirmed'], true)
+            && app(\App\Services\Orders\WholeOrderFulfillment::class)->canConfirmFromOwnStock($this->record)) {
+            return $action->action(function (): void {
+                $service = app(\App\Services\Orders\WholeOrderFulfillment::class);
+                try {
+                    $result = $service->confirm($this->record, auth()->user(), $service->fingerprint($this->record), requireOwnStock: true);
+                } catch (ValidationException $exception) {
+                    $this->reloadRecord();
+                    Notification::make()->warning()->title('Проверьте исполнение заказа')
+                        ->body(collect($exception->errors())->flatten()->first())->persistent()->send();
+
+                    return;
+                }
+                $this->showFulfillmentConfirmation($result);
+            });
+        }
+
+        return $action->requiresConfirmation()
+            ->modalHeading('Подтвердить исполнение заказа')->modalWidth(Width::FiveExtraLarge)
+            ->modalDescription('Проверьте источник и доступное количество. Недостающие позиции останутся в заказе с ожиданием поступления. После подтверждения можно передать заказ в исполнение.')
+            ->modalSubmitActionLabel('Подтвердить исполнение')
             ->fillForm(fn (): array => ['fingerprint' => app(\App\Services\Orders\WholeOrderFulfillment::class)->fingerprint($this->record)])
             ->schema([
-                \Filament\Forms\Components\Hidden::make('fingerprint')->required(),
+                Hidden::make('fingerprint')->required(),
                 Placeholder::make('whole_order_plan')->label('Все позиции заказа')
                     ->content(fn () => view('filament.resources.orders.whole-fulfillment-preview', [
                         'plan' => app(\App\Services\Orders\WholeOrderFulfillment::class)->preview($this->record),
@@ -1080,13 +1098,21 @@ class ViewOrder extends ViewRecord
                     ->helperText('Этот текст попадёт в письмо и личный кабинет. Входные цены и служебные комментарии не отправляются.'),
             ])->action(function (array $data): void {
                 $result = app(\App\Services\Orders\WholeOrderFulfillment::class)->confirm($this->record, auth()->user(), $data['fingerprint'], $data['expected_date'] ?? null, $data['customer_note'] ?? null);
-                $this->reloadRecord();
-                $notification = Notification::make()->title('Весь заказ принят в обработку')
-                    ->body(($result['notified'] ? 'Клиенту подготовлено письмо по всем позициям. ' : 'Позиции сохранены. ').($result['reservation_warning'] ?? 'Заявка на резерв подготовлена.'));
-                if ($result['reservation_warning']) $notification->warning()->persistent();
-                else $notification->success();
-                $notification->send();
+                $this->showFulfillmentConfirmation($result);
             });
+    }
+
+    private function showFulfillmentConfirmation(array $result): void
+    {
+        $this->reloadRecord();
+        $notification = Notification::make()->title('Исполнение заказа подтверждено')
+            ->body(($result['notified'] ? 'Клиенту подготовлено письмо по всем позициям. ' : 'Позиции сохранены. ').($result['reservation_warning'] ?? 'Следующий шаг — передать заказ в исполнение.'));
+        if ($result['reservation_warning']) {
+            $notification->warning()->persistent();
+        } else {
+            $notification->success();
+        }
+        $notification->send();
     }
 
     private function confirmSingleFulfillmentAction(): Action

@@ -144,7 +144,7 @@
                 </x-filament::badge></p>
             @endforeach
             </div>
-            @if (! isset($fulfillmentStep) && ! $preparingDelivery && ! $checkingFinshop && ! $creatingFinshop && ! empty($onecHint) && ! str_contains($order->workflowNextStep(), $onecHint))
+            @if (! isset($fulfillmentStep) && ! $order->needsFulfillmentConfirmation() && ! $preparingDelivery && ! $checkingFinshop && ! $creatingFinshop && ! empty($onecHint) && ! str_contains($order->workflowNextStep(), $onecHint))
                 <p>{{ $onecHint }}</p>
             @endif
             @endunless

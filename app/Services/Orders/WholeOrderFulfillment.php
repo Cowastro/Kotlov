@@ -2,6 +2,7 @@
 
 namespace App\Services\Orders;
 
+use App\Models\OneCItem;
 use App\Models\Order;
 use App\Models\Supplier;
 use App\Models\User;
@@ -10,6 +11,19 @@ use Illuminate\Validation\ValidationException;
 
 class WholeOrderFulfillment
 {
+    public function canConfirmFromOwnStock(Order $order): bool
+    {
+        return $this->isOwnStockPlan($this->preview($order));
+    }
+
+    private function isOwnStockPlan(array $plan): bool
+    {
+        return $plan !== [] && collect($plan)->every(fn (array $row): bool => $row['route'] === 'own_stock'
+            && $row['available'] !== null && $row['available'] >= $row['item']->quantity
+            && in_array($row['status'], ['available', 'reserved'], true)
+            && (float) $row['price'] > 0);
+    }
+
     public function fingerprint(Order $order): string
     {
         return hash('sha256', $order->items()->orderBy('id')->get(['id', 'product_id', 'product_name', 'product_sku', 'quantity', 'price'])->toJson());
@@ -40,7 +54,7 @@ class WholeOrderFulfillment
             return ['item' => $item, 'route' => $defaults['fulfillment_route'] ?: 'clarifying',
                 'supplier_id' => $defaults['supplier_id'], 'price' => $defaults['purchase_price'],
                 'own_cost_label' => $defaults['fulfillment_route'] === 'own_stock'
-                    ? ($offer['own_cost_label'] ?? \App\Models\OneCItem::grossCostLabel(null))
+                    ? ($offer['own_cost_label'] ?? OneCItem::grossCostLabel(null))
                     : null,
                 'available' => $available, 'missing' => $available === null ? null : $item->quantity - $available,
                 'status' => $item->fulfillment_confirmed_at ? $item->fulfillment_availability_status : $status,
@@ -48,12 +62,12 @@ class WholeOrderFulfillment
         })->all();
     }
 
-    public function confirm(Order $order, User $actor, string $fingerprint, ?string $expectedDate = null, ?string $customerNote = null): array
+    public function confirm(Order $order, User $actor, string $fingerprint, ?string $expectedDate = null, ?string $customerNote = null, bool $requireOwnStock = false): array
     {
         $actor = $actor->fresh();
         abort_unless($actor?->is_active && $actor->isManager(), 403);
         $warning = null;
-        $order = DB::transaction(function () use ($order, $actor, $fingerprint, $expectedDate, $customerNote, &$warning) {
+        $order = DB::transaction(function () use ($order, $actor, $fingerprint, $expectedDate, $customerNote, $requireOwnStock, &$warning) {
             $locked = Order::lockForUpdate()->findOrFail($order->id);
             if (! in_array($locked->status, ['new', 'checking', 'confirmed'], true) || $locked->archived_at) {
                 throw ValidationException::withMessages(['fingerprint' => 'Заказ уже передан в исполнение или закрыт. Обновите страницу.']);
@@ -65,12 +79,16 @@ class WholeOrderFulfillment
             if (! $locked->items()->exists()) {
                 throw ValidationException::withMessages(['fingerprint' => 'В заказе нет позиций.']);
             }
-            foreach ($this->preview($locked) as $row) {
+            $plan = $this->preview($locked);
+            if ($requireOwnStock && ! $this->isOwnStockPlan($plan)) {
+                throw ValidationException::withMessages(['fingerprint' => 'Данные склада изменились. Откройте подтверждение исполнения заново и проверьте позиции.']);
+            }
+            foreach ($plan as $row) {
                 $item = $row['item'];
                 if (! $item->fulfillment_confirmed_at) {
                     $supplier = $row['supplier_id'] ? Supplier::where('is_active', true)->find($row['supplier_id']) : null;
                     app(OrderItemFulfillmentManager::class)->confirm($item, $supplier || $row['route'] === 'own_stock' ? $row['route'] : 'clarifying',
-                        $supplier, $actor, 'Принят весь заказ. Резервирование по мере поступления.', $row['price'], $row['status'], useOwnStockSnapshot: false);
+                        $supplier, $actor, 'Исполнение подтверждено. Резервирование по мере поступления.', $row['price'], $row['status'], useOwnStockSnapshot: false);
                     $item->forceFill(['fulfillment_available_quantity' => $row['available'],
                         'fulfillment_expected_date' => in_array($row['status'], ['partial', 'awaiting_supply', 'clarifying'], true) ? $expectedDate : null])->save();
                 }

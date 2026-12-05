@@ -12,7 +12,7 @@
             .whole-plan-quantities dd { margin: 4px 0 0; font-weight: 600; }
         }
     </style>
-    <p>Позиций: <strong>{{ count($plan) }}</strong>. Свободный остаток проверяется повторно при принятии заказа; фактический резерв подтверждает 1С.</p>
+    <p>Позиций: <strong>{{ count($plan) }}</strong>. Свободный остаток проверяется повторно при подтверждении исполнения; фактический резерв подтверждает 1С.</p>
     <div class="whole-plan-mobile">
         @foreach($plan as $row)
             <article class="whole-plan-card">
@@ -23,7 +23,7 @@
                     <div><dt>Доступно</dt><dd>{{ $row['available'] ?? 'Уточняется' }}</dd></div>
                     <div><dt>Ожидается</dt><dd>{{ $row['missing'] ?? 'Уточняется' }}</dd></div>
                 </dl>
-                <div>{{ \App\Models\OrderItem::FULFILLMENT_AVAILABILITY_STATUSES[$row['status']] ?? 'Уточняется' }}</div>
+                <div>{{ ! $row['item']->fulfillment_confirmed_at && $row['route'] === 'own_stock' && $row['status'] === 'available' ? 'Есть на нашем складе' : (\App\Models\OrderItem::FULFILLMENT_AVAILABILITY_STATUSES[$row['status']] ?? 'Уточняется') }}</div>
                 <div class="whole-plan-source">{{ $row['source'] }}</div>
                 @if($row['own_cost_label']) <div>{{ $row['own_cost_label'] }}</div> @endif
             </article>
@@ -37,7 +37,7 @@
                 <tr style="border-top:1px solid #7775">
                     <td style="padding:10px 8px;max-width:350px">{{ $row['item']->product_name }}<br><small>{{ $row['item']->product_sku }}</small></td>
                     <td>{{ $row['item']->quantity }}</td><td>{{ $row['available'] ?? 'Уточняется' }}</td><td>{{ $row['missing'] ?? 'Уточняется' }}</td>
-                    <td>{{ \App\Models\OrderItem::FULFILLMENT_AVAILABILITY_STATUSES[$row['status']] ?? 'Уточняется' }}<br><small>{{ $row['source'] }}</small>
+                    <td>{{ ! $row['item']->fulfillment_confirmed_at && $row['route'] === 'own_stock' && $row['status'] === 'available' ? 'Есть на нашем складе' : (\App\Models\OrderItem::FULFILLMENT_AVAILABILITY_STATUSES[$row['status']] ?? 'Уточняется') }}<br><small>{{ $row['source'] }}</small>
                         @if($row['own_cost_label']) <div>{{ $row['own_cost_label'] }}</div> @endif
                     </td>
                 </tr>
