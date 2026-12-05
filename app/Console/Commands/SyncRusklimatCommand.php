@@ -40,7 +40,7 @@ class SyncRusklimatCommand extends Command
 
     private const SUPPLIER_CODE = 'rusklimat';
     private const SYNC_KEY      = 'rusklimat_stock';
-    private const SOURCE_URL    = 'https://rusklimat.by/';
+    private const SOURCE_URL    = 'https://b2b.rusklimat.com/'; // ООО «Русклимат-М», dealer portal; rusklimat.by is another company
 
     /** Public Google Sheet with Rusklimat stock data */
     private const DEFAULT_SHEET_URL = 'https://docs.google.com/spreadsheets/d/1knVFWPz3a6_aH7nvtsaeSka2nH0yAriGvZAEsJ6o-gE/edit?gid=1615075392#gid=1615075392';
@@ -1320,9 +1320,8 @@ class SyncRusklimatCommand extends Command
         $existing = DB::table('suppliers')->where('code', self::SUPPLIER_CODE)->first();
 
         if ($existing) {
+            // Name and contacts are kept: they are edited in the admin (ООО «Русклимат-М», CRM by УНП).
             DB::table('suppliers')->where('id', $existing->id)->update([
-                'name'       => 'Русклимат',
-                'contact'    => self::SOURCE_URL,
                 'is_active'  => true,
                 'updated_at' => $now,
                 // currency_rate intentionally NOT overwritten here
@@ -1332,11 +1331,11 @@ class SyncRusklimatCommand extends Command
 
         return (int) DB::table('suppliers')->insertGetId([
             'code'          => self::SUPPLIER_CODE,
-            'name'          => 'Русклимат',
+            'name'          => 'ООО «Русклимат-М»',
             'currency'      => 'BYN',
             'currency_rate' => 1,
             'contact'       => self::SOURCE_URL,
-            'notes'         => 'Интернет-магазин климатической и отопительной техники (rusklimat.by).',
+            'notes'         => 'ООО «Русклимат-М» (УНП 193253672), дилерский портал b2b.rusklimat.com. Прайс: Google Sheets (остатки + цены).',
             'is_active'     => true,
             'created_at'    => $now,
             'updated_at'    => $now,
