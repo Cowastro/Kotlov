@@ -174,6 +174,7 @@ class OrderInfolist
                                     'openQueueNextStep' => $livewire->queueNextStep !== null,
                                     'labelAction' => $livewire->nextStepLabelAction(),
                                     'fulfillmentStep' => $livewire->nextFulfillmentStep(),
+                                    'catalogStep' => $livewire->nextCatalogStep(),
                                     'supplierReply' => $livewire->pendingSupplierReply(),
                                     'supplierOrderStatuses' => in_array($livewire->getRecord()->status, ['confirmed', 'processing'], true)
                                         ? app(OneCSupplierOrderExport::class)->sentStatuses($livewire->getRecord())
@@ -422,7 +423,7 @@ class OrderInfolist
                                                         ->rows(3)
                                                         ->maxLength(2000),
                                                 ])
-                                                ->action(function (OrderItem $record, array $data): void {
+                                                ->action(function (OrderItem $record, array $data, $livewire): void {
                                                     $supplier = filled($data['supplier_id'] ?? null)
                                                         ? Supplier::query()->with('crmCounterparty.contactPoints')->findOrFail($data['supplier_id'])
                                                         : null;
@@ -453,6 +454,10 @@ class OrderInfolist
                                                         $data['availability_status'],
                                                         useOwnStockSnapshot: false,
                                                     );
+
+                                                    app(\App\Services\Orders\OrderAvailabilityConfirmation::class)
+                                                        ->confirmIfAvailable($record->order, auth()->user());
+                                                    $livewire->getRecord()->refresh();
 
                                                     if ($sendReserve) {
                                                         try {

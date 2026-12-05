@@ -107,6 +107,13 @@
                     data-order-next-action="openNextFulfillmentStep" wire:click="openNextFulfillmentStep">
                     {{ $shortage ? 'Проверить исполнение' : ($knownSupplier ? 'Уточнить наличие' : 'Назначить поставщика') }}
                 </x-filament::button>
+            @elseif (isset($catalogStep))
+                <p>Наличие подтверждено. {{ $catalogStep['waiting'] ? 'Карточка создаётся в 1С. Дождитесь завершения.' : 'Следующий шаг — привязать товар к 1С или создать карточку.' }}</p>
+                <p><strong>{{ $catalogStep['item']->product_name }}</strong></p>
+                <x-filament::button type="button" size="sm" icon="heroicon-o-plus-circle"
+                    data-order-next-action="openNextCatalogStep" wire:click="openNextCatalogStep">
+                    {{ $catalogStep['waiting'] ? 'Проверить создание карточки' : 'Привязать или создать товар в 1С' }}
+                </x-filament::button>
             @elseif (($nextAction ?? null)?->getName() === 'recordSupplierEmailResponse' && isset($supplierReply))
                 <p>Ждём ответ от {{ $supplierReply->supplier_name }} по заявке {{ $supplierReply->number }}.</p>
                 @if ($supplierReply->items->isNotEmpty())
@@ -129,7 +136,7 @@
             @elseif (! $readyForExecution)
                 <p>{{ $order->workflowNextStep() }}</p>
             @endif
-            @if (! isset($fulfillmentStep) && isset($nextAction) && $nextAction->getName() !== 'recordSupplierEmailResponse')
+            @if (! isset($fulfillmentStep) && ! isset($catalogStep) && isset($nextAction) && $nextAction->getName() !== 'recordSupplierEmailResponse')
                 <x-filament::button type="button" size="sm" :icon="$nextAction->getIcon()"
                     data-order-next-action="{{ $nextAction->getName() }}"
                     wire:click="mountAction('{{ $nextAction->getName() }}')">
@@ -144,7 +151,7 @@
                 </x-filament::badge></p>
             @endforeach
             </div>
-            @if (! isset($fulfillmentStep) && ! $order->needsFulfillmentConfirmation() && ! $preparingDelivery && ! $checkingFinshop && ! $creatingFinshop && ! empty($onecHint) && ! str_contains($order->workflowNextStep(), $onecHint))
+            @if (! isset($fulfillmentStep) && ! isset($catalogStep) && ! $order->needsFulfillmentConfirmation() && ! $preparingDelivery && ! $checkingFinshop && ! $creatingFinshop && ! empty($onecHint) && ! str_contains($order->workflowNextStep(), $onecHint))
                 <p>{{ $onecHint }}</p>
             @endif
             @endunless

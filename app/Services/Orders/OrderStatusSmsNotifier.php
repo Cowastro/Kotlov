@@ -18,7 +18,7 @@ final class OrderStatusSmsNotifier
 
     public function confirmationMessage(Order $order): string
     {
-        $message = 'KOTLOV: Заказ '.$order->number.' принят.';
+        $message = 'KOTLOV: Заказ '.$order->number.($order->availabilityConfirmedForAllItems() ? ' — наличие подтверждено.' : ' принят.');
         if ($order->delivery_type === 'pickup') {
             return $message.' О готовности к самовывозу сообщим дополнительно.';
         }
