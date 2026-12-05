@@ -78,6 +78,7 @@ class DealByOrderActionsTest extends TestCase
         $this->assertSame($manager->id, $order->fresh()->manager_id);
         $this->assertTrue($order->managerComments()->where('user_id', auth()->id())
             ->where('body', 'like', '%'.$manager->name.'%')->exists());
+        $this->actingAs($manager);
         $other = User::factory()->create(['role' => 'manager', 'is_active' => true]);
         $page = $this->page($order)->mountAction('assignManager')->setActionData(['manager_id' => $other->id]);
         $other->update(['is_active' => false]);

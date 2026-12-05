@@ -11,6 +11,7 @@ use App\Models\User;
 use App\Services\CommercialDocuments\CommercialDocumentPortal;
 use App\Services\Orders\SupplierOrderRequestWorkflow;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
 use RuntimeException;
@@ -31,6 +32,36 @@ class CrmMailSender
 
     public function sendSupplierDraft(CrmMailThread $thread, User $user): CrmMailMessage
     {
+        $key = $thread->supplier_order_request_id ? 'request:'.$thread->supplier_order_request_id : 'thread:'.$thread->id;
+        $lock = Cache::lock('supplier-reserve-mail:'.$key, 120);
+        if (! $lock->get()) {
+            throw new RuntimeException('Этот запрос уже отправляется. Дождитесь результата.');
+        }
+        try {
+            return $this->sendLockedSupplierDraft($thread->fresh(), $user);
+        } finally {
+            $lock->release();
+        }
+    }
+
+    private function sendLockedSupplierDraft(CrmMailThread $thread, User $user): CrmMailMessage
+    {
+        $user = $user->fresh();
+        if (! $user?->is_active) {
+            throw new RuntimeException('Аккаунт менеджера отключён.');
+        }
+        $access = app(\App\Services\Orders\OrderManagerAccess::class);
+        if ($order = $access->orderFor($thread)) {
+            $access->assertReserveRequestAllowed($order, $user);
+        }
+        if ($request = $thread->supplierOrderRequest()->first()) {
+            if ($request->status !== 'draft' || $request->sent_at
+                || CrmMailMessage::query()->whereIn('thread_id', CrmMailThread::query()
+                    ->where('supplier_order_request_id', $request->id)->select('id'))
+                    ->where('direction', 'outgoing')->exists()) {
+                throw new RuntimeException('Запрос этому поставщику уже отправлен. Повторная отправка запрещена.');
+            }
+        }
         if (! $user->isManager()) {
             throw new RuntimeException('Отправлять заявки поставщикам может только менеджер.');
         }
@@ -90,6 +121,9 @@ class CrmMailSender
 
     private function deliverDraft(CrmMailThread $thread, User $user, bool $supplierServiceMail): CrmMailMessage
     {
+        if ($order = app(\App\Services\Orders\OrderManagerAccess::class)->orderFor($thread)) {
+            app(\App\Services\Orders\OrderManagerAccess::class)->assertCanManage($order, $user);
+        }
         $thread->loadMissing(['mailbox', 'messages']);
 
         if ($thread->status !== 'draft') {

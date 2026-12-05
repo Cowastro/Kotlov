@@ -23,12 +23,14 @@ final class RequestOrderSupplierReserveAction
     public static function make(): Action
     {
         return Action::make('requestSupplierReserve')
+            ->authorize(fn (Order $record): bool => \App\Filament\Resources\Orders\OrderResource::canEdit($record))
             ->label('Запросить резерв')
             ->icon('heroicon-o-envelope')
             ->color('success')
             ->button()
             ->size('sm')
-            ->visible(fn (Order $record): bool => $record->items->contains(
+            ->visible(fn (Order $record): bool => in_array($record->status, ['new', 'checking', 'confirmed'], true)
+                && blank($record->onec_order_guid) && $record->items->contains(
                 fn (OrderItem $item): bool => $item->product_id !== null,
             ))
             ->modalHeading(fn (Order $record): string => 'Запросить резерв · '.$record->number)
@@ -84,6 +86,8 @@ final class RequestOrderSupplierReserveAction
                 if (! $user) {
                     throw ValidationException::withMessages(['items' => 'Не удалось определить менеджера.']);
                 }
+
+                app(\App\Services\Orders\OrderManagerAccess::class)->assertReserveRequestAllowed($record, $user);
 
                 $mail = app(SupplierReservationMailService::class);
                 $prepared = $selections->map(function (array $selection) use ($record, $mail): array {

@@ -67,9 +67,11 @@ class WholeOrderFulfillment
     {
         $actor = $actor->fresh();
         abort_unless($actor?->is_active && $actor->isManager(), 403);
+        app(OrderManagerAccess::class)->assertCanManage($order, $actor);
         $warning = null;
         $order = DB::transaction(function () use ($order, $actor, $fingerprint, $expectedDate, $customerNote, $requireOwnStock, $deliveryPlan, &$warning) {
             $locked = Order::lockForUpdate()->findOrFail($order->id);
+            app(OrderManagerAccess::class)->assertCanManage($locked, $actor);
             if (! in_array($locked->status, ['new', 'checking', 'confirmed'], true) || $locked->archived_at) {
                 throw ValidationException::withMessages(['fingerprint' => 'Заказ уже передан в исполнение или закрыт. Обновите страницу.']);
             }

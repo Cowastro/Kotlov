@@ -29,6 +29,11 @@ class SupplierReservationMailService
         ?string $note = null,
     ): CrmMailThread {
         $this->assertManager($user);
+        app(OrderManagerAccess::class)->assertReserveRequestAllowed($request->order()->firstOrFail(), $user);
+        $request = $request->fresh();
+        if ($request->status !== 'draft' || $request->sent_at) {
+            throw ValidationException::withMessages(['request' => 'Запрос этому поставщику уже отправлен. Откройте существующую переписку.']);
+        }
         $recipient = $this->validRecipient($recipient);
         if (filled($note)) {
             $request->forceFill(['note' => trim((string) $note)])->save();
@@ -204,7 +209,7 @@ class SupplierReservationMailService
 
     private function assertManager(User $user): void
     {
-        if (! $user->isManager()) {
+        if (! $user->fresh()?->is_active || ! $user->isManager()) {
             throw new RuntimeException('Отправлять заявки поставщикам может только менеджер.');
         }
     }

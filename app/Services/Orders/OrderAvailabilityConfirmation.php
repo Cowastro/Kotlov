@@ -17,8 +17,14 @@ class OrderAvailabilityConfirmation
     /** @return array{order: Order, notified: bool} */
     public function confirmAndNotify(Order $order, ?User $manager = null): array
     {
+        if ($manager) {
+            app(OrderManagerAccess::class)->assertCanManage($order, $manager);
+        }
         $order = DB::transaction(function () use ($order, $manager): Order {
             $locked = Order::query()->lockForUpdate()->with(['items', 'user'])->findOrFail($order->id);
+            if ($manager) {
+                app(OrderManagerAccess::class)->assertCanManage($locked, $manager);
+            }
 
             if (! in_array($locked->status, ['new', 'checking', 'confirmed'], true)) {
                 throw new RuntimeException('Подтвердить наличие можно только до передачи заказа в исполнение.');

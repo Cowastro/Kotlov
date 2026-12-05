@@ -264,6 +264,9 @@ class SupplierRequestMailDraftService
 
     public function sync(SupplierOrderRequest $request, ?User $user, ?string $note = null): CrmMailThread
     {
+        if ($user) {
+            app(\App\Services\Orders\OrderManagerAccess::class)->assertCanManage($request->order()->firstOrFail(), $user);
+        }
         $request->loadMissing(['order', 'items.orderItem', 'supplier.crmCounterparty.contactPoints']);
         $mailbox = $this->orderMailbox();
 
@@ -458,6 +461,10 @@ class SupplierRequestMailDraftService
         ?array $attachments = null,
         array $attachmentNames = [],
     ): CrmMailThread {
+        $access = app(\App\Services\Orders\OrderManagerAccess::class);
+        if ($order = $access->orderFor($thread)) {
+            $access->assertCanManage($order, $user);
+        }
         if ($thread->status !== 'draft') {
             throw new RuntimeException('Редактировать можно только неотправленный черновик.');
         }

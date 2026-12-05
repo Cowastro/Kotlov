@@ -145,6 +145,10 @@ final class AdminRoleAccess
                 && in_array($ability, self::MANAGER_ABILITIES[B2bOrder::class], true);
         }
 
+        if ($subject instanceof Order && $ability === 'update') {
+            return app(\App\Services\Orders\OrderManagerAccess::class)->allows($user, $subject->fresh());
+        }
+
         return in_array($ability, self::MANAGER_ABILITIES[$modelClass] ?? [], true);
     }
 }
