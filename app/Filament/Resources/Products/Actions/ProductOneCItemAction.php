@@ -19,6 +19,7 @@ use Filament\Forms\Components\Placeholder;
 use Filament\Forms\Components\Select;
 use Filament\Forms\Components\TextInput;
 use Filament\Notifications\Notification;
+use Filament\Schemas\Components\Utilities\Get;
 use Filament\Schemas\Components\Utilities\Set;
 use Illuminate\Support\HtmlString;
 
@@ -122,18 +123,24 @@ class ProductOneCItemAction
                     : '<ul style="margin:0;padding-left:18px">'.collect($similar)->map(fn (string $s): string => '<li>'.e($s).'</li>')->implode('').'</ul>')),
             Select::make('existing')->label('Этот товар уже есть в 1С — привязать к нему')->searchable()
                 ->placeholder('Найдите по названию или коду 1С')
+                ->searchPrompt('Слова из названия в любом порядке, код УТ- или артикул')
                 ->getSearchResultsUsing(fn (string $search): array => app(OneCOrderExport::class)->searchItems($search))
                 ->getOptionLabelUsing(fn ($value): ?string => app(OneCOrderExport::class)->itemLabel((int) $value))
                 ->helperText('Для привязки выберите ту же модель. Для создания новой позиции оставьте поле пустым и выберите образец.'),
             Select::make('template')->label('Образец — похожий товар 1С')->searchable()
+                ->options(fn (): array => $creator->similarTemplates($product))
+                ->searchPrompt('Слова из названия в любом порядке, код УТ- или артикул')
                 ->getSearchResultsUsing(fn (string $search): array => $creator->searchTemplates($search))
                 ->getOptionLabelUsing(fn ($value): ?string => $creator->templateLabel((string) $value))
                 ->requiredWithout('existing')->live()
                 ->afterStateUpdated(fn (?string $state, Set $set) => $set('group', $creator->defaultGroup($product, $state)))
-                ->helperText('Из образца копируются учётные настройки. Выберите товар того же вида.'),
+                ->helperText('Сразу показаны похожие товары. Из образца копируются учётные настройки — выберите товар того же вида.'),
             Select::make('group')->label('Группа в 1С')->searchable()
-                ->options(fn (?string $state): array => app(OneCNomenclature::class)->folderOptions() + ($state ? [$state => $state] : []))
-                ->helperText('В этой группе появится новая позиция.'),
+                ->options(fn (Get $get): array => $creator->suggestedGroups($product, $get('template')))
+                ->searchPrompt('Слова из названия группы в любом порядке')
+                ->getSearchResultsUsing(fn (string $search): array => app(OneCNomenclature::class)->searchFolders($search))
+                ->getOptionLabelUsing(fn ($value): ?string => app(OneCNomenclature::class)->folderLabel((string) $value))
+                ->helperText('Сразу показаны группа образца и группы похожих товаров. Поиск по словам: «фильтр промыв», «отопление трубы».'),
             TextInput::make('name')->label('Наименование в 1С')->maxLength(100)->requiredWithout('existing')
                 ->helperText('До 100 символов. Полное наименование — название карточки. Артикул в 1С: '.(OneCItemCreator::article($product) ?: 'нет артикула на сайте')),
         ];

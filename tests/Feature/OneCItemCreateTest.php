@@ -17,7 +17,11 @@ use App\Models\OrderItem;
 use App\Models\Product;
 use App\Models\User;
 use App\Services\Integrations\OneCBridge\OneCItemCreator;
+use App\Services\Integrations\OneCBridge\OneCNomenclature;
+use App\Services\Integrations\OneCBridge\OneCOrderExport;
 use App\Services\Integrations\OneCBridge\OneCOrderMatcher;
+use App\Services\Orders\OrderDeliveryPreparation;
+use App\Services\Orders\OrderWorkflow;
 use DomainException;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Storage;
@@ -184,8 +188,8 @@ class OneCItemCreateTest extends TestCase
         Livewire::test(ViewOrder::class, ['record' => $order->getRouteKey()])->assertActionHidden('onecOrder');
         $item->forceFill(['fulfillment_route' => 'own_stock', 'fulfillment_confirmed_at' => now(),
             'fulfillment_confirmed_by' => $this->admin->id])->save();
-        app(\App\Services\Orders\OrderWorkflow::class)->advance($order->fresh(), $this->admin);
-        app(\App\Services\Orders\OrderDeliveryPreparation::class)->confirm($order->fresh(), $this->admin, [
+        app(OrderWorkflow::class)->advance($order->fresh(), $this->admin);
+        app(OrderDeliveryPreparation::class)->confirm($order->fresh(), $this->admin, [
             'method' => $order->delivery_type, 'from' => 'Тестовый склад', 'to' => 'Согласованный адрес выдачи',
             'date' => now()->addDay()->toDateString(),
         ]);
@@ -243,6 +247,41 @@ class OneCItemCreateTest extends TestCase
         Livewire::test(EditProduct::class, ['record' => $etna->getRouteKey()])->mountAction('onecItem')->assertActionDataSet(['existing' => $right->id])
             ->callMountedAction()->assertNotified('Карточка привязана к товару 1С УТ-00001818');
         $this->assertSame($etna->id, $right->fresh()->product_id);
+    }
+
+    public function test_items_and_groups_are_found_by_words_in_any_order_and_suggested_before_typing(): void
+    {
+        $heating = OneCItem::query()->create(['ref_key' => 'f0000000-0000-0000-0000-000000000001', 'description' => 'Отопление', 'path' => 'Товары', 'is_folder' => true]);
+        $filter = OneCItem::query()->create(['ref_key' => 'f0000000-0000-0000-0000-000000000002', 'description' => 'Фильтр', 'path' => 'Товары / Отопление',
+            'parent_key' => $heating->ref_key, 'is_folder' => true]);
+        OneCItem::query()->create(['ref_key' => 'f0000000-0000-0000-0000-000000000003', 'description' => 'Чистый Берег', 'path' => 'Товары / Отопление / Фильтр',
+            'parent_key' => $filter->ref_key, 'is_folder' => true]);
+        $convectors = OneCItem::query()->create(['ref_key' => 'f0000000-0000-0000-0000-000000000004', 'description' => 'Конвекторы', 'path' => 'Товары / Отопление',
+            'parent_key' => $heating->ref_key, 'is_folder' => true]);
+        $key = 'f0000000-0000-0000-0000-000000001500';
+        $item = IntegrationProduct::query()->create(['integration_source_id' => $this->source->id, 'external_id' => $key, 'external_code' => 'УТ-00006670',
+            'name' => 'Конвектор Electrolux ECH/AG-1500 PE', 'price' => 0]);
+        OneCItem::query()->create(['ref_key' => $key, 'code' => 'УТ-00006670', 'description' => $item->name, 'parent_key' => $convectors->ref_key,
+            'path' => 'Товары / Отопление / Конвекторы']);
+
+        // Words in any order, part of a model, the code: the old search wanted one exact piece of the name.
+        $export = app(OneCOrderExport::class);
+        $this->assertSame([$item->id], array_keys($export->searchItems('electrolux 1500')), 'electrolux 1500');
+        $this->assertSame([$item->id], array_keys($export->searchItems('1500 конвектор')), '1500 конвектор');
+        $this->assertSame([$item->id], array_keys($export->searchItems('УТ-00006670')), 'УТ-00006670');
+        $creator = app(OneCItemCreator::class);
+        $this->assertSame([$key], array_keys($creator->searchTemplates('ag 1500 electrolux')));
+
+        // «фильтр» gives the group named so first, then the groups inside it; words of the path in any order.
+        $folders = app(OneCNomenclature::class);
+        $this->assertSame([$filter->ref_key, 'f0000000-0000-0000-0000-000000000003'], array_keys($folders->searchFolders('фильтр')));
+        $this->assertSame(['f0000000-0000-0000-0000-000000000003'], array_keys($folders->searchFolders('берег отопл')));
+        $this->assertSame('Товары / Отопление / Конвекторы', $folders->folderLabel($convectors->ref_key));
+
+        // Before typing, the window offers the group of the similar 1C item and that item as a sample.
+        $card = Product::query()->create(['category_id' => $this->category->id, 'name' => 'Конвектор Electrolux ECH/AG-2000 PE', 'slug' => 'ech-2000', 'price' => 300]);
+        $this->assertArrayHasKey($convectors->ref_key, $creator->suggestedGroups($card, null));
+        $this->assertArrayHasKey($key, $creator->similarTemplates($card));
     }
 
     public function test_wood_sauna_stove_uses_a_template_from_the_sauna_branch_without_linking_a_similar_model(): void

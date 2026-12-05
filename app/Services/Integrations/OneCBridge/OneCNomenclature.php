@@ -176,6 +176,26 @@ class OneCNomenclature
             ->sort()->all();
     }
 
+    /**
+     * Groups that have every typed word in their path, the ones named so themselves first: «фильтр» gives
+     * «Отопление / Фильтр» before the groups inside it.
+     *
+     * @return array<string, string>
+     */
+    public function searchFolders(string $text, int $limit = 50): array
+    {
+        $own = OneCItem::query()->where('is_folder', true)->where('deletion_mark', false)->pluck('description', 'ref_key')->all();
+
+        return OneCSearch::filterOptions($this->folderOptions(), $text, $limit, fn ($key): string => (string) ($own[$key] ?? ''));
+    }
+
+    public function folderLabel(?string $key): ?string
+    {
+        $folder = $key ? OneCItem::query()->where('ref_key', strtolower($key))->where('is_folder', true)->first(['description', 'path']) : null;
+
+        return $folder ? trim(($folder->path ? $folder->path.' / ' : '').$folder->description) : $key;
+    }
+
     /** @return list<string> a folder and all folders inside it */
     public function folderWithChildren(string $key): array
     {
