@@ -10,15 +10,33 @@ final class OneCOrderAuthor
 {
     public function key(?User $actor): string
     {
+        if (filled($actor?->onec_user_key)) {
+            $reference = OneCReference::query()->where('kind', 'user')->where('ref_key', $actor->onec_user_key)
+                ->where('deletion_mark', false)->where('is_folder', false)->first();
+            if (! $reference) {
+                throw new DomainException('Привязанный пользователь 1С недоступен. Проверьте поле «Пользователь в 1С» в карточке сотрудника; чужой автор не подставляется.');
+            }
+
+            return $reference->ref_key;
+        }
+
         $words = $this->words($actor?->name ?? '');
         $matches = count($words) < 2 ? collect() : OneCReference::query()
             ->where('kind', 'user')->where('deletion_mark', false)->where('is_folder', false)->get()
             ->filter(fn (OneCReference $reference): bool => array_diff($words, $this->words($reference->description)) === []);
         if ($matches->count() !== 1) {
-            throw new DomainException('Не удалось однозначно определить автора '.($actor?->name ?? '').' в 1С. Проверьте имя пользователя и справочник пользователей 1С; чужой автор не подставляется.');
+            throw new DomainException('Не удалось однозначно определить автора '.($actor?->name ?? '').' в 1С. Администратору нужно выбрать «Пользователь в 1С» в карточке сотрудника; чужой автор не подставляется.');
         }
 
         return $matches->sole()->ref_key;
+    }
+
+    public function options(): array
+    {
+        return OneCReference::query()->where('kind', 'user')->where('deletion_mark', false)->where('is_folder', false)
+            ->orderBy('description')->orderBy('ref_key')->get()
+            ->mapWithKeys(fn (OneCReference $reference): array => [$reference->ref_key => $reference->description.' · '.$reference->ref_key])
+            ->all();
     }
 
     private function words(string $name): array

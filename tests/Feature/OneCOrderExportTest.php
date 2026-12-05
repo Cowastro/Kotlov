@@ -175,6 +175,26 @@ class OneCOrderExportTest extends TestCase
         $this->assertSame('2026-11-27T00:00:00', OneCOrderExport::shipDate(new Order));
     }
 
+    public function test_bound_author_is_used_when_one_c_has_duplicate_identical_names(): void
+    {
+        $this->syncReferences();
+        app(OneCOrderProfiles::class)->fromTemplate(app(OneCReferences::class)->templates()[0], 'Автор', OneCOrderProfile::RETAIL);
+        $key = 'eeeeeeee-0000-0000-0000-000000000099';
+        foreach ([$key, 'eeeeeeee-0000-0000-0000-000000000098'] as $referenceKey) {
+            OneCReference::create(['kind' => 'user', 'ref_key' => $referenceKey, 'description' => 'Готто Денис Геннадьевич',
+                'deletion_mark' => false, 'is_folder' => false]);
+        }
+        $sender = User::factory()->create(['name' => 'Денис Готто', 'onec_user_key' => $key]);
+        $order = $this->order();
+        $export = app(OneCOrderExport::class);
+        $form = $export->defaults($order);
+        $form['author_key'] = 'eeeeeeee-0000-0000-0000-000000000001';
+        $task = $export->enqueue($order, $form, $sender);
+        $this->assertSame($key, $task->payload['body']['Автор_Key']);
+        $this->assertSame($sender->id, $task->created_by);
+        $this->assertSame($key, $export->retryAsDraft($task)->payload['body']['Автор_Key']);
+    }
+
     public function test_an_order_goes_to_1c_by_the_retail_scheme_made_from_a_real_1c_order(): void
     {
         $this->syncReferences();
