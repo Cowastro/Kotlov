@@ -476,6 +476,8 @@
 
     .orders-workspace .fi-ta-content-ctn {
         container-type: inline-size;
+        /* Match Floating UI's container-query offset parent for fixed menus. */
+        contain: layout;
     }
 
     @container (width < 64rem) {
