@@ -468,7 +468,7 @@ class Order extends Model
         if ($this->usesGuidedFulfillment() && $this->needsFulfillmentConfirmation()) {
             return $this->status === 'processing'
                 ? 'Подтвердите исполнение позиций, по которым ещё нет решения.'
-                : 'Проверьте доступное и ожидаемое количество по всем позициям.';
+                : 'Нажмите «Подтвердить исполнение»: наличие и входная цена подставятся из данных склада.';
         }
 
         if ($this->status === 'shipped' && $this->customerCarrierLabel()) {
