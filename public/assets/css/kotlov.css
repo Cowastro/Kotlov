@@ -62,10 +62,17 @@
 .online-order-reminder p { margin: 7px 0 14px; color: #d4d4d4; font-size: 13px; line-height: 1.45; }
 .online-order-reminder .tf-btn { display: inline-flex; min-height: 42px; margin-inline: auto; background: #fff; color: #151515; }
 .online-order-reminder .tf-btn:hover { background: #df4145; color: #fff; }
+.online-order-reminder .online-order-reminder__compact { display: none; }
 
 @media (max-width: 575px) {
-    .online-order-reminder { bottom: 88px; padding: 32px 17px 20px; }
-    .online-order-reminder strong { font-size: 17px; }
+    .online-order-reminder { bottom: calc(76px + env(safe-area-inset-bottom, 0px)); width: min(430px, calc(100vw - 24px)); padding: 12px 14px; border-radius: 14px; }
+    .online-order-reminder .online-order-reminder__full,
+    .online-order-reminder__eyebrow { display: none; }
+    .online-order-reminder .online-order-reminder__compact { display: block; }
+    .online-order-reminder strong { margin-inline: 24px; font-size: 16px; line-height: 1.25; }
+    .online-order-reminder p { margin: 4px 0 8px; font-size: 11px; line-height: 1.35; }
+    .online-order-reminder .tf-btn { min-height: 44px; padding: 10px 20px; font-size: 13px; }
+    .online-order-reminder__close { top: 0; right: 0; display: grid; place-items: center; width: 44px; height: 44px; font-size: 24px; }
 }
 
 .tf-product-extra-link .wishlist-toggle[aria-busy="true"] {
