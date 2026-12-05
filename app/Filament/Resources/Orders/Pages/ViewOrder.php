@@ -3,55 +3,43 @@
 namespace App\Filament\Resources\Orders\Pages;
 
 use App\Filament\Concerns\HasOrdersNavigation;
+use App\Filament\Resources\Orders\OrderResource;
 use App\Filament\Resources\Orders\Actions\AssignOrderManagerAction;
+use App\Filament\Resources\Orders\Actions\ManageOrderDealAction;
 use App\Filament\Resources\Orders\Actions\AssignOrderToPartnerAction;
 use App\Filament\Resources\Orders\Actions\CreateCommercialDocumentFromOrderAction;
-use App\Filament\Resources\Orders\Actions\EvropochtaOrderActions;
 use App\Filament\Resources\Orders\Actions\FindOrderItemAnalogAction;
-use App\Filament\Resources\Orders\Actions\InternalOrderActions;
-use App\Filament\Resources\Orders\Actions\ManageOrderDealAction;
+use App\Filament\Resources\Orders\Actions\EvropochtaOrderActions;
 use App\Filament\Resources\Orders\Actions\OneCOrderExportAction;
 use App\Filament\Resources\Orders\Actions\OneCOrderLinkAction;
 use App\Filament\Resources\Orders\Actions\OneCSupplierOrdersAction;
-use App\Filament\Resources\Orders\Actions\OrderReviewLinkAction;
-use App\Filament\Resources\Orders\Actions\OrderReviewSmsAction;
-use App\Filament\Resources\Orders\Actions\PrepareOrderDeliveryAction;
-use App\Filament\Resources\Orders\Actions\VamExpressOrderActions;
-use App\Filament\Resources\Orders\OrderResource;
-use App\Models\FinshopApplication;
-use App\Models\IntegrationSource;
-use App\Models\OneCAgentTask;
 use App\Models\Order;
+use App\Models\FinshopApplication;
 use App\Models\OrderAccountingRequest;
 use App\Models\OrderItem;
 use App\Models\Supplier;
 use App\Models\SupplierOrderRequest;
 use App\Services\CrmMail\CrmMailSender;
 use App\Services\CrmMail\SupplierRequestMailDraftService;
-use App\Services\Integrations\OneCBridge\DocumentStatusTaskHandler;
-use App\Services\Orders\FinshopOrderSubmission;
-use App\Services\Orders\FinshopOrderSync;
-use App\Services\Orders\FinshopPortal;
 use App\Services\Orders\OrderAvailabilityConfirmation;
+use App\Services\Orders\FinshopOrderSync;
+use App\Services\Orders\FinshopOrderSubmission;
+use App\Services\Orders\FinshopPortal;
 use App\Services\Orders\OrderItemFulfillmentManager;
 use App\Services\Orders\OrderItemFulfillmentPicker;
-use App\Services\Orders\OrderManagerAccess;
 use App\Services\Orders\OrderNextStep;
 use App\Services\Orders\OrderPortal;
-use App\Services\Orders\OrderProcurement;
 use App\Services\Orders\OrderSettlementManager;
-use App\Services\Orders\OrderStatusSmsNotifier;
 use App\Services\Orders\OrderWorkflow;
 use App\Services\Orders\SupplierOrderRequestBuilder;
 use App\Services\Orders\SupplierOrderRequestWorkflow;
 use App\Services\Orders\SupplierReservationMailService;
-use App\Services\Orders\WholeOrderFulfillment;
 use App\Services\Shipping\Evropochta;
 use Filament\Actions\Action;
 use Filament\Actions\ActionGroup;
 use Filament\Actions\EditAction;
-use Filament\Forms\Components\Checkbox;
 use Filament\Forms\Components\DatePicker;
+use Filament\Forms\Components\Checkbox;
 use Filament\Forms\Components\FileUpload;
 use Filament\Forms\Components\Hidden;
 use Filament\Forms\Components\Placeholder;
@@ -59,13 +47,11 @@ use Filament\Forms\Components\Repeater;
 use Filament\Forms\Components\Select;
 use Filament\Forms\Components\Textarea;
 use Filament\Forms\Components\TextInput;
-use Filament\Infolists\Components\RepeatableEntry;
 use Filament\Notifications\Notification;
 use Filament\Resources\Pages\ViewRecord;
 use Filament\Schemas\Components\Utilities\Get;
 use Filament\Schemas\Components\Utilities\Set;
 use Filament\Support\Enums\Width;
-use Illuminate\Contracts\Cache\LockTimeoutException;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
 use Livewire\Attributes\Locked;
@@ -94,7 +80,7 @@ class ViewOrder extends ViewRecord
     public function checkOneCDocuments(): void
     {
         abort_unless(OrderResource::canEdit($this->record), 403);
-        $task = app(DocumentStatusTaskHandler::class)
+        $task = app(\App\Services\Integrations\OneCBridge\DocumentStatusTaskHandler::class)
             ->enqueueDocumentsCheck($this->record, auth()->user());
         $this->documentCheckTaskId = $task?->id;
         if (! $task) {
@@ -105,16 +91,15 @@ class ViewOrder extends ViewRecord
     public function refreshOneCDocuments(): void
     {
         abort_unless(OrderResource::canEdit($this->record), 403);
-        $task = OneCAgentTask::query()->find($this->documentCheckTaskId);
+        $task = \App\Models\OneCAgentTask::query()->find($this->documentCheckTaskId);
         if (! $task || $task->isActive()) {
             return;
         }
         $this->documentCheckTaskId = null;
         $this->reloadRecord();
-        if ($task->status !== OneCAgentTask::DONE) {
+        if ($task->status !== \App\Models\OneCAgentTask::DONE) {
             Notification::make()->danger()->title('Не удалось проверить документы 1С')
                 ->body('Откройте задачу №'.$task->id.' в мосте 1С.')->persistent()->send();
-
             return;
         }
         $failedParts = collect(data_get($task->payload, 'queries', []))->keys()->filter(
@@ -123,10 +108,9 @@ class ViewOrder extends ViewRecord
             Notification::make()->warning()->title('Часть состояний 1С не получена')
                 ->body('Откройте задачу №'.$task->id.' в мосте 1С. Не получено: '.$failedParts->implode(', '))
                 ->persistent()->send();
-
             return;
         }
-        $blocker = app(OrderProcurement::class)->blocker($this->record);
+        $blocker = app(\App\Services\Orders\OrderProcurement::class)->blocker($this->record);
         Notification::make()->color($blocker ? 'warning' : 'success')->title('Проверка 1С завершена')
             ->body($blocker ?: 'Документы проверены. Можно перейти к следующему шагу.')->send();
     }
@@ -221,7 +205,7 @@ class ViewOrder extends ViewRecord
         $next = $this->nextFulfillmentStep();
         $item = $next['item'] ?? null;
         $items = $item ? $this->getSchema('infolist')?->getComponentByStatePath('items') : null;
-        if (! $items instanceof RepeatableEntry) {
+        if (! $items instanceof \Filament\Infolists\Components\RepeatableEntry) {
             return;
         }
 
@@ -275,7 +259,8 @@ class ViewOrder extends ViewRecord
     {
         $next = $this->nextStepAction();
 
-        return array_values(array_filter(parent::getCachedHeaderActions(), fn (Action|ActionGroup $action): bool => ! ($action instanceof Action && $action === $next)));
+        return array_values(array_filter(parent::getCachedHeaderActions(), fn (Action|ActionGroup $action): bool =>
+            ! ($action instanceof Action && $action === $next)));
     }
 
     protected function getHeaderActions(): array
@@ -303,7 +288,7 @@ class ViewOrder extends ViewRecord
                     try {
                         $number = $this->record->finshopApplication?->number ?? $this->record->finshop_submission_number ?? $data['number'];
                         $application = $sync->refresh($this->record, $number, auth()->id());
-                    } catch (\DomainException|LockTimeoutException $error) {
+                    } catch (\DomainException|\Illuminate\Contracts\Cache\LockTimeoutException $error) {
                         $this->reloadRecord();
                         Notification::make()->danger()->title($error instanceof \DomainException
                             ? $error->getMessage() : 'Заявка уже обрабатывается. Повторите проверку позже.')->send();
@@ -321,7 +306,7 @@ class ViewOrder extends ViewRecord
                     && (! $this->record->usesGuidedFulfillment() || ! $this->record->needsFulfillmentConfirmation())
                     && ! $this->record->needsEvropochtaShipment()
                     && ! ($this->record->status === 'processing' && blank($this->record->onec_order_guid) && ! $this->record->is_internal
-                        && IntegrationSource::where('code', 'onec')->where('is_active', true)->exists()))
+                        && \App\Models\IntegrationSource::where('code', 'onec')->where('is_active', true)->exists()))
                 ->disabled(fn (): bool => app(OrderWorkflow::class)->blocker($this->record) !== null)
                 ->tooltip(fn (): ?string => app(OrderWorkflow::class)->blocker($this->record))
                 ->requiresConfirmation()
@@ -338,7 +323,7 @@ class ViewOrder extends ViewRecord
                             ->title($result['title'])
                             ->body($result['body'])
                             ->send();
-                    } catch (Throwable $exception) {
+                    } catch (\Throwable $exception) {
                         $this->reloadRecord();
 
                         Notification::make()
@@ -349,7 +334,7 @@ class ViewOrder extends ViewRecord
                     }
                 }),
             OneCOrderExportAction::make(),
-            PrepareOrderDeliveryAction::make(),
+            \App\Filament\Resources\Orders\Actions\PrepareOrderDeliveryAction::make(),
             OneCOrderLinkAction::make(),
             OneCSupplierOrdersAction::make(),
             ActionGroup::make([
@@ -369,201 +354,201 @@ class ViewOrder extends ViewRecord
             ActionGroup::make([
                 FindOrderItemAnalogAction::make()
                     ->extraAttributes(['class' => 'order-view-action order-view-action--primary']),
-                Action::make('buildSupplierRequests')
-                    ->label('Сформировать заявки')
-                    ->icon('heroicon-o-document-duplicate')
-                    ->color('primary')
-                    ->extraAttributes(['class' => 'order-view-action order-view-action--primary'])
-                    ->visible(fn (): bool => $this->record->items->contains(
-                        fn (OrderItem $item): bool => in_array($item->fulfillment_route, ['supplier_purchase', 'direct_supplier'], true)
-                            && $item->fulfillment_supplier_id !== null,
-                    ))
-                    ->requiresConfirmation()
-                    ->modalHeading('Сформировать черновики заявок поставщикам?')
-                    ->modalDescription('Позиции будут разделены по подтверждённому поставщику и способу исполнения. Ничего не отправляется поставщикам автоматически.')
-                    ->modalSubmitActionLabel('Сформировать черновики')
-                    ->action(function (): void {
-                        $requests = app(SupplierOrderRequestBuilder::class)
-                            ->buildDrafts($this->record, auth()->user());
+            Action::make('buildSupplierRequests')
+                ->label('Сформировать заявки')
+                ->icon('heroicon-o-document-duplicate')
+                ->color('primary')
+                ->extraAttributes(['class' => 'order-view-action order-view-action--primary'])
+                ->visible(fn (): bool => $this->record->items->contains(
+                    fn (OrderItem $item): bool => in_array($item->fulfillment_route, ['supplier_purchase', 'direct_supplier'], true)
+                        && $item->fulfillment_supplier_id !== null,
+                ))
+                ->requiresConfirmation()
+                ->modalHeading('Сформировать черновики заявок поставщикам?')
+                ->modalDescription('Позиции будут разделены по подтверждённому поставщику и способу исполнения. Ничего не отправляется поставщикам автоматически.')
+                ->modalSubmitActionLabel('Сформировать черновики')
+                ->action(function (): void {
+                    $requests = app(SupplierOrderRequestBuilder::class)
+                        ->buildDrafts($this->record, auth()->user());
 
-                        $this->record->refresh();
+                    $this->record->refresh();
 
-                        Notification::make()
-                            ->success()
-                            ->title('Черновики заявок сформированы')
-                            ->body('Создано или обновлено заявок: '.$requests->count().'. Письма доступны в «Почта и лиды» → «Черновики». Автоматической отправки не было.')
-                            ->send();
-                    }),
-                Action::make('emailSupplierReserve')
-                    ->authorize(fn (): bool => OrderResource::canEdit($this->record))
-                    ->label('Запросить резерв')
-                    ->icon('heroicon-o-envelope')
-                    ->color('success')
-                    ->extraAttributes(['class' => 'order-view-action order-view-action--primary'])
-                    ->visible(fn (): bool => $this->supplierRequestChoices() !== [])
-                    ->modalHeading('Отправить поставщику запрос резерва')
-                    ->modalDescription('Письмо уйдёт с order@kotlov.by. В нём будут позиции этого поставщика, входные цены и остатки из снимка заказа. Ответ сохранится в связанной переписке.')
-                    ->fillForm(function (): array {
-                        $key = array_key_first($this->supplierRequestChoices());
+                    Notification::make()
+                        ->success()
+                        ->title('Черновики заявок сформированы')
+                        ->body('Создано или обновлено заявок: '.$requests->count().'. Письма доступны в «Почта и лиды» → «Черновики». Автоматической отправки не было.')
+                        ->send();
+                }),
+            Action::make('emailSupplierReserve')
+                ->authorize(fn (): bool => OrderResource::canEdit($this->record))
+                ->label('Запросить резерв')
+                ->icon('heroicon-o-envelope')
+                ->color('success')
+                ->extraAttributes(['class' => 'order-view-action order-view-action--primary'])
+                ->visible(fn (): bool => $this->supplierRequestChoices() !== [])
+                ->modalHeading('Отправить поставщику запрос резерва')
+                ->modalDescription('Письмо уйдёт с order@kotlov.by. В нём будут позиции этого поставщика, входные цены и остатки из снимка заказа. Ответ сохранится в связанной переписке.')
+                ->fillForm(function (): array {
+                    $key = array_key_first($this->supplierRequestChoices());
 
-                        return [
-                            'supplier_route' => $key,
-                            'recipient' => $key ? $this->supplierEmailForRequestKey($key) : null,
-                            'note' => 'Просим подтвердить резерв и сообщить возможную дату отгрузки.',
-                        ];
-                    })
-                    ->schema([
-                        Select::make('supplier_route')
-                            ->label('Поставщик и маршрут')
-                            ->options(fn (): array => $this->supplierRequestChoices())
-                            ->live()
-                            ->afterStateUpdated(fn (?string $state, Set $set) => $set(
-                                'recipient',
-                                $state ? $this->supplierEmailForRequestKey($state) : null,
-                            ))
-                            ->required(),
-                        TextInput::make('recipient')
-                            ->label('Email поставщика')
-                            ->email()
-                            ->required(),
-                        Textarea::make('note')
-                            ->label('Комментарий поставщику')
-                            ->rows(3)
-                            ->maxLength(2000),
-                    ])
-                    ->modalSubmitActionLabel('Отправить запрос')
-                    ->action(function (array $data): void {
-                        [$supplierId, $route] = explode('|', (string) $data['supplier_route'], 2);
-                        app(OrderManagerAccess::class)->assertReserveRequestAllowed($this->record, auth()->user());
-                        $requests = app(SupplierOrderRequestBuilder::class)
-                            ->buildDrafts($this->record, auth()->user(), (int) $supplierId, $route);
-                        $request = $requests->first(
-                            fn (SupplierOrderRequest $candidate): bool => $candidate->supplier_id === (int) $supplierId
-                                && $candidate->route === $route
-                        );
+                    return [
+                        'supplier_route' => $key,
+                        'recipient' => $key ? $this->supplierEmailForRequestKey($key) : null,
+                        'note' => 'Просим подтвердить резерв и сообщить возможную дату отгрузки.',
+                    ];
+                })
+                ->schema([
+                    Select::make('supplier_route')
+                        ->label('Поставщик и маршрут')
+                        ->options(fn (): array => $this->supplierRequestChoices())
+                        ->live()
+                        ->afterStateUpdated(fn (?string $state, Set $set) => $set(
+                            'recipient',
+                            $state ? $this->supplierEmailForRequestKey($state) : null,
+                        ))
+                        ->required(),
+                    TextInput::make('recipient')
+                        ->label('Email поставщика')
+                        ->email()
+                        ->required(),
+                    Textarea::make('note')
+                        ->label('Комментарий поставщику')
+                        ->rows(3)
+                        ->maxLength(2000),
+                ])
+                ->modalSubmitActionLabel('Отправить запрос')
+                ->action(function (array $data): void {
+                    [$supplierId, $route] = explode('|', (string) $data['supplier_route'], 2);
+                    app(\App\Services\Orders\OrderManagerAccess::class)->assertReserveRequestAllowed($this->record, auth()->user());
+                    $requests = app(SupplierOrderRequestBuilder::class)
+                        ->buildDrafts($this->record, auth()->user(), (int) $supplierId, $route);
+                    $request = $requests->first(
+                        fn (SupplierOrderRequest $candidate): bool => $candidate->supplier_id === (int) $supplierId
+                            && $candidate->route === $route
+                    );
 
-                        if (! $request) {
-                            throw new \RuntimeException('Не удалось сформировать заявку выбранному поставщику.');
-                        }
+                    if (! $request) {
+                        throw new \RuntimeException('Не удалось сформировать заявку выбранному поставщику.');
+                    }
 
-                        $thread = app(SupplierReservationMailService::class)->sendOrderRequest(
-                            $request,
-                            auth()->user(),
-                            $data['recipient'],
-                            $data['note'] ?? null,
-                        );
+                    $thread = app(SupplierReservationMailService::class)->sendOrderRequest(
+                        $request,
+                        auth()->user(),
+                        $data['recipient'],
+                        $data['note'] ?? null,
+                    );
 
-                        $this->reloadRecord();
+                    $this->reloadRecord();
 
-                        Notification::make()
-                            ->success()
-                            ->title('Запрос резерва отправлен')
-                            ->body('Письмо отправлено с order@kotlov.by. Переписка #'.$thread->id.' привязана к заявке и заказу.')
-                            ->send();
-                    }),
-                Action::make('recordSupplierEmailResponse')
-                    ->label('Ответ поставщика')
-                    ->icon('heroicon-o-inbox-arrow-down')
-                    ->color('info')
-                    ->extraAttributes(['class' => 'order-view-action order-view-action--primary'])
-                    ->authorize(fn (): bool => OrderResource::canEdit($this->record))
-                    ->visible(fn (): bool => $this->record->supplierOrderRequests
-                        ->contains(fn (SupplierOrderRequest $request): bool => $request->awaitsReply()))
-                    ->modalHeading('Зафиксировать ответ поставщика')
-                    ->modalDescription('Письмо или переписка в мессенджере остаются у вас. Здесь фиксируется итог: резерв подтверждён или поставщик отказал.')
-                    ->fillForm(fn (array $arguments): array => [
-                        'supplier_order_request_id' => $arguments['supplierOrderRequestId'] ?? null,
-                    ])
-                    ->schema([
-                        Select::make('supplier_order_request_id')
-                            ->label('Заявка')
-                            ->options(fn (): array => $this->record->supplierOrderRequests
-                                ->filter(fn (SupplierOrderRequest $request): bool => $request->awaitsReply())
-                                ->mapWithKeys(fn (SupplierOrderRequest $request): array => [
-                                    $request->id => $request->number.' · '.$request->supplier_name,
-                                ])->all())
-                            ->required(),
-                        Select::make('status')
-                            ->label('Результат')
-                            ->options([
-                                'acknowledged' => 'Резерв подтверждён',
-                                'rejected' => 'Поставщик отказал',
-                            ])
-                            ->required(),
-                        Textarea::make('note')
-                            ->label('Что подтвердил поставщик')
-                            ->placeholder('Например: 2 шт. в резерве до 22.10, отгрузка после оплаты.')
-                            ->rows(3)
-                            ->required()
-                            ->maxLength(2000),
-                    ])
-                    ->modalSubmitActionLabel('Сохранить ответ')
-                    ->action(function (array $data): void {
-                        $request = $this->record->supplierOrderRequests()
-                            ->where('status', 'sent')
-                            ->whereIn('transfer_mode', SupplierOrderRequest::REPLY_MODES)
-                            ->findOrFail($data['supplier_order_request_id']);
+                    Notification::make()
+                        ->success()
+                        ->title('Запрос резерва отправлен')
+                        ->body('Письмо отправлено с order@kotlov.by. Переписка #'.$thread->id.' привязана к заявке и заказу.')
+                        ->send();
+                }),
+            Action::make('recordSupplierEmailResponse')
+                ->label('Ответ поставщика')
+                ->icon('heroicon-o-inbox-arrow-down')
+                ->color('info')
+                ->extraAttributes(['class' => 'order-view-action order-view-action--primary'])
+                ->authorize(fn (): bool => OrderResource::canEdit($this->record))
+                ->visible(fn (): bool => $this->record->supplierOrderRequests
+                    ->contains(fn (SupplierOrderRequest $request): bool => $request->awaitsReply()))
+                ->modalHeading('Зафиксировать ответ поставщика')
+                ->modalDescription('Письмо или переписка в мессенджере остаются у вас. Здесь фиксируется итог: резерв подтверждён или поставщик отказал.')
+                ->fillForm(fn (array $arguments): array => [
+                    'supplier_order_request_id' => $arguments['supplierOrderRequestId'] ?? null,
+                ])
+                ->schema([
+                    Select::make('supplier_order_request_id')
+                        ->label('Заявка')
+                        ->options(fn (): array => $this->record->supplierOrderRequests
+                            ->filter(fn (SupplierOrderRequest $request): bool => $request->awaitsReply())
+                            ->mapWithKeys(fn (SupplierOrderRequest $request): array => [
+                                $request->id => $request->number.' · '.$request->supplier_name,
+                            ])->all())
+                        ->required(),
+                    Select::make('status')
+                        ->label('Результат')
+                        ->options([
+                            'acknowledged' => 'Резерв подтверждён',
+                            'rejected' => 'Поставщик отказал',
+                        ])
+                        ->required(),
+                    Textarea::make('note')
+                        ->label('Что подтвердил поставщик')
+                        ->placeholder('Например: 2 шт. в резерве до 22.10, отгрузка после оплаты.')
+                        ->rows(3)
+                        ->required()
+                        ->maxLength(2000),
+                ])
+                ->modalSubmitActionLabel('Сохранить ответ')
+                ->action(function (array $data): void {
+                    $request = $this->record->supplierOrderRequests()
+                        ->where('status', 'sent')
+                        ->whereIn('transfer_mode', SupplierOrderRequest::REPLY_MODES)
+                        ->findOrFail($data['supplier_order_request_id']);
 
-                        app(SupplierOrderRequestWorkflow::class)->recordEmailResponse(
-                            $request,
-                            $data['status'],
-                            auth()->user(),
-                            $data['note'],
-                        );
-                        $this->reloadRecord();
+                    app(SupplierOrderRequestWorkflow::class)->recordEmailResponse(
+                        $request,
+                        $data['status'],
+                        auth()->user(),
+                        $data['note'],
+                    );
+                    $this->reloadRecord();
 
-                        Notification::make()
-                            ->success()
-                            ->title($data['status'] === 'acknowledged' ? 'Резерв подтверждён' : 'Отказ поставщика сохранён')
-                            ->send();
-                    }),
-                Action::make('publishSupplierRequest')
-                    ->label('Передать поставщику')
-                    ->icon('heroicon-o-paper-airplane')
-                    ->color('success')
-                    ->extraAttributes(['class' => 'order-view-action order-view-action--primary'])
-                    ->visible(fn (): bool => $this->record->supplierOrderRequests->contains('status', 'draft'))
-                    ->modalHeading('Передать заявку в кабинет поставщика?')
-                    ->modalDescription('После подтверждения заявка станет видна только пользователям выбранного поставщика. Внешнее письмо или сообщение автоматически не отправляется.')
-                    ->schema([
-                        Select::make('supplier_order_request_id')
-                            ->label('Черновик заявки')
-                            ->options(fn (): array => $this->record->supplierOrderRequests
-                                ->where('status', 'draft')
-                                ->mapWithKeys(fn (SupplierOrderRequest $request): array => [
-                                    $request->id => $request->number.' · '.$request->supplier_name.' · '.$request->item_count.' поз.',
-                                ])->all())
-                            ->required(),
-                        Textarea::make('note')
-                            ->label('Комментарий поставщику')
-                            ->rows(3)
-                            ->maxLength(2000),
-                    ])
-                    ->modalSubmitActionLabel('Подтвердить передачу')
-                    ->action(function (array $data): void {
-                        $request = $this->record->supplierOrderRequests()
+                    Notification::make()
+                        ->success()
+                        ->title($data['status'] === 'acknowledged' ? 'Резерв подтверждён' : 'Отказ поставщика сохранён')
+                        ->send();
+                }),
+            Action::make('publishSupplierRequest')
+                ->label('Передать поставщику')
+                ->icon('heroicon-o-paper-airplane')
+                ->color('success')
+                ->extraAttributes(['class' => 'order-view-action order-view-action--primary'])
+                ->visible(fn (): bool => $this->record->supplierOrderRequests->contains('status', 'draft'))
+                ->modalHeading('Передать заявку в кабинет поставщика?')
+                ->modalDescription('После подтверждения заявка станет видна только пользователям выбранного поставщика. Внешнее письмо или сообщение автоматически не отправляется.')
+                ->schema([
+                    Select::make('supplier_order_request_id')
+                        ->label('Черновик заявки')
+                        ->options(fn (): array => $this->record->supplierOrderRequests
                             ->where('status', 'draft')
-                            ->findOrFail($data['supplier_order_request_id']);
+                            ->mapWithKeys(fn (SupplierOrderRequest $request): array => [
+                                $request->id => $request->number.' · '.$request->supplier_name.' · '.$request->item_count.' поз.',
+                            ])->all())
+                        ->required(),
+                    Textarea::make('note')
+                        ->label('Комментарий поставщику')
+                        ->rows(3)
+                        ->maxLength(2000),
+                ])
+                ->modalSubmitActionLabel('Подтвердить передачу')
+                ->action(function (array $data): void {
+                    $request = $this->record->supplierOrderRequests()
+                        ->where('status', 'draft')
+                        ->findOrFail($data['supplier_order_request_id']);
 
-                        app(SupplierOrderRequestWorkflow::class)->publish(
-                            $request,
-                            auth()->user(),
-                            $data['note'] ?? null,
-                        );
+                    app(SupplierOrderRequestWorkflow::class)->publish(
+                        $request,
+                        auth()->user(),
+                        $data['note'] ?? null,
+                    );
 
-                        $this->record->refresh()->load([
-                            'supplierOrderRequests.items',
-                            'supplierOrderRequests.creator',
-                            'supplierOrderRequests.sentBy',
-                            'supplierOrderRequests.statusUpdatedBy',
-                        ]);
+                    $this->record->refresh()->load([
+                        'supplierOrderRequests.items',
+                        'supplierOrderRequests.creator',
+                        'supplierOrderRequests.sentBy',
+                        'supplierOrderRequests.statusUpdatedBy',
+                    ]);
 
-                        Notification::make()
-                            ->success()
-                            ->title('Заявка передана поставщику')
-                            ->body('Она опубликована в изолированном кабинете поставщика. Автоматического письма не отправлялось.')
-                            ->send();
-                    }),
+                    Notification::make()
+                        ->success()
+                        ->title('Заявка передана поставщику')
+                        ->body('Она опубликована в изолированном кабинете поставщика. Автоматического письма не отправлялось.')
+                        ->send();
+                }),
             ])
                 ->label('Исполнение и закупки')
                 ->icon('heroicon-o-truck')
@@ -572,70 +557,70 @@ class ViewOrder extends ViewRecord
             ActionGroup::make([
                 CreateCommercialDocumentFromOrderAction::make(),
                 Action::make('printProcurement')
-                    ->label('Печать для закупок')
-                    ->icon('heroicon-o-printer')
-                    ->color('gray')
-                    ->url(fn (): string => route('admin.orders.procurement', ['order' => $this->record]))
-                    ->openUrlInNewTab(),
+                ->label('Печать для закупок')
+                ->icon('heroicon-o-printer')
+                ->color('gray')
+                ->url(fn (): string => route('admin.orders.procurement', ['order' => $this->record]))
+                ->openUrlInNewTab(),
                 Action::make('emailProcurement')
-                    ->label('Отправить в закупки')
-                    ->icon('heroicon-o-paper-airplane')
-                    ->color('info')
-                    ->modalHeading('Отправить закупочный лист')
-                    ->modalDescription('Письмо уйдёт с order@kotlov.by. В защищённой ссылке всегда отображаются текущие поставщики, входные цены, контакты и статусы исполнения.')
-                    ->fillForm(fn (): array => [
-                        'recipient' => $this->record->procurement_recipient ?: config('services.procurement.email'),
-                        'note' => null,
-                    ])
-                    ->schema([
-                        TextInput::make('recipient')
-                            ->label('Email отдела закупок')
-                            ->email()
-                            ->required(),
-                        Textarea::make('note')
-                            ->label('Комментарий')
-                            ->rows(3)
-                            ->maxLength(2000),
-                        Select::make('availability_status')
-                            ->label('Решение по наличию всех позиций')
-                            ->options([
-                                'available' => 'Наличие подтверждено',
-                                'reserved' => 'Всё зарезервировано',
-                            ])
-                            ->required(),
-                        Checkbox::make('availability_confirmation')
-                            ->label('Подтверждаю: поставщики выбраны, наличие или резерв проверены по всем позициям')
-                            ->accepted()
-                            ->required(),
-                    ])
-                    ->modalSubmitActionLabel('Отправить')
-                    ->action(function (array $data): void {
-                        $user = auth()->user();
-                        $this->confirmAvailabilityBeforeShare($data['availability_status'], $data['note'] ?? null);
-                        $portal = app(OrderPortal::class);
-                        $portalLink = $portal->publish($this->record, $user);
-                        $thread = app(SupplierRequestMailDraftService::class)->createOrderProcurementDraft(
-                            $this->record,
-                            $user,
-                            $data['recipient'],
-                            'Закупка по заказу '.$this->record->number,
-                            $this->procurementEmailBody($portal->url($portalLink), $data['note'] ?? null),
-                        );
-                        app(CrmMailSender::class)->sendOrderProcurementDraft($thread, $user);
+                ->label('Отправить в закупки')
+                ->icon('heroicon-o-paper-airplane')
+                ->color('info')
+                ->modalHeading('Отправить закупочный лист')
+                ->modalDescription('Письмо уйдёт с order@kotlov.by. В защищённой ссылке всегда отображаются текущие поставщики, входные цены, контакты и статусы исполнения.')
+                ->fillForm(fn (): array => [
+                    'recipient' => $this->record->procurement_recipient ?: config('services.procurement.email'),
+                    'note' => null,
+                ])
+                ->schema([
+                    TextInput::make('recipient')
+                        ->label('Email отдела закупок')
+                        ->email()
+                        ->required(),
+                    Textarea::make('note')
+                        ->label('Комментарий')
+                        ->rows(3)
+                        ->maxLength(2000),
+                    Select::make('availability_status')
+                        ->label('Решение по наличию всех позиций')
+                        ->options([
+                            'available' => 'Наличие подтверждено',
+                            'reserved' => 'Всё зарезервировано',
+                        ])
+                        ->required(),
+                    Checkbox::make('availability_confirmation')
+                        ->label('Подтверждаю: поставщики выбраны, наличие или резерв проверены по всем позициям')
+                        ->accepted()
+                        ->required(),
+                ])
+                ->modalSubmitActionLabel('Отправить')
+                ->action(function (array $data): void {
+                    $user = auth()->user();
+                    $this->confirmAvailabilityBeforeShare($data['availability_status'], $data['note'] ?? null);
+                    $portal = app(OrderPortal::class);
+                    $portalLink = $portal->publish($this->record, $user);
+                    $thread = app(SupplierRequestMailDraftService::class)->createOrderProcurementDraft(
+                        $this->record,
+                        $user,
+                        $data['recipient'],
+                        'Закупка по заказу '.$this->record->number,
+                        $this->procurementEmailBody($portal->url($portalLink), $data['note'] ?? null),
+                    );
+                    app(CrmMailSender::class)->sendOrderProcurementDraft($thread, $user);
 
-                        $this->record->forceFill([
-                            'procurement_sent_at' => now(),
-                            'procurement_sent_by' => $user->id,
-                            'procurement_recipient' => mb_strtolower(trim($data['recipient'])),
-                        ])->save();
-                        $this->reloadRecord();
+                    $this->record->forceFill([
+                        'procurement_sent_at' => now(),
+                        'procurement_sent_by' => $user->id,
+                        'procurement_recipient' => mb_strtolower(trim($data['recipient'])),
+                    ])->save();
+                    $this->reloadRecord();
 
-                        Notification::make()
-                            ->success()
-                            ->title('Закупочный лист отправлен')
-                            ->body('Получатель: '.$data['recipient'])
-                            ->send();
-                    }),
+                    Notification::make()
+                        ->success()
+                        ->title('Закупочный лист отправлен')
+                        ->body('Получатель: '.$data['recipient'])
+                        ->send();
+                }),
                 Action::make('sendAccountingPaymentRequest')
                     ->label('Передать счёт в бухгалтерию')
                     ->icon('heroicon-o-banknotes')
@@ -848,22 +833,22 @@ class ViewOrder extends ViewRecord
                 ->button(),
             ActionGroup::make([
                 ManageOrderDealAction::make()->label('Контроль заказа'),
-                VamExpressOrderActions::make()
-                    ->label(fn (): string => $this->record->delivery_type === 'vam_express' ? 'ВАМ: отправление и статус' : 'Выбрать ВАМ Экспресс')
-                    ->visible(fn (): bool => $this->record->status === 'processing'
-                        || ($this->record->delivery_type === 'vam_express' && in_array($this->record->status, ['shipped', 'delivered'], true))),
+            \App\Filament\Resources\Orders\Actions\VamExpressOrderActions::make()
+                ->label(fn (): string => $this->record->delivery_type === 'vam_express' ? 'ВАМ: отправление и статус' : 'Выбрать ВАМ Экспресс')
+                ->visible(fn (): bool => $this->record->status === 'processing'
+                    || ($this->record->delivery_type === 'vam_express' && in_array($this->record->status, ['shipped', 'delivered'], true))),
 
                 $this->confirmSingleFulfillmentAction(),
-                InternalOrderActions::confirm()
+                \App\Filament\Resources\Orders\Actions\InternalOrderActions::confirm()
                     ->label(fn (): string => $this->record->is_internal ? 'Подтвердить внутренний заказ' : 'Перевести во внутренний заказ')
                     ->visible(fn (): bool => $this->record->dealIsActive() && ($this->record->is_internal
                         ? $this->record->needsFulfillmentConfirmation()
                         : in_array($this->record->status, ['new', 'checking', 'confirmed'], true))),
-                InternalOrderActions::complete(),
+                \App\Filament\Resources\Orders\Actions\InternalOrderActions::complete(),
                 AssignOrderToPartnerAction::make(),
-                OrderReviewLinkAction::make()
+                \App\Filament\Resources\Orders\Actions\OrderReviewLinkAction::make()
                     ->visible(fn (): bool => $this->record->canRequestCustomerReview()),
-                OrderReviewSmsAction::make()
+                \App\Filament\Resources\Orders\Actions\OrderReviewSmsAction::make()
                     ->visible(fn (): bool => $this->record->canRequestCustomerReview()),
                 ActionGroup::make([
                     Action::make('publishOrderOnline')
@@ -959,114 +944,114 @@ class ViewOrder extends ViewRecord
                             Notification::make()->success()->title('Онлайн-доступ к заказу отозван')->send();
                         }),
                 ])->dropdown(false),
-                Action::make('addManagerComment')
-                    ->label('Добавить комментарий')
-                    ->icon('heroicon-o-chat-bubble-left-right')
-                    ->color('info')
-                    ->schema([
-                        Textarea::make('comment')
-                            ->label('Комментарий сотрудника')
-                            ->rows(3)
-                            ->minLength(2)
-                            ->maxLength(2000)
-                            ->required(),
-                    ])
-                    ->modalHeading('Комментарий к заказу')
-                    ->modalSubmitActionLabel('Добавить')
-                    ->action(function (array $data): void {
-                        $user = auth()->user();
-                        $timezone = config('app.display_timezone', 'Europe/Minsk');
-                        $body = trim((string) $data['comment']);
-                        $note = '['.now()->timezone($timezone)->format('d.m.Y H:i').'] '
-                            .($user?->name ?: 'Сотрудник').' — Комментарий менеджера: '
-                            .$body;
-                        $comment = filled($this->record->admin_comment)
-                            ? rtrim((string) $this->record->admin_comment)."\n\n".$note
-                            : $note;
+            Action::make('addManagerComment')
+                ->label('Добавить комментарий')
+                ->icon('heroicon-o-chat-bubble-left-right')
+                ->color('info')
+                ->schema([
+                    Textarea::make('comment')
+                        ->label('Комментарий сотрудника')
+                        ->rows(3)
+                        ->minLength(2)
+                        ->maxLength(2000)
+                        ->required(),
+                ])
+                ->modalHeading('Комментарий к заказу')
+                ->modalSubmitActionLabel('Добавить')
+                ->action(function (array $data): void {
+                    $user = auth()->user();
+                    $timezone = config('app.display_timezone', 'Europe/Minsk');
+                    $body = trim((string) $data['comment']);
+                    $note = '['.now()->timezone($timezone)->format('d.m.Y H:i').'] '
+                        .($user?->name ?: 'Сотрудник').' — Комментарий менеджера: '
+                        .$body;
+                    $comment = filled($this->record->admin_comment)
+                        ? rtrim((string) $this->record->admin_comment)."\n\n".$note
+                        : $note;
 
-                        DB::transaction(function () use ($user, $body, $comment): void {
-                            $this->record->managerComments()->create([
-                                'user_id' => $user?->id,
-                                'author_name' => $user?->name ?: 'Сотрудник',
-                                'body' => $body,
-                            ]);
-                            // Поле оставляем как совместимый снимок для старых экспортов.
-                            $this->record->forceFill(['admin_comment' => $comment])->save();
-                        });
-                        $this->reloadRecord();
+                    DB::transaction(function () use ($user, $body, $comment): void {
+                        $this->record->managerComments()->create([
+                            'user_id' => $user?->id,
+                            'author_name' => $user?->name ?: 'Сотрудник',
+                            'body' => $body,
+                        ]);
+                        // Поле оставляем как совместимый снимок для старых экспортов.
+                        $this->record->forceFill(['admin_comment' => $comment])->save();
+                    });
+                    $this->reloadRecord();
 
-                        Notification::make()->success()->title('Комментарий добавлен')->send();
-                    }),
-                Action::make('closeAsIrrelevant')
-                    ->label('Отметить причину')
-                    ->icon('heroicon-o-no-symbol')
-                    ->color('danger')
-                    ->extraAttributes(['class' => 'order-view-action order-view-action--danger'])
-                    ->visible(fn (): bool => $this->record->canBeClosedAsIrrelevant())
-                    ->modalHeading('Закрыть заказ без удаления?')
-                    ->modalDescription('Заказ получит статус «Отменён» и попадёт в архив. Причина, автор и время сохранятся в истории.')
-                    ->schema([
-                        Select::make('reason_type')
-                            ->label('Основание')
-                            ->options(Order::CLOSURE_REASONS)
-                            ->native(false)
-                            ->required(),
-                        Textarea::make('reason')
-                            ->label('Комментарий')
-                            ->placeholder('Необязательно. Добавьте детали, если они нужны менеджеру.')
-                            ->rows(3)
-                            ->maxLength(1000),
-                    ])
-                    ->modalSubmitActionLabel('Отметить и закрыть заказ')
-                    ->action(function (array $data): void {
-                        $this->record->markIrrelevant($data['reason'] ?? '', $data['reason_type']);
-                        $this->reloadRecord();
+                    Notification::make()->success()->title('Комментарий добавлен')->send();
+                }),
+            Action::make('closeAsIrrelevant')
+                ->label('Отметить причину')
+                ->icon('heroicon-o-no-symbol')
+                ->color('danger')
+                ->extraAttributes(['class' => 'order-view-action order-view-action--danger'])
+                ->visible(fn (): bool => $this->record->canBeClosedAsIrrelevant())
+                ->modalHeading('Закрыть заказ без удаления?')
+                ->modalDescription('Заказ получит статус «Отменён» и попадёт в архив. Причина, автор и время сохранятся в истории.')
+                ->schema([
+                    Select::make('reason_type')
+                        ->label('Основание')
+                        ->options(Order::CLOSURE_REASONS)
+                        ->native(false)
+                        ->required(),
+                    Textarea::make('reason')
+                        ->label('Комментарий')
+                        ->placeholder('Необязательно. Добавьте детали, если они нужны менеджеру.')
+                        ->rows(3)
+                        ->maxLength(1000),
+                ])
+                ->modalSubmitActionLabel('Отметить и закрыть заказ')
+                ->action(function (array $data): void {
+                    $this->record->markIrrelevant($data['reason'] ?? '', $data['reason_type']);
+                    $this->reloadRecord();
 
-                        Notification::make()
-                            ->success()
-                            ->title('Заказ закрыт и перемещён в архив')
-                            ->send();
-                    }),
-                Action::make('closeAfterDeliveryRefusal')
-                    ->label('Отказ при доставке')
-                    ->icon('heroicon-o-truck')
-                    ->color('danger')
-                    ->extraAttributes(['class' => 'order-view-action order-view-action--danger'])
-                    ->visible(fn (): bool => $this->record->canBeClosedAfterDeliveryRefusal())
-                    ->modalHeading('Клиент отказался принять заказ?')
-                    ->modalDescription('Заказ получит статус «Отменён» и попадёт в архив. Причина, сотрудник и время сохранятся в истории.')
-                    ->schema([
-                        Textarea::make('reason')
-                            ->label('Причина отказа при доставке')
-                            ->placeholder('Например: клиент отказался принимать товар при получении.')
-                            ->rows(3)
-                            ->minLength(3)
-                            ->maxLength(1000)
-                            ->required(),
-                    ])
-                    ->requiresConfirmation()
-                    ->modalSubmitActionLabel('Зафиксировать отказ')
-                    ->action(function (array $data): void {
-                        $this->record->markDeliveryRefused($data['reason']);
-                        $this->reloadRecord();
+                    Notification::make()
+                        ->success()
+                        ->title('Заказ закрыт и перемещён в архив')
+                        ->send();
+                }),
+            Action::make('closeAfterDeliveryRefusal')
+                ->label('Отказ при доставке')
+                ->icon('heroicon-o-truck')
+                ->color('danger')
+                ->extraAttributes(['class' => 'order-view-action order-view-action--danger'])
+                ->visible(fn (): bool => $this->record->canBeClosedAfterDeliveryRefusal())
+                ->modalHeading('Клиент отказался принять заказ?')
+                ->modalDescription('Заказ получит статус «Отменён» и попадёт в архив. Причина, сотрудник и время сохранятся в истории.')
+                ->schema([
+                    Textarea::make('reason')
+                        ->label('Причина отказа при доставке')
+                        ->placeholder('Например: клиент отказался принимать товар при получении.')
+                        ->rows(3)
+                        ->minLength(3)
+                        ->maxLength(1000)
+                        ->required(),
+                ])
+                ->requiresConfirmation()
+                ->modalSubmitActionLabel('Зафиксировать отказ')
+                ->action(function (array $data): void {
+                    $this->record->markDeliveryRefused($data['reason']);
+                    $this->reloadRecord();
 
-                        Notification::make()
-                            ->success()
-                            ->title('Отказ при доставке сохранён')
-                            ->body('Заказ отменён и перемещён в архив.')
-                            ->send();
-                    }),
-                AssignOrderManagerAction::make(),
-                EditAction::make('correctOrder')
-                    ->label('Корректировать заказ')
-                    ->icon('heroicon-o-pencil-square')
-                    ->visible(fn (): bool => in_array($this->record->status, ['new', 'checking'], true))
-                    ->extraAttributes(['class' => 'order-view-action order-view-action--edit']),
-                EditAction::make()
-                    ->label('Редактировать заказ')
-                    ->icon('heroicon-o-pencil-square')
-                    ->visible(fn (): bool => ! in_array($this->record->status, ['new', 'checking'], true))
-                    ->extraAttributes(['class' => 'order-view-action order-view-action--edit']),
+                    Notification::make()
+                        ->success()
+                        ->title('Отказ при доставке сохранён')
+                        ->body('Заказ отменён и перемещён в архив.')
+                        ->send();
+                }),
+            AssignOrderManagerAction::make(),
+            EditAction::make('correctOrder')
+                ->label('Корректировать заказ')
+                ->icon('heroicon-o-pencil-square')
+                ->visible(fn (): bool => in_array($this->record->status, ['new', 'checking'], true))
+                ->extraAttributes(['class' => 'order-view-action order-view-action--edit']),
+            EditAction::make()
+                ->label('Редактировать заказ')
+                ->icon('heroicon-o-pencil-square')
+                ->visible(fn (): bool => ! in_array($this->record->status, ['new', 'checking'], true))
+                ->extraAttributes(['class' => 'order-view-action order-view-action--edit']),
             ])
                 ->label('Ещё')
                 ->icon('heroicon-o-ellipsis-horizontal')
@@ -1087,9 +1072,9 @@ class ViewOrder extends ViewRecord
             ->visible(fn (): bool => $this->record->needsFulfillmentConfirmation() && in_array($this->record->status, ['new', 'checking', 'confirmed'], true));
 
         if ($this->record->needsFulfillmentConfirmation() && in_array($this->record->status, ['new', 'checking', 'confirmed'], true)
-            && app(WholeOrderFulfillment::class)->canConfirmFromOwnStock($this->record)) {
+            && app(\App\Services\Orders\WholeOrderFulfillment::class)->canConfirmFromOwnStock($this->record)) {
             return $action->action(function (): void {
-                $service = app(WholeOrderFulfillment::class);
+                $service = app(\App\Services\Orders\WholeOrderFulfillment::class);
                 try {
                     $result = $service->confirm($this->record, auth()->user(), $service->fingerprint($this->record), requireOwnStock: true);
                 } catch (ValidationException $exception) {
@@ -1108,14 +1093,14 @@ class ViewOrder extends ViewRecord
             ->modalDescription('Проверьте источник и доступное количество. Недостающие позиции останутся в заказе с ожиданием поступления. После подтверждения можно передать заказ в исполнение.')
             ->modalSubmitActionLabel('Подтвердить исполнение')
             ->fillForm(fn (): array => [
-                'fingerprint' => app(WholeOrderFulfillment::class)->fingerprint($this->record),
+                'fingerprint' => app(\App\Services\Orders\WholeOrderFulfillment::class)->fingerprint($this->record),
                 'planned_delivery_date' => $this->record->planned_delivery_date?->format('Y-m-d'),
             ])
             ->schema([
                 Hidden::make('fingerprint')->required(),
                 Placeholder::make('whole_order_plan')->label('Все позиции заказа')
                     ->content(fn () => view('filament.resources.orders.whole-fulfillment-preview', [
-                        'plan' => app(WholeOrderFulfillment::class)->preview($this->record),
+                        'plan' => app(\App\Services\Orders\WholeOrderFulfillment::class)->preview($this->record),
                     ])),
                 DatePicker::make('expected_date')->label('Ориентировочное поступление недостающих товаров')->minDate(today())
                     ->helperText('Дата поступления на склад. Ориентировочная отправка покупателю указывается отдельно.'),
@@ -1127,12 +1112,12 @@ class ViewOrder extends ViewRecord
                         $preview = clone $this->record;
                         $preview->planned_delivery_date = $get('planned_delivery_date');
 
-                        return app(OrderStatusSmsNotifier::class)->confirmationMessage($preview);
+                        return app(\App\Services\Orders\OrderStatusSmsNotifier::class)->confirmationMessage($preview);
                     }),
                 Textarea::make('customer_note')->label('Комментарий клиенту')->rows(2)->maxLength(1000)
                     ->helperText('Этот текст попадёт в письмо и личный кабинет. Входные цены и служебные комментарии не отправляются.'),
             ])->action(function (array $data): void {
-                $result = app(WholeOrderFulfillment::class)->confirm($this->record, auth()->user(), $data['fingerprint'], $data['expected_date'] ?? null, $data['customer_note'] ?? null,
+                $result = app(\App\Services\Orders\WholeOrderFulfillment::class)->confirm($this->record, auth()->user(), $data['fingerprint'], $data['expected_date'] ?? null, $data['customer_note'] ?? null,
                     deliveryPlan: ['planned_delivery_date' => $data['planned_delivery_date'] ?? null]);
                 $this->showFulfillmentConfirmation($result);
             });
@@ -1361,7 +1346,7 @@ class ViewOrder extends ViewRecord
             ->action(function (array $data, Action $action) use ($submission): void {
                 try {
                     $application = $submission->send($this->record, $data, auth()->id());
-                } catch (\DomainException|LockTimeoutException $error) {
+                } catch (\DomainException|\Illuminate\Contracts\Cache\LockTimeoutException $error) {
                     $this->reloadRecord();
                     Notification::make()->danger()->title($error instanceof \DomainException
                         ? $error->getMessage() : 'Заявка уже обрабатывается. Повторите проверку позже.')->send();
@@ -1429,7 +1414,6 @@ class ViewOrder extends ViewRecord
                 app(OrderAvailabilityConfirmation::class)->confirmAndNotify($this->record, auth()->user());
             }
             $this->reloadRecord();
-
             return;
         }
         $this->record->load('items.fulfillmentSupplier');

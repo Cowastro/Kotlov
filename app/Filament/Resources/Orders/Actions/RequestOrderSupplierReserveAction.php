@@ -2,11 +2,9 @@
 
 namespace App\Filament\Resources\Orders\Actions;
 
-use App\Filament\Resources\Orders\OrderResource;
 use App\Models\Order;
 use App\Models\OrderItem;
 use App\Services\Orders\OrderItemFulfillmentManager;
-use App\Services\Orders\OrderManagerAccess;
 use App\Services\Orders\SupplierOrderRequestBuilder;
 use App\Services\Orders\SupplierReservationMailService;
 use Filament\Actions\Action;
@@ -27,7 +25,7 @@ final class RequestOrderSupplierReserveAction
     public static function make(): Action
     {
         return Action::make('requestSupplierReserve')
-            ->authorize(fn (Order $record): bool => OrderResource::canEdit($record))
+            ->authorize(fn (Order $record): bool => \App\Filament\Resources\Orders\OrderResource::canEdit($record))
             ->label('Запросить резерв')
             ->icon('heroicon-o-envelope')
             ->color('success')
@@ -35,46 +33,46 @@ final class RequestOrderSupplierReserveAction
             ->size('sm')
             ->visible(fn (Order $record): bool => in_array($record->status, ['new', 'checking', 'confirmed'], true)
                 && blank($record->onec_order_guid) && $record->items->contains(
-                    fn (OrderItem $item): bool => $item->product_id !== null,
-                ))
+                fn (OrderItem $item): bool => $item->product_id !== null,
+            ))
             ->modalHeading(fn (Order $record): string => 'Запросить резерв · '.$record->number)
             ->modalDescription('Выберите поставщика для каждой нужной позиции. Позиции одного поставщика объединятся в одно письмо с order@kotlov.by. Поставщику без email будет готов текст для Telegram или Viber.')
             ->modalWidth('6xl')
             ->fillForm(fn (Order $record): array => [
-                    'items' => self::requestableItems($record)
-                        ->map(fn (OrderItem $item): array => [
-                            'item_id' => $item->id,
-                            'product_label' => $item->product_name.' · '.$item->quantity.' шт.'.($item->product_sku ? ' · '.$item->product_sku : ''),
-                            'supplier_id' => self::defaultSupplierId($item),
-                        ])->values()->all(),
-                    'note' => 'Просим подтвердить наличие, актуальную входную цену и поставить товар в резерв. Сообщите срок возможной отгрузки.',
-                ])
+                'items' => self::requestableItems($record)
+                    ->map(fn (OrderItem $item): array => [
+                        'item_id' => $item->id,
+                        'product_label' => $item->product_name.' · '.$item->quantity.' шт.'.($item->product_sku ? ' · '.$item->product_sku : ''),
+                        'supplier_id' => self::defaultSupplierId($item),
+                    ])->values()->all(),
+                'note' => 'Просим подтвердить наличие, актуальную входную цену и поставить товар в резерв. Сообщите срок возможной отгрузки.',
+            ])
             ->schema([
-                    Repeater::make('items')
-                        ->label('Позиции заказа')
-                        ->addable(false)
-                        ->deletable(false)
-                        ->reorderable(false)
-                        ->columns(12)
-                        ->schema([
-                            Hidden::make('item_id'),
-                            TextInput::make('product_label')
-                                ->label('Товар')
-                                ->disabled()
-                                ->dehydrated(false)
-                                ->columnSpan(7),
-                            Select::make('supplier_id')
-                                ->label('Кому отправить')
-                                ->placeholder('Не запрашивать эту позицию')
-                                ->options(fn (Get $get): array => self::supplierOptions((int) $get('item_id')))
-                                ->searchable()
-                                ->columnSpan(5),
-                        ]),
-                    Textarea::make('note')
-                        ->label('Комментарий поставщикам')
-                        ->rows(3)
-                        ->maxLength(2000),
-                ])
+                Repeater::make('items')
+                    ->label('Позиции заказа')
+                    ->addable(false)
+                    ->deletable(false)
+                    ->reorderable(false)
+                    ->columns(12)
+                    ->schema([
+                        Hidden::make('item_id'),
+                        TextInput::make('product_label')
+                            ->label('Товар')
+                            ->disabled()
+                            ->dehydrated(false)
+                            ->columnSpan(7),
+                        Select::make('supplier_id')
+                            ->label('Кому отправить')
+                            ->placeholder('Не запрашивать эту позицию')
+                            ->options(fn (Get $get): array => self::supplierOptions((int) $get('item_id')))
+                            ->searchable()
+                            ->columnSpan(5),
+                    ]),
+                Textarea::make('note')
+                    ->label('Комментарий поставщикам')
+                    ->rows(3)
+                    ->maxLength(2000),
+            ])
             ->modalSubmitActionLabel('Отправить запросы')
             ->action(function (Order $record, array $data): void {
                 $selections = collect($data['items'] ?? [])
@@ -91,7 +89,7 @@ final class RequestOrderSupplierReserveAction
                     throw ValidationException::withMessages(['items' => 'Не удалось определить менеджера.']);
                 }
 
-                app(OrderManagerAccess::class)->assertReserveRequestAllowed($record, $user);
+                app(\App\Services\Orders\OrderManagerAccess::class)->assertReserveRequestAllowed($record, $user);
 
                 $mail = app(SupplierReservationMailService::class);
                 $prepared = $selections->map(function (array $selection) use ($record, $mail): array {

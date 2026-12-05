@@ -7,10 +7,8 @@ use App\Filament\Resources\Orders\Actions\QuickOrderAction;
 use App\Filament\Resources\Orders\OrderResource;
 use App\Models\OneCAgentTask;
 use App\Models\Order;
-use App\Models\OrderReturn;
 use App\Models\SupplierOrderRequest;
 use App\Services\Integrations\OneCBridge\OrderTaskHandler;
-use App\Services\Orders\OrderCarrierAttention;
 use Filament\Actions\CreateAction;
 use Filament\Resources\Pages\ListRecords;
 use Filament\Schemas\Components\EmbeddedTable;
@@ -81,7 +79,7 @@ class ListOrders extends ListRecords
                 ->where(fn (Builder $current): Builder => $current->where('type', '!=', OrderTaskHandler::TYPE)
                     ->orWhereNull('orders.onec_order_guid')->orWhere('orders.onec_order_guid', '')
                     ->orWhere('orders.onec_deleted', true)))
-            ->orWhere(fn (Builder $delivery): Builder => OrderCarrierAttention::query($delivery)));
+            ->orWhere(fn (Builder $delivery): Builder => \App\Services\Orders\OrderCarrierAttention::query($delivery)));
     }
 
     public function getTabs(): array
@@ -198,7 +196,7 @@ class ListOrders extends ListRecords
                 ->icon('heroicon-o-arrow-uturn-left')
                 ->modifyQueryUsing(fn (Builder $query) => $query->whereHas('customerReturns'))
                 ->badge($this->ordersQuery()->whereHas('customerReturns', fn (Builder $query) => $query
-                    ->whereIn('status', OrderReturn::ACTIVE))->count() ?: null)
+                    ->whereIn('status', \App\Models\OrderReturn::ACTIVE))->count() ?: null)
                 ->badgeColor('warning'),
         ];
 
