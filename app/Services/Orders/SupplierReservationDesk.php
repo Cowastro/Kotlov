@@ -81,7 +81,7 @@ class SupplierReservationDesk
                 'supplier' => $request?->supplier?->name ?? $request?->supplier_name ?? $thread?->supplier?->name ?? 'Поставщик не указан',
                 'state' => $entry->state, 'label' => self::STATES[$entry->state],
                 'request_id' => $request?->id,
-                'can_respond' => $request?->status === 'sent' && $request?->transfer_mode === 'email',
+                'can_respond' => (bool) $request?->awaitsReply(),
                 'color' => match ($entry->state) {
                     'confirmed', 'fulfilled' => 'success', 'waiting' => 'warning', 'rejected' => 'danger', default => 'gray'
                 },

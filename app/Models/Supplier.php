@@ -80,6 +80,65 @@ class Supplier extends Model
             ->all();
     }
 
+    /**
+     * Chats a request can be sent to by hand when the supplier has no e-mail: Telegram usernames and numbers, Viber
+     * numbers; a plain phone (of a channel or of the CRM card) gives both. The manager's own Telegram or Viber opens
+     * the chat, the site sends nothing itself.
+     *
+     * @return list<array{type: string, label: string, url: string}>
+     */
+    public function messengerLinks(): array
+    {
+        $channels = collect($this->communication_channels ?? [])->flatMap(function ($channel, $key): array {
+            if (is_string($key)) {
+                return collect(is_array($channel) ? $channel : [$channel])
+                    ->map(fn ($value): array => ['type' => mb_strtolower($key), 'value' => (string) $value, 'name' => null])->all();
+            }
+
+            return is_array($channel) ? [['type' => mb_strtolower((string) ($channel['type'] ?? '')), 'value' => (string) ($channel['value'] ?? ''),
+                'name' => $channel['name'] ?? null]] : [];
+        });
+        $crmPhones = collect($this->crmCounterparty?->contactPoints?->where('is_active', true)->where('type', 'phone')->pluck('value')->all() ?? [])
+            ->map(fn ($value): array => ['type' => 'phone', 'value' => (string) $value, 'name' => null]);
+
+        $links = [];
+        foreach ($channels->merge($crmPhones) as $channel) {
+            $value = trim($channel['value']);
+            $phone = self::internationalPhone($value);
+            $who = filled($channel['name']) ? ' · '.$channel['name'] : '';
+            if ($channel['type'] === 'telegram'
+                && preg_match('~^(?:@|(?:https?://)?(?:t\.me|telegram\.me)/)([A-Za-z][A-Za-z0-9_]{3,31})/?$~', $value, $user)) {
+                $links[] = ['type' => 'telegram', 'label' => 'Telegram @'.$user[1].$who, 'url' => 'https://t.me/'.$user[1]];
+
+                continue;
+            }
+            if (! $phone || ! in_array($channel['type'], ['telegram', 'viber', 'phone', 'whatsapp'], true)) {
+                continue;
+            }
+            if (in_array($channel['type'], ['telegram', 'phone'], true)) {
+                $links[] = ['type' => 'telegram', 'label' => 'Telegram +'.$phone.$who, 'url' => 'https://t.me/+'.$phone];
+            }
+            if (in_array($channel['type'], ['viber', 'phone'], true)) {
+                $links[] = ['type' => 'viber', 'label' => 'Viber +'.$phone.$who, 'url' => 'viber://chat?number=%2B'.$phone];
+            }
+        }
+
+        return collect($links)->unique('url')->values()->all();
+    }
+
+    /** «8 (029) 123-45-67», «+375 29 1234567», «291234567» → «375291234567»; null for what is not a phone. */
+    public static function internationalPhone(string $value): ?string
+    {
+        $digits = preg_replace('/\D+/', '', $value) ?? '';
+        $digits = match (true) {
+            strlen($digits) === 11 && str_starts_with($digits, '80') => '375'.substr($digits, 2),
+            strlen($digits) === 9 => '375'.$digits,
+            default => $digits,
+        };
+
+        return strlen($digits) >= 11 && strlen($digits) <= 15 ? $digits : null;
+    }
+
     /** @return array<int, string> */
     public function contactEmailAddresses(): array
     {

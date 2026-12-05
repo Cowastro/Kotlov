@@ -7,6 +7,7 @@ use App\Filament\Resources\Orders\Pages\ListOrders;
 use App\Filament\Resources\Orders\Tables\OrdersTable;
 use App\Models\Category;
 use App\Models\CrmMailbox;
+use App\Models\CrmMailMessage;
 use App\Models\Order;
 use App\Models\OrderItem;
 use App\Models\Product;
@@ -15,6 +16,7 @@ use App\Models\SupplierOrderRequest;
 use App\Models\SupplierProduct;
 use App\Models\User;
 use App\Services\Orders\OrderPortal;
+use App\Services\Orders\SupplierOrderRequestWorkflow;
 use Filament\Facades\Filament;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Livewire\Livewire;
@@ -95,6 +97,41 @@ class OrderSupplierReserveQuickActionTest extends TestCase
         Livewire::test(ListOrders::class)
             ->assertTableActionVisible('openOrderOnline', $order)
             ->assertTableActionHasUrl('openOrderOnline', $portal->url($link), $order);
+    }
+
+    public function test_a_supplier_without_email_gets_the_request_text_for_telegram_or_viber(): void
+    {
+        [$manager, $supplier, $order] = $this->fixture();
+        CrmMailbox::query()->updateOrCreate(['email' => 'order@kotlov.by'], ['name' => 'Заказы KOTLOV', 'username' => 'order@kotlov.by', 'is_enabled' => true]);
+        $supplier->update(['contact' => 'https://b2b.example.com/', 'communication_channels' => [
+            ['type' => 'telegram', 'name' => 'Дмитрий', 'value' => '@reserve_manager'],
+            ['type' => 'phone', 'name' => null, 'value' => '8 (029) 111-22-33'],
+        ]]);
+        $this->assertSame([
+            ['type' => 'telegram', 'label' => 'Telegram @reserve_manager · Дмитрий', 'url' => 'https://t.me/reserve_manager'],
+            ['type' => 'telegram', 'label' => 'Telegram +375291112233', 'url' => 'https://t.me/+375291112233'],
+            ['type' => 'viber', 'label' => 'Viber +375291112233', 'url' => 'viber://chat?number=%2B375291112233'],
+        ], $supplier->fresh()->messengerLinks());
+
+        $this->actingAs($manager);
+        Filament::setCurrentPanel(Filament::getPanel('admin'));
+        Livewire::test(ListOrders::class)
+            ->mountTableAction('requestSupplierReserve', $order)
+            ->callMountedTableAction()
+            ->assertHasNoTableActionErrors()
+            ->assertNotified('Отправьте запрос '.SupplierOrderRequest::query()->value('number').' поставщику «'.$supplier->name.'» в мессенджер');
+
+        $request = SupplierOrderRequest::query()->where('order_id', $order->id)->sole();
+        $this->assertSame(['sent', 'messenger', 'Telegram @reserve_manager · Дмитрий'], [$request->status, $request->transfer_mode, $request->supplier_contact]);
+        $this->assertTrue($request->awaitsReply());
+        $this->assertSame(0, CrmMailMessage::query()->where('direction', 'outgoing')->count(), 'no e-mail is sent for a chat request');
+
+        // The answer from the chat is recorded as for an e-mail.
+        app(SupplierOrderRequestWorkflow::class)->recordEmailResponse($request, 'acknowledged', $manager, '1 шт. в резерве до пятницы');
+        $this->assertSame('acknowledged', $request->fresh()->status);
+
+        // Neither e-mail nor chat: the manager is told to add a contact.
+        $this->assertSame([], Supplier::query()->create(['code' => 'mute', 'name' => 'Без связи', 'is_active' => true])->messengerLinks());
     }
 
     /** @return array{User, Supplier, Order, OrderItem} */

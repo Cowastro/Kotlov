@@ -2,9 +2,11 @@
 
 namespace App\Filament\Resources\Orders\Actions;
 
+use App\Filament\Resources\Orders\OrderResource;
 use App\Models\Order;
 use App\Models\OrderItem;
 use App\Services\Orders\OrderItemFulfillmentManager;
+use App\Services\Orders\OrderManagerAccess;
 use App\Services\Orders\SupplierOrderRequestBuilder;
 use App\Services\Orders\SupplierReservationMailService;
 use Filament\Actions\Action;
@@ -16,6 +18,8 @@ use Filament\Forms\Components\TextInput;
 use Filament\Notifications\Notification;
 use Filament\Schemas\Components\Utilities\Get;
 use Illuminate\Support\Collection;
+use Illuminate\Support\HtmlString;
+use Illuminate\Support\Js;
 use Illuminate\Validation\ValidationException;
 
 final class RequestOrderSupplierReserveAction
@@ -23,7 +27,7 @@ final class RequestOrderSupplierReserveAction
     public static function make(): Action
     {
         return Action::make('requestSupplierReserve')
-            ->authorize(fn (Order $record): bool => \App\Filament\Resources\Orders\OrderResource::canEdit($record))
+            ->authorize(fn (Order $record): bool => OrderResource::canEdit($record))
             ->label('Запросить резерв')
             ->icon('heroicon-o-envelope')
             ->color('success')
@@ -31,46 +35,46 @@ final class RequestOrderSupplierReserveAction
             ->size('sm')
             ->visible(fn (Order $record): bool => in_array($record->status, ['new', 'checking', 'confirmed'], true)
                 && blank($record->onec_order_guid) && $record->items->contains(
-                fn (OrderItem $item): bool => $item->product_id !== null,
-            ))
+                    fn (OrderItem $item): bool => $item->product_id !== null,
+                ))
             ->modalHeading(fn (Order $record): string => 'Запросить резерв · '.$record->number)
-            ->modalDescription('Выберите поставщика для каждой нужной позиции. Позиции одного поставщика объединятся в одно письмо с order@kotlov.by.')
+            ->modalDescription('Выберите поставщика для каждой нужной позиции. Позиции одного поставщика объединятся в одно письмо с order@kotlov.by. Поставщику без email будет готов текст для Telegram или Viber.')
             ->modalWidth('6xl')
             ->fillForm(fn (Order $record): array => [
-                'items' => self::requestableItems($record)
-                    ->map(fn (OrderItem $item): array => [
-                        'item_id' => $item->id,
-                        'product_label' => $item->product_name.' · '.$item->quantity.' шт.'.($item->product_sku ? ' · '.$item->product_sku : ''),
-                        'supplier_id' => self::defaultSupplierId($item),
-                    ])->values()->all(),
-                'note' => 'Просим подтвердить наличие, актуальную входную цену и поставить товар в резерв. Сообщите срок возможной отгрузки.',
-            ])
+                    'items' => self::requestableItems($record)
+                        ->map(fn (OrderItem $item): array => [
+                            'item_id' => $item->id,
+                            'product_label' => $item->product_name.' · '.$item->quantity.' шт.'.($item->product_sku ? ' · '.$item->product_sku : ''),
+                            'supplier_id' => self::defaultSupplierId($item),
+                        ])->values()->all(),
+                    'note' => 'Просим подтвердить наличие, актуальную входную цену и поставить товар в резерв. Сообщите срок возможной отгрузки.',
+                ])
             ->schema([
-                Repeater::make('items')
-                    ->label('Позиции заказа')
-                    ->addable(false)
-                    ->deletable(false)
-                    ->reorderable(false)
-                    ->columns(12)
-                    ->schema([
-                        Hidden::make('item_id'),
-                        TextInput::make('product_label')
-                            ->label('Товар')
-                            ->disabled()
-                            ->dehydrated(false)
-                            ->columnSpan(7),
-                        Select::make('supplier_id')
-                            ->label('Кому отправить')
-                            ->placeholder('Не запрашивать эту позицию')
-                            ->options(fn (Get $get): array => self::supplierOptions((int) $get('item_id')))
-                            ->searchable()
-                            ->columnSpan(5),
-                    ]),
-                Textarea::make('note')
-                    ->label('Комментарий поставщикам')
-                    ->rows(3)
-                    ->maxLength(2000),
-            ])
+                    Repeater::make('items')
+                        ->label('Позиции заказа')
+                        ->addable(false)
+                        ->deletable(false)
+                        ->reorderable(false)
+                        ->columns(12)
+                        ->schema([
+                            Hidden::make('item_id'),
+                            TextInput::make('product_label')
+                                ->label('Товар')
+                                ->disabled()
+                                ->dehydrated(false)
+                                ->columnSpan(7),
+                            Select::make('supplier_id')
+                                ->label('Кому отправить')
+                                ->placeholder('Не запрашивать эту позицию')
+                                ->options(fn (Get $get): array => self::supplierOptions((int) $get('item_id')))
+                                ->searchable()
+                                ->columnSpan(5),
+                        ]),
+                    Textarea::make('note')
+                        ->label('Комментарий поставщикам')
+                        ->rows(3)
+                        ->maxLength(2000),
+                ])
             ->modalSubmitActionLabel('Отправить запросы')
             ->action(function (Order $record, array $data): void {
                 $selections = collect($data['items'] ?? [])
@@ -87,7 +91,7 @@ final class RequestOrderSupplierReserveAction
                     throw ValidationException::withMessages(['items' => 'Не удалось определить менеджера.']);
                 }
 
-                app(\App\Services\Orders\OrderManagerAccess::class)->assertReserveRequestAllowed($record, $user);
+                app(OrderManagerAccess::class)->assertReserveRequestAllowed($record, $user);
 
                 $mail = app(SupplierReservationMailService::class);
                 $prepared = $selections->map(function (array $selection) use ($record, $mail): array {
@@ -101,9 +105,10 @@ final class RequestOrderSupplierReserveAction
                     $supplierId = (int) $selection['supplier_id'];
                     $snapshot = $mail->productSupplierSnapshot($item->product, $supplierId);
                     $recipient = $mail->supplierEmail($supplierId);
-                    if (! $recipient) {
+                    $chats = $recipient ? [] : $mail->supplierMessengerLinks($supplierId);
+                    if (! $recipient && $chats === []) {
                         throw ValidationException::withMessages([
-                            'items' => 'У поставщика «'.$snapshot['supplier']->name.'» не указан email.',
+                            'items' => 'У поставщика «'.$snapshot['supplier']->name.'» нет ни email, ни Telegram/Viber/телефона. Добавьте контакт в карточке поставщика.',
                         ]);
                     }
 
@@ -123,6 +128,7 @@ final class RequestOrderSupplierReserveAction
                         'supplier' => $snapshot['supplier'],
                         'purchase_price' => $snapshot['purchase_price'],
                         'recipient' => $recipient,
+                        'chats' => $chats,
                     ];
                 });
 
@@ -137,7 +143,10 @@ final class RequestOrderSupplierReserveAction
                     );
                 }
 
+                // The lines were just routed to their suppliers: the request is built from them as saved, not as loaded before.
+                $record->unsetRelation('items');
                 $sent = 0;
+                $chatted = 0;
                 foreach ($prepared->groupBy(fn (array $selection): int => $selection['supplier']->id) as $supplierId => $supplierItems) {
                     $request = app(SupplierOrderRequestBuilder::class)
                         ->buildDrafts($record, $user, (int) $supplierId, 'supplier_purchase')
@@ -147,21 +156,53 @@ final class RequestOrderSupplierReserveAction
                         continue;
                     }
 
-                    $mail->sendOrderRequest(
-                        $request,
-                        $user,
-                        (string) $supplierItems->first()['recipient'],
-                        $data['note'] ?? null,
-                    );
-                    $sent++;
+                    $first = $supplierItems->first();
+                    if ($first['recipient']) {
+                        $mail->sendOrderRequest($request, $user, (string) $first['recipient'], $data['note'] ?? null);
+                        $sent++;
+
+                        continue;
+                    }
+
+                    $text = $mail->sendOrderRequestByMessenger($request, $user, $first['chats'][0]['label'], $data['note'] ?? null);
+                    self::messengerNotification($request->number, $first['supplier']->name, $text, $first['chats'])->send();
+                    $chatted++;
                 }
 
                 Notification::make()
                     ->success()
                     ->title('Запросы резерва отправлены')
-                    ->body('Писем поставщикам: '.$sent.' · позиций: '.$prepared->count().'. Статусы показаны в колонке «Резерв».')
+                    ->body('Писем поставщикам: '.$sent.($chatted ? ' · в мессенджер (отправьте сами): '.$chatted : '')
+                        .' · позиций: '.$prepared->count().'. Статусы показаны в колонке «Резерв».')
                     ->send();
             });
+    }
+
+    /**
+     * The request text to paste in the supplier's chat: «Скопировать текст» and the chats themselves. The site cannot
+     * write first to a supplier in Telegram or Viber, so the manager sends it from their own messenger.
+     *
+     * @param  list<array{type: string, label: string, url: string}>  $chats
+     */
+    public static function messengerNotification(string $number, string $supplier, string $text, array $chats): Notification
+    {
+        $actions = [
+            Action::make('copy')->label('Скопировать текст')->button()->icon('heroicon-o-clipboard-document')
+                ->alpineClickHandler('window.navigator.clipboard.writeText('.Js::from($text).'); $el.innerText = "Скопировано"'),
+        ];
+        foreach (array_slice($chats, 0, 3) as $i => $chat) {
+            $actions[] = Action::make('chat'.$i)->label('Открыть '.$chat['label'])->link()
+                ->icon($chat['type'] === 'telegram' ? 'heroicon-o-paper-airplane' : 'heroicon-o-chat-bubble-left-right')
+                ->url($chat['url'], shouldOpenInNewTab: true);
+        }
+
+        return Notification::make()
+            ->warning()
+            ->persistent()
+            ->title('Отправьте запрос '.$number.' поставщику «'.$supplier.'» в мессенджер')
+            ->body(new HtmlString('У поставщика нет email. Скопируйте текст и отправьте его в чат — заявка уже отмечена «Передана поставщику (мессенджер)».'
+                .'<br><br><small>'.nl2br(e($text)).'</small>'))
+            ->actions($actions);
     }
 
     /** @return Collection<int, OrderItem> */
@@ -192,8 +233,9 @@ final class RequestOrderSupplierReserveAction
         return collect($mail->productSupplierOptions($item->product))
             ->map(function (string $label, int|string $supplierId) use ($mail): string {
                 $email = $mail->supplierEmail((int) $supplierId);
+                $chat = $email ? null : ($mail->supplierMessengerLinks((int) $supplierId)[0]['label'] ?? null);
 
-                return $label.' · '.($email ?: 'email не указан');
+                return $label.' · '.($email ?: ($chat ? 'нет email → '.$chat : 'нет email и мессенджера'));
             })
             ->all();
     }
