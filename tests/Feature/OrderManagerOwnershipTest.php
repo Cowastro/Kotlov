@@ -152,15 +152,15 @@ class OrderManagerOwnershipTest extends TestCase
         app(CrmMailSender::class)->sendSupplierDraft($thread, $other);
     }
 
-    public function test_already_sent_request_cannot_be_sent_from_another_draft(): void
+    public function test_already_sent_request_cannot_be_resent_from_stale_draft(): void
     {
         [$owner, , $order] = $this->fixture();
         $request = $this->request($order, $owner);
         $original = $this->thread($request);
+        $duplicate = $original->fresh(['messages']);
         CrmMailMessage::create(['thread_id' => $original->id, 'mailbox_id' => $original->mailbox_id,
             'direction' => 'outgoing', 'from_email' => 'order@kotlov.by', 'subject' => 'Тест',
             'to' => [['email' => 'supplier@example.test']], 'text_body' => 'Уже отправлено', 'sent_at' => now()]);
-        $duplicate = $this->thread($request);
         $this->expectException(RuntimeException::class);
         $this->expectExceptionMessage('Повторная отправка запрещена');
         app(CrmMailSender::class)->sendSupplierDraft($duplicate, $owner);
