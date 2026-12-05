@@ -88,7 +88,8 @@ class CityContactResolver
             }
         }
 
-        $contact['online_only'] = $branch?->isOnlineOnly() ?? false;
+        $contact['online_only'] = ($branch?->isOnlineOnly() ?? false)
+            || app(AfterHoursOnline::class)->activeForCity($city?->slug);
         $contact['working_hours'] = $branch?->working_hours;
         if ($contact['online_only']) {
             $contact['phones'] = [];

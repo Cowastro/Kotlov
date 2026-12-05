@@ -21,8 +21,12 @@ class CartCouponService
         $coupon = $normalizedCode !== null
             ? Coupon::query()->where('code', $normalizedCode)->first()
             : null;
-        // Dumping mode off only stops advertising and auto-applying the online code: typed by hand it still works.
-        $valid = $coupon !== null && $coupon->isValid($subtotal);
+        // The global advertising switch and the scheduled Minsk offer have separate validity rules.
+        $afterHours = app(AfterHoursOnline::class);
+        $timeAllowed = ! $this->isOnlineOrderDiscountCode($normalizedCode)
+            || ! $afterHours->appliesToCurrentCity()
+            || self::onlineDiscountAlwaysPublic() || $afterHours->outsideWorkingHours();
+        $valid = $coupon !== null && $coupon->isValid($subtotal) && $timeAllowed;
         $base = min($subtotal, max(0, $discountBase ?? $subtotal));
         $discount = (float) ($valid
             ? min($base, round($coupon->calculateDiscount($base), 2))
@@ -107,6 +111,11 @@ class CartCouponService
     /** Dumping mode: the −3% online discount, switched on and off in the admin (Промокоды), the .env flag by default. */
     public static function onlineDiscountIsPublic(): bool
     {
+        return self::onlineDiscountAlwaysPublic() || app(AfterHoursOnline::class)->active();
+    }
+
+    public static function onlineDiscountAlwaysPublic(): bool
+    {
         return filter_var(
             Setting::get(self::DUMPING_SETTING, config('shop.online_order_discount.public', false) ? '1' : '0'),
             FILTER_VALIDATE_BOOLEAN
@@ -116,6 +125,17 @@ class CartCouponService
     public static function setOnlineDiscount(bool $enabled): void
     {
         Setting::set(self::DUMPING_SETTING, $enabled ? '1' : '0');
+    }
+
+    public function codeForRetailCart(?string $code, array $items): ?string
+    {
+        if ($code || ! app(AfterHoursOnline::class)->active() || $items === []
+            || collect($items)->contains(fn (array $item): bool => ($item['pricing_type'] ?? 'retail') === 'b2b')
+            || $this->onlineOrderDiscountSubtotal($items) <= 0) {
+            return $code;
+        }
+
+        return (string) config('shop.online_order_discount.code', 'ONLINE3');
     }
 
     public function isOnlineOrderDiscountCode(?string $code): bool

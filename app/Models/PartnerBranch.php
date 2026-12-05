@@ -77,7 +77,8 @@ class PartnerBranch extends Model
         $now = now('Europe/Minsk');
 
         return ($this->online_only && ($this->online_only_until === null || $now->lt($this->online_only_until)))
-            || in_array($now->dayOfWeekIso, array_map('intval', $this->online_only_weekdays ?? []), true);
+            || in_array($now->dayOfWeekIso, array_map('intval', $this->online_only_weekdays ?? []), true)
+            || app(\App\Services\AfterHoursOnline::class)->hidesBranchPhones($this);
     }
 
     public function mapLink(): ?string

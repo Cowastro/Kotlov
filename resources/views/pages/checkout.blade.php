@@ -525,6 +525,9 @@
                                             Комплектная скидка на дымоход −{{ number_format($coupon['bundle']['percent'], 0) }}% применена автоматически.
                                         @elseif ($coupon['code'] === config('shop.online_order_discount.code', 'ONLINE3') && \App\Services\CartCouponService::onlineDiscountIsPublic())
                                             Онлайн-скидка применена автоматически.
+                                            @if(app(\App\Services\AfterHoursOnline::class)->active() && $coupon['coupon_discount'] > 0)
+                                                ONLINE3: −3% за самостоятельное оформление. Заказ обработаем в рабочее время.
+                                            @endif
                                         @else
                                             Промокод {{ $coupon['code'] }} применён.
                                         @endif

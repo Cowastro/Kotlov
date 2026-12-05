@@ -1,4 +1,5 @@
 @php
+    $afterHoursOnline = app(\App\Services\AfterHoursOnline::class)->active();
     // Only the product page itself (see online-order-promo).
     $onlineDiscountExcludedProduct = request()->route()?->getActionName() === \App\Http\Controllers\ProductController::class.'@show'
         && isset($product)
@@ -8,9 +9,15 @@
 @unless (! \App\Services\CartCouponService::onlineDiscountIsPublic() || auth()->user()?->isB2B() || $onlineDiscountExcludedProduct)
 <aside class="online-order-reminder" data-online-order-reminder hidden aria-live="polite">
     <button type="button" class="online-order-reminder__close" data-online-order-reminder-close aria-label="Закрыть">×</button>
+    @if($afterHoursOnline)
+    <span class="online-order-reminder__eyebrow">Менеджеры офлайн · заказы 24/7</span>
+    <strong>Оформите сами — сэкономьте 3%</strong>
+    <p>Промокод ONLINE3 применится автоматически к участвующим товарам. Вы экономите деньги, мы — время на оформлении. Заказ обработаем в рабочее время.</p>
+    @else
     <span class="online-order-reminder__eyebrow">Удобно онлайн</span>
     <strong>Итоговая стоимость — в корзине</strong>
     <p>Оформите заказ самостоятельно — все доступные условия будут учтены автоматически. Заказы принимаются 24/7.</p>
+    @endif
     <a href="{{ session('cart', []) ? route('cart') : '/catalog' }}" class="tf-btn animate-btn" data-analytics-event="online_discount_reminder_click">
         {{ session('cart', []) ? 'Завершить оформление' : 'Выбрать товар' }}
     </a>

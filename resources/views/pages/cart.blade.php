@@ -97,6 +97,9 @@
                                 @if ($coupon['code'] === config('shop.online_order_discount.code', 'ONLINE3') && \App\Services\CartCouponService::onlineDiscountIsPublic())
                                     <div class="online-order-cart-note mb-20" id="cart-online-note">
                                         <strong>Онлайн-скидка применена автоматически</strong>
+                                        @if(app(\App\Services\AfterHoursOnline::class)->active() && $coupon['coupon_discount'] > 0)
+                                        <p class="text-caption-01 cl-text-2 mt-4 mb-0">−3% за самостоятельный заказ с ONLINE3 уже учтены в сумме. Экономим время на оформлении — снижаем вашу цену. Заказ обработаем в рабочее время.</p>
+                                        @endif
                                         <p class="text-caption-01 cl-text-2 mt-4 mb-0">Онлайн-скидка применяется к участвующим в предложении товарам. Тепловые насосы не участвуют. Ничего вводить не нужно.</p>
                                     </div>
                                 @endif
