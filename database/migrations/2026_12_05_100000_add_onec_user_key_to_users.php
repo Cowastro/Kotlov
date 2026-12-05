@@ -13,6 +13,9 @@ return new class extends Migration
 
     public function down(): void
     {
-        Schema::table('users', fn (Blueprint $table) => $table->dropColumn('onec_user_key'));
+        Schema::table('users', function (Blueprint $table): void {
+            $table->dropIndex(['onec_user_key']);
+            $table->dropColumn('onec_user_key');
+        });
     }
 };
