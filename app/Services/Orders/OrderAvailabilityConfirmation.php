@@ -14,13 +14,23 @@ class OrderAvailabilityConfirmation
 {
     public function __construct(private readonly B2bSelfServiceInvoice $b2bInvoices) {}
 
+    public function confirmIfAvailable(Order $order, User $manager): void
+    {
+        $order = $order->fresh(['items']);
+        if (! in_array($order->status, ['new', 'checking'], true) || ! $order->availabilityConfirmedForAllItems()) {
+            return;
+        }
+
+        $this->confirmAndNotify($order, $manager, requireAvailable: true);
+    }
+
     /** @return array{order: Order, notified: bool} */
-    public function confirmAndNotify(Order $order, ?User $manager = null): array
+    public function confirmAndNotify(Order $order, ?User $manager = null, bool $requireAvailable = false): array
     {
         if ($manager) {
             app(OrderManagerAccess::class)->assertCanManage($order, $manager);
         }
-        $order = DB::transaction(function () use ($order, $manager): Order {
+        $order = DB::transaction(function () use ($order, $manager, $requireAvailable): Order {
             $locked = Order::query()->lockForUpdate()->with(['items', 'user'])->findOrFail($order->id);
             if ($manager) {
                 app(OrderManagerAccess::class)->assertCanManage($locked, $manager);
@@ -34,6 +44,10 @@ class OrderAvailabilityConfirmation
                 throw new RuntimeException('Сначала проверьте план исполнения всего заказа.');
             }
 
+            if ($requireAvailable && ! $locked->availabilityConfirmedForAllItems()) {
+                throw new RuntimeException('Наличие всех позиций ещё не подтверждено.');
+            }
+
             if ($locked->status === 'new') {
                 $locked->transitionTo('checking', 'Начата проверка наличия перед подтверждением заказа.', [
                     'manager_id' => $locked->manager_id ?: $manager?->id,
@@ -41,11 +55,13 @@ class OrderAvailabilityConfirmation
             }
 
             if ($locked->status !== 'confirmed' || $locked->availability_confirmed_at === null) {
-                $locked->transitionTo('confirmed', 'Заказ принят в комплектацию. По каждой позиции сохранён план исполнения.', [
-                    'availability_confirmed_at' => $locked->availability_confirmed_at ?: now(),
-                    'availability_confirmed_by' => $locked->availability_confirmed_by ?: $manager?->id,
-                    'manager_id' => $locked->manager_id ?: $manager?->id,
-                ]);
+                $locked->transitionTo('confirmed', $locked->availabilityConfirmedForAllItems()
+                    ? 'Наличие всех позиций подтверждено. Заказ подтверждён клиенту.'
+                    : 'Заказ принят в комплектацию. По каждой позиции сохранён план исполнения.', [
+                        'availability_confirmed_at' => $locked->availability_confirmed_at ?: now(),
+                        'availability_confirmed_by' => $locked->availability_confirmed_by ?: $manager?->id,
+                        'manager_id' => $locked->manager_id ?: $manager?->id,
+                    ]);
             }
 
             return $locked->fresh(['items', 'user']);

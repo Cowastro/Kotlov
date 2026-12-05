@@ -187,6 +187,31 @@ class ViewOrder extends ViewRecord
         return app(OrderNextStep::class)->fulfillmentIssue($this->record);
     }
 
+    public function nextCatalogStep(): ?array
+    {
+        return app(OrderNextStep::class)->catalogIssue($this->record);
+    }
+
+    public function openNextCatalogStep(): void
+    {
+        $item = $this->nextCatalogStep()['item'] ?? null;
+        $items = $item ? $this->getSchema('infolist')?->getComponentByStatePath('items') : null;
+        if (! $items instanceof \Filament\Infolists\Components\RepeatableEntry) {
+            return;
+        }
+        foreach ($items->getItems() as $row) {
+            if (! $row->getRecord()?->is($item)) {
+                continue;
+            }
+            $action = $row->getComponentByStatePath('product_sku')?->getAction('orderItemOneC');
+            if ($action?->isVisible() && $action->isAuthorized() && ! $action->isDisabled()) {
+                $this->mountAction($action->getName(), [], $action->getContext());
+            }
+
+            return;
+        }
+    }
+
     public function openQueueNextStep(): void
     {
         $step = $this->queueNextStep;
@@ -1230,6 +1255,8 @@ class ViewOrder extends ViewRecord
                     useOwnStockSnapshot: false,
                 );
 
+                app(OrderAvailabilityConfirmation::class)->confirmIfAvailable($this->record, auth()->user());
+                $this->record->refresh();
                 if ($this->record->status === 'new') {
                     $this->record->transitionTo('checking', 'Начата проверка исполнения заказа.', $this->managerAttributes());
                 }

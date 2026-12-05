@@ -500,7 +500,9 @@ class Order extends Model
         }
 
         return match ($this->status) {
-            'new' => 'Принять заказ и начать проверку наличия.',
+            'new' => $this->availabilityConfirmedForAllItems()
+                ? 'Наличие подтверждено. Подтвердите заказ клиенту.'
+                : 'Принять заказ и начать проверку наличия.',
             'checking' => match (true) {
                 ! $this->usesGuidedFulfillment() => 'Проверить наличие и способ исполнения каждой позиции.',
                 $this->hasConfirmedFulfillmentForAllItems() => 'План исполнения сохранён. Нажмите «Подтвердить заказ клиенту».',
@@ -621,6 +623,14 @@ class Order extends Model
             && ! $this->items()->whereNull('fulfillment_confirmed_at')->exists();
     }
 
+    public function availabilityConfirmedForAllItems(): bool
+    {
+        return $this->items->isNotEmpty()
+            && $this->items->every(fn (OrderItem $item): bool => filled($item->fulfillment_confirmed_at)
+                && in_array($item->fulfillment_availability_status, ['available', 'reserved'], true)
+                && in_array($item->fulfillment_route, ['own_stock', 'supplier_purchase', 'direct_supplier'], true));
+    }
+
     public function hasPendingSupply(): bool
     {
         if ($this->hasFreshOneCReadiness()) return false;
@@ -661,7 +671,8 @@ class Order extends Model
     {
         if ($this->status !== 'cancelled' && $this->customerCarrierLabel() !== null) return $this->customerCarrierLabel();
         return match ($this->status) {
-            'new', 'checking', 'confirmed' => 'Принят в обработку',
+            'confirmed' => $this->availabilityConfirmedForAllItems() ? 'Наличие подтверждено' : 'Принят в обработку',
+            'new', 'checking' => 'Принят в обработку',
             'processing' => $this->hasFreshOneCReadiness() ? 'Готов к отгрузке' : 'Комплектация',
             'shipped' => $this->delivery_type === 'pickup' ? 'Готов к самовывозу' : ($this->isOneCOrderShipped() ? 'Отгружен' : 'Передан в доставку'),
             'delivered' => 'Получен',

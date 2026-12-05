@@ -63,7 +63,8 @@ class OrderWorkflow
     /** @return array{next:string,label:string,icon:string,color:string,heading:string,description:string,submit:string}|null */
     public function step(Order $order): ?array
     {
-        return self::managedBy1c($order) || $order->executionTransferPending() ? null : (self::STEPS[$order->status] ?? null);
+        return self::managedBy1c($order) || $order->executionTransferPending() ? null
+            : (self::STEPS[$order->status === 'new' && $order->availabilityConfirmedForAllItems() ? 'checking' : $order->status] ?? null);
     }
 
     /**
@@ -122,7 +123,7 @@ class OrderWorkflow
         }
 
         $result = match ($expectedStatus) {
-            'new' => $this->transition(
+            'new' => $order->availabilityConfirmedForAllItems() ? $this->confirmAvailability($order, $manager) : $this->transition(
                 $order,
                 $manager,
                 'new',

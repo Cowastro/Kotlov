@@ -4,11 +4,15 @@ namespace App\Services\Orders;
 
 use App\Filament\Resources\OneCAgentTasks\OneCAgentTaskResource;
 use App\Filament\Resources\Orders\OrderResource;
-use App\Models\OneCAgentTask;
 use App\Models\FinshopApplication;
+use App\Models\OneCAgentTask;
 use App\Models\Order;
 use App\Models\OrderItem;
 use App\Models\SupplierOrderRequest;
+use App\Services\Integrations\OneCBridge\ItemTaskHandler;
+use App\Services\Integrations\OneCBridge\ODataReadTaskHandler;
+use App\Services\Integrations\OneCBridge\OneCAgentTasks;
+use App\Services\Integrations\OneCBridge\OneCItemCreator;
 use App\Services\Integrations\OneCBridge\OneCSupplierOrderExport;
 use App\Services\Integrations\OneCBridge\OrderTaskHandler;
 use App\Services\Shipping\Evropochta;
@@ -24,6 +28,7 @@ class OrderNextStep
 
         return match (true) {
             $order->usesGuidedFulfillment() && $order->needsFulfillmentConfirmation() => ['confirmFulfillment', 'confirmItemFulfillment'],
+            $this->catalogIssue($order) !== null => [],
             $this->pendingSupplierReply($order) !== null => ['recordSupplierEmailResponse'],
             FinshopApplication::supports($order) && $order->payment_status === 'pending'
                 && in_array($order->status, ['checking', 'confirmed', 'processing'], true)
@@ -66,6 +71,32 @@ class OrderNextStep
         $next = $shortages[0] ?? ['item' => $unassigned->first(), 'message' => null];
 
         return $next['item'] ? $next + ['count' => count($shortages) + $unassigned->count()] : null;
+    }
+
+    /** @return array{item: OrderItem, count: int, waiting: bool}|null */
+    public function catalogIssue(Order $order): ?array
+    {
+        if (! OrderResource::canEdit($order)
+            || ! in_array($order->status, ['new', 'checking', 'confirmed', 'processing'], true)
+            || ! $order->availabilityConfirmedForAllItems()) {
+            return null;
+        }
+
+        $creator = app(OneCItemCreator::class);
+        if (! $creator->source()) {
+            return null;
+        }
+        $missing = $order->items->filter(fn (OrderItem $item): bool => $item->product && ! $creator->linked($item->product));
+
+        if ($missing->isEmpty()) {
+            return null;
+        }
+        $item = $missing->first();
+        $tasks = app(OneCAgentTasks::class);
+        $waiting = $tasks->activeFor($item->product, ODataReadTaskHandler::TYPE)
+            || $tasks->activeFor($item->product, ItemTaskHandler::TYPE);
+
+        return ['item' => $item, 'count' => $missing->count(), 'waiting' => (bool) $waiting];
     }
 
     public function pendingSupplierReply(Order $order): ?SupplierOrderRequest

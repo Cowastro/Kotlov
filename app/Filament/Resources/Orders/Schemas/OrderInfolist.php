@@ -174,6 +174,7 @@ class OrderInfolist
                                     'openQueueNextStep' => $livewire->queueNextStep !== null,
                                     'labelAction' => $livewire->nextStepLabelAction(),
                                     'fulfillmentStep' => $livewire->nextFulfillmentStep(),
+                                    'catalogStep' => $livewire->nextCatalogStep(),
                                     'supplierReply' => $livewire->pendingSupplierReply(),
                                     'supplierOrderStatuses' => in_array($livewire->getRecord()->status, ['confirmed', 'processing'], true)
                                         ? app(OneCSupplierOrderExport::class)->sentStatuses($livewire->getRecord())
@@ -453,6 +454,9 @@ class OrderInfolist
                                                         $data['availability_status'],
                                                         useOwnStockSnapshot: false,
                                                     );
+
+                                                    app(\App\Services\Orders\OrderAvailabilityConfirmation::class)
+                                                        ->confirmIfAvailable($record->order, auth()->user());
 
                                                     if ($sendReserve) {
                                                         try {
