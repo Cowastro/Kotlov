@@ -21,6 +21,9 @@ class SupplierOrderRequestBuilder
         ?int $supplierId = null,
         ?string $route = null,
     ): Collection {
+        if ($user) {
+            app(OrderManagerAccess::class)->assertCanManage($order, $user);
+        }
         $order->loadMissing('items');
         $externalItems = $order->items
             ->filter(fn (OrderItem $item): bool => in_array($item->fulfillment_route, ['supplier_purchase', 'direct_supplier'], true)

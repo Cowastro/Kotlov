@@ -11,6 +11,7 @@ class SupplierOrderRequestWorkflow
 {
     public function publish(SupplierOrderRequest $request, User $user, ?string $note = null): SupplierOrderRequest
     {
+        app(OrderManagerAccess::class)->assertCanManage($request->order()->firstOrFail(), $user);
         if (! $user->isManager()) {
             throw ValidationException::withMessages([
                 'request' => 'Передать заявку поставщику может только менеджер.',
@@ -33,6 +34,7 @@ class SupplierOrderRequestWorkflow
 
     public function markEmailSent(SupplierOrderRequest $request, User $user, ?string $note = null): SupplierOrderRequest
     {
+        app(OrderManagerAccess::class)->assertCanManage($request->order()->firstOrFail(), $user);
         if (! $user->isManager()) {
             throw ValidationException::withMessages([
                 'request' => 'Отправлять заявки поставщикам может только менеджер.',
@@ -79,6 +81,7 @@ class SupplierOrderRequestWorkflow
         User $user,
         ?string $note = null,
     ): SupplierOrderRequest {
+        app(OrderManagerAccess::class)->assertCanManage($request->order()->firstOrFail(), $user);
         if (! $user->isManager()) {
             throw ValidationException::withMessages([
                 'request' => 'Фиксировать ответ поставщика может только менеджер.',

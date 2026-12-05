@@ -129,11 +129,16 @@ final class AdminRoleAccess
      */
     public static function authorize(User $user, string $ability, array $arguments): ?bool
     {
+        $subject = $arguments[0] ?? null;
+        if ($subject instanceof Order && $ability === 'update' && $user->isManager()) {
+            $current = $subject->exists ? $subject->fresh() : $subject;
+
+            return $current && app(\App\Services\Orders\OrderManagerAccess::class)->allows($user, $current);
+        }
         if (! $user->isOperationalManager()) {
             return null;
         }
 
-        $subject = $arguments[0] ?? null;
         $modelClass = $subject instanceof Model ? $subject::class : $subject;
 
         if (! is_string($modelClass) || ! in_array($modelClass, self::ADMIN_PANEL_MODELS, true)) {

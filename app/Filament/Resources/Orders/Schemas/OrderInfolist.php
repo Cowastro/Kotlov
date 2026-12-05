@@ -430,6 +430,7 @@ class OrderInfolist
                                                         && in_array($data['fulfillment_route'], ['supplier_purchase', 'direct_supplier'], true);
 
                                                     if ($sendReserve) {
+                                                        app(\App\Services\Orders\OrderManagerAccess::class)->assertReserveRequestAllowed($record->order, auth()->user());
                                                         $existing = $record->order->supplierOrderRequests()
                                                             ->where('supplier_id', $supplier?->id)
                                                             ->where('route', $data['fulfillment_route'])

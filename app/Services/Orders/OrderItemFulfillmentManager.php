@@ -40,6 +40,11 @@ class OrderItemFulfillmentManager
         }
 
         return DB::transaction(function () use ($item, $route, $supplier, $user, $note, $purchasePrice, $availabilityStatus, $useOwnStockSnapshot): OrderItem {
+            if ($user) {
+                // Keep the same order -> item lock sequence as whole-order confirmation.
+                $item = OrderItem::query()->findOrFail($item->getKey());
+                app(OrderManagerAccess::class)->assertCanManage($item->order()->firstOrFail(), $user);
+            }
             $item = OrderItem::query()->lockForUpdate()->findOrFail($item->getKey());
             $previousRoute = $item->fulfillment_route;
             $previousSupplierId = $item->fulfillment_supplier_id;

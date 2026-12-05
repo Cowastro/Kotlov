@@ -63,6 +63,12 @@ class ViewOrder extends ViewRecord
 
     protected static string $resource = OrderResource::class;
 
+    public function getSubheading(): ?string
+    {
+        return OrderResource::canEdit($this->record) ? null
+            : 'Только просмотр: заказ ведёт другой менеджер. Передать заказ может администратор.';
+    }
+
     protected array $extraBodyAttributes = ['class' => 'order-view-page'];
 
     #[Locked]
@@ -238,6 +244,7 @@ class ViewOrder extends ViewRecord
 
     public function refreshEvropochtaLabelStatus(): void
     {
+        abort_unless(OrderResource::canEdit($this->record), 403);
         if ($this->nextStepLabelAction() !== null) {
             app(Evropochta::class)->checkLabelStatus($this->record->evropochta_tracking_number, 'thermal');
         }
@@ -373,6 +380,7 @@ class ViewOrder extends ViewRecord
                         ->send();
                 }),
             Action::make('emailSupplierReserve')
+                ->authorize(fn (): bool => OrderResource::canEdit($this->record))
                 ->label('Запросить резерв')
                 ->icon('heroicon-o-envelope')
                 ->color('success')
@@ -411,6 +419,7 @@ class ViewOrder extends ViewRecord
                 ->modalSubmitActionLabel('Отправить запрос')
                 ->action(function (array $data): void {
                     [$supplierId, $route] = explode('|', (string) $data['supplier_route'], 2);
+                    app(\App\Services\Orders\OrderManagerAccess::class)->assertReserveRequestAllowed($this->record, auth()->user());
                     $requests = app(SupplierOrderRequestBuilder::class)
                         ->buildDrafts($this->record, auth()->user(), (int) $supplierId, $route);
                     $request = $requests->first(

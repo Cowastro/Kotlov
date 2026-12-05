@@ -568,7 +568,7 @@ class OrderDealControlTest extends TestCase
         $order->forceFill(['manager_id' => $colleague->id, 'assigned_to' => '@'.$colleague->name])->save();
         $stale = $order->fresh();
         $order->forceFill(['manager_id' => $manager->id, 'assigned_to' => '@'.$manager->name])->save();
-        $this->expectException(ValidationException::class);
+        $this->expectException(AuthorizationException::class);
         $this->save($stale, $colleague);
     }
 
@@ -597,7 +597,7 @@ class OrderDealControlTest extends TestCase
     {
         $this->travelTo(now()->setTime(9, 0));
         $manager = $this->manager();
-        $colleague = $this->manager();
+        $colleague = User::factory()->create(['role' => 'admin', 'is_active' => true]);
         $this->actingAs($manager);
         $order = $this->save($this->order(), $manager, ['stage' => 'contacted']);
         $enteredAt = now()->copy();

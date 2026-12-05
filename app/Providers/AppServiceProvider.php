@@ -38,6 +38,35 @@ class AppServiceProvider extends ServiceProvider
 
     public function boot(SupplierSyncJournalRecorder $syncJournal): void
     {
+        Event::listen(\Filament\Actions\Events\ActionCalling::class, function ($event): void {
+            $action = $event instanceof \Filament\Actions\Events\ActionCalling ? $event->getAction() : $event;
+            $access = app(\App\Services\Orders\OrderManagerAccess::class);
+            $actor = auth()->user();
+            if (! $actor || ! $actor->isManager()) {
+                return;
+            }
+            if ($action instanceof \Filament\Actions\BulkAction && $action->getModel() !== \App\Models\Order::class) {
+                return;
+            }
+            $records = $action instanceof \Filament\Actions\BulkAction
+                ? $action->getLivewire()->getSelectedTableRecords()
+                : [$action->getRecord()];
+            foreach ($records as $record) {
+                $order = $access->orderFor($record);
+                if (! $order && $action->getLivewire() instanceof \App\Filament\Resources\Orders\Pages\ViewOrder) {
+                    $order = $action->getLivewire()->getRecord();
+                }
+                if ($order) {
+                    try {
+                        $access->assertCanManage($order, $actor);
+                    } catch (\Illuminate\Auth\Access\AuthorizationException $exception) {
+                        \Filament\Notifications\Notification::make()->warning()
+                            ->title('Заказ ведёт другой менеджер')->body($exception->getMessage())->send();
+                        throw new \Filament\Support\Exceptions\Halt;
+                    }
+                }
+            }
+        });
         Gate::before(fn (\App\Models\User $user, string $ability, array $arguments): ?bool =>
             AdminRoleAccess::authorize($user, $ability, $arguments));
 

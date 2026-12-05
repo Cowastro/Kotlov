@@ -111,6 +111,9 @@ class OrderWorkflow
     /** @return array{title:string,body:string} */
     public function advance(Order $order, ?User $manager): array
     {
+        if ($manager) {
+            app(OrderManagerAccess::class)->assertCanManage($order, $manager);
+        }
         $expectedStatus = $order->status;
         $blocker = $this->blocker($order);
 
@@ -197,6 +200,9 @@ class OrderWorkflow
     ): array {
         $updatedOrder = DB::transaction(function () use ($order, $manager, $expectedStatus, $nextStatus, $comment): Order {
             $locked = Order::query()->lockForUpdate()->findOrFail($order->id);
+            if ($manager) {
+                app(OrderManagerAccess::class)->assertCanManage($locked, $manager);
+            }
 
             if ($locked->status !== $expectedStatus) {
                 throw new DomainException('Статус заказа уже изменился. Обновите страницу и повторите действие.');

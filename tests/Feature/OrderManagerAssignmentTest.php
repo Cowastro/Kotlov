@@ -65,13 +65,14 @@ class OrderManagerAssignmentTest extends TestCase
         $this->assertSame('@anat', $order->assigned_to);
     }
 
-    public function test_manager_can_reassign_the_order(): void
+    public function test_administrator_can_explicitly_reassign_another_managers_order(): void
     {
         $anatoly = User::factory()->create(['role' => 'manager', 'is_active' => true, 'name' => 'Анатолий']);
         $natalia = User::factory()->create(['role' => 'manager', 'is_active' => true, 'name' => 'Наталья']);
         $order = $this->order(['status' => 'checking', 'manager_id' => $anatoly->id, 'assigned_to' => '@Анатолий']);
 
-        $this->actingAs($natalia);
+        $admin = User::factory()->create(['role' => 'admin', 'is_active' => true]);
+        $this->actingAs($admin);
         Filament::setCurrentPanel(Filament::getPanel('admin'));
         Livewire::test(ViewOrder::class, ['record' => $order->getRouteKey()])
             ->callAction('assignManager', ['manager_id' => $natalia->id])
