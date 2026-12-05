@@ -4,8 +4,8 @@ namespace App\Services\Orders;
 
 use App\Filament\Resources\OneCAgentTasks\OneCAgentTaskResource;
 use App\Filament\Resources\Orders\OrderResource;
-use App\Models\OneCAgentTask;
 use App\Models\FinshopApplication;
+use App\Models\OneCAgentTask;
 use App\Models\Order;
 use App\Models\OrderItem;
 use App\Models\SupplierOrderRequest;
@@ -74,8 +74,7 @@ class OrderNextStep
             return null;
         }
 
-        return $order->supplierOrderRequests->first(fn (SupplierOrderRequest $request): bool => $request->status === 'sent'
-            && $request->transfer_mode === 'email');
+        return $order->supplierOrderRequests->first(fn (SupplierOrderRequest $request): bool => $request->awaitsReply());
     }
 
     /** @return list<array{label: string, action: string, url?: string, link?: string}> */

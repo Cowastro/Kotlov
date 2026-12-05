@@ -18,6 +18,14 @@ class SupplierOrderRequest extends Model
         'cancelled' => 'Отменена',
     ];
 
+    /** Sent by a manager by e-mail or in a chat: the answer is recorded by hand («Ответ поставщика»). */
+    public const REPLY_MODES = ['email', 'messenger'];
+
+    public function awaitsReply(): bool
+    {
+        return $this->status === 'sent' && in_array($this->transfer_mode, self::REPLY_MODES, true);
+    }
+
     protected $fillable = [
         'order_id', 'supplier_id', 'created_by', 'number', 'route', 'status',
         'transfer_mode', 'automatic_transfer_run_uuid',

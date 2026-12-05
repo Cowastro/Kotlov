@@ -1204,11 +1204,12 @@ class OrderInfolist
                                     ->formatStateUsing(fn (?string $state): string => match ($state) {
                                         'automatic' => 'Автоматически',
                                         'email' => 'Email',
+                                        'messenger' => 'Мессенджер',
                                         default => 'Менеджером',
                                     })
                                     ->color(fn (?string $state): string => match ($state) {
                                         'automatic' => 'info',
-                                        'email' => 'success',
+                                        'email', 'messenger' => 'success',
                                         default => 'gray',
                                     })
                                     ->tooltip(fn ($record): ?string => $record->automatic_transfer_run_uuid

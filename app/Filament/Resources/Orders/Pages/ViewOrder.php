@@ -453,10 +453,9 @@ class ViewOrder extends ViewRecord
                 ->extraAttributes(['class' => 'order-view-action order-view-action--primary'])
                 ->authorize(fn (): bool => OrderResource::canEdit($this->record))
                 ->visible(fn (): bool => $this->record->supplierOrderRequests
-                    ->contains(fn (SupplierOrderRequest $request): bool => $request->status === 'sent'
-                        && $request->transfer_mode === 'email'))
+                    ->contains(fn (SupplierOrderRequest $request): bool => $request->awaitsReply()))
                 ->modalHeading('Зафиксировать ответ поставщика')
-                ->modalDescription('Письмо остаётся в связанной переписке. Здесь фиксируется итог: резерв подтверждён или поставщик отказал.')
+                ->modalDescription('Письмо или переписка в мессенджере остаются у вас. Здесь фиксируется итог: резерв подтверждён или поставщик отказал.')
                 ->fillForm(fn (array $arguments): array => [
                     'supplier_order_request_id' => $arguments['supplierOrderRequestId'] ?? null,
                 ])
@@ -464,8 +463,7 @@ class ViewOrder extends ViewRecord
                     Select::make('supplier_order_request_id')
                         ->label('Заявка')
                         ->options(fn (): array => $this->record->supplierOrderRequests
-                            ->filter(fn (SupplierOrderRequest $request): bool => $request->status === 'sent'
-                                && $request->transfer_mode === 'email')
+                            ->filter(fn (SupplierOrderRequest $request): bool => $request->awaitsReply())
                             ->mapWithKeys(fn (SupplierOrderRequest $request): array => [
                                 $request->id => $request->number.' · '.$request->supplier_name,
                             ])->all())
@@ -488,7 +486,7 @@ class ViewOrder extends ViewRecord
                 ->action(function (array $data): void {
                     $request = $this->record->supplierOrderRequests()
                         ->where('status', 'sent')
-                        ->where('transfer_mode', 'email')
+                        ->whereIn('transfer_mode', SupplierOrderRequest::REPLY_MODES)
                         ->findOrFail($data['supplier_order_request_id']);
 
                     app(SupplierOrderRequestWorkflow::class)->recordEmailResponse(

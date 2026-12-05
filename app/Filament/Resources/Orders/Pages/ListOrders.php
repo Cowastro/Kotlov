@@ -7,6 +7,7 @@ use App\Filament\Resources\Orders\Actions\QuickOrderAction;
 use App\Filament\Resources\Orders\OrderResource;
 use App\Models\OneCAgentTask;
 use App\Models\Order;
+use App\Models\SupplierOrderRequest;
 use App\Services\Integrations\OneCBridge\OrderTaskHandler;
 use Filament\Actions\CreateAction;
 use Filament\Resources\Pages\ListRecords;
@@ -72,7 +73,7 @@ class ListOrders extends ListRecords
             ->where(fn (Builder $problems): Builder => $problems->withOperationalProblem('needs_attention'))
             ->orWhere(fn (Builder $supplier): Builder => $supplier->whereIn('status', ['confirmed', 'processing'])
                 ->whereHas('supplierOrderRequests', fn (Builder $requests): Builder => $requests
-                    ->where('status', 'sent')->where('transfer_mode', 'email')))
+                    ->where('status', 'sent')->whereIn('transfer_mode', SupplierOrderRequest::REPLY_MODES)))
             ->orWhereHas('latestOnecOrderTask', fn (Builder $task): Builder => $task
                 ->where('status', OneCAgentTask::FAILED)
                 ->where(fn (Builder $current): Builder => $current->where('type', '!=', OrderTaskHandler::TYPE)

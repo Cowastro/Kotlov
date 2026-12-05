@@ -54,6 +54,30 @@ class SupplierReservationMailService
         return $thread->fresh(['mailbox', 'messages', 'supplierOrderRequest']);
     }
 
+    /**
+     * For a supplier without e-mail: the request is marked as sent in a chat and its text is returned, for the manager
+     * to paste in Telegram or Viber; the site cannot write to a supplier who has not written to its bot first.
+     */
+    public function sendOrderRequestByMessenger(SupplierOrderRequest $request, User $user, string $channel, ?string $note = null): string
+    {
+        $this->assertManager($user);
+        app(OrderManagerAccess::class)->assertReserveRequestAllowed($request->order()->firstOrFail(), $user);
+        $request = $request->fresh();
+        if ($request->status !== 'draft' || $request->sent_at) {
+            throw ValidationException::withMessages(['request' => 'Запрос этому поставщику уже отправлен.']);
+        }
+        $text = $this->drafts->orderBody($request, $note, true);
+        app(SupplierOrderRequestWorkflow::class)->markMessengerSent($request, $user, $channel, $note);
+
+        return $text;
+    }
+
+    /** @return list<array{type: string, label: string, url: string}> */
+    public function supplierMessengerLinks(int $supplierId): array
+    {
+        return Supplier::query()->with('crmCounterparty.contactPoints')->find($supplierId)?->messengerLinks() ?? [];
+    }
+
     public function prepareProductRequest(
         Product $product,
         int $supplierId,

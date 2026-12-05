@@ -10,6 +10,7 @@ use App\Models\Product;
 use App\Models\Supplier;
 use App\Models\SupplierOrderRequest;
 use App\Models\User;
+use App\Services\Orders\OrderManagerAccess;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 use RuntimeException;
@@ -265,7 +266,7 @@ class SupplierRequestMailDraftService
     public function sync(SupplierOrderRequest $request, ?User $user, ?string $note = null): CrmMailThread
     {
         if ($user) {
-            app(\App\Services\Orders\OrderManagerAccess::class)->assertCanManage($request->order()->firstOrFail(), $user);
+            app(OrderManagerAccess::class)->assertCanManage($request->order()->firstOrFail(), $user);
         }
         $request->loadMissing(['order', 'items.orderItem', 'supplier.crmCounterparty.contactPoints']);
         $mailbox = $this->orderMailbox();
@@ -461,7 +462,7 @@ class SupplierRequestMailDraftService
         ?array $attachments = null,
         array $attachmentNames = [],
     ): CrmMailThread {
-        $access = app(\App\Services\Orders\OrderManagerAccess::class);
+        $access = app(OrderManagerAccess::class);
         if ($order = $access->orderFor($thread)) {
             $access->assertCanManage($order, $user);
         }
@@ -539,7 +540,7 @@ class SupplierRequestMailDraftService
             ->values()->all();
     }
 
-    public function orderBody(SupplierOrderRequest $request, ?string $note = null): string
+    public function orderBody(SupplierOrderRequest $request, ?string $note = null, bool $chat = false): string
     {
         $request->loadMissing(['order', 'items.orderItem']);
         $lines = [
@@ -581,7 +582,9 @@ class SupplierRequestMailDraftService
             $lines[] = 'Комментарий менеджера: '.trim((string) $note);
         }
         $lines[] = '';
-        $lines[] = 'Пожалуйста, ответным письмом подтвердите резерв, актуальную входную цену, количество и срок отгрузки.';
+        $lines[] = $chat
+            ? 'Пожалуйста, ответьте здесь: подтвердите резерв, актуальную входную цену, количество и срок отгрузки.'
+            : 'Пожалуйста, ответным письмом подтвердите резерв, актуальную входную цену, количество и срок отгрузки.';
         $lines[] = 'В ответе укажите номер заявки '.$request->number.'.';
 
         return implode("\n", $lines);

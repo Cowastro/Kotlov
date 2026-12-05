@@ -34,6 +34,17 @@ class SupplierOrderRequestWorkflow
 
     public function markEmailSent(SupplierOrderRequest $request, User $user, ?string $note = null): SupplierOrderRequest
     {
+        return $this->markSentByManager($request, $user, $note, 'email', 'manager_email');
+    }
+
+    /** The manager sent the request text in Telegram or Viber by hand; the answer is recorded as for an e-mail. */
+    public function markMessengerSent(SupplierOrderRequest $request, User $user, string $channel, ?string $note = null): SupplierOrderRequest
+    {
+        return $this->markSentByManager($request, $user, $note, 'messenger', 'manager_messenger', $channel);
+    }
+
+    private function markSentByManager(SupplierOrderRequest $request, User $user, ?string $note, string $mode, string $scope, ?string $channel = null): SupplierOrderRequest
+    {
         app(OrderManagerAccess::class)->assertCanManage($request->order()->firstOrFail(), $user);
         if (! $user->isManager()) {
             throw ValidationException::withMessages([
@@ -41,7 +52,7 @@ class SupplierOrderRequestWorkflow
             ]);
         }
 
-        return DB::transaction(function () use ($request, $user, $note): SupplierOrderRequest {
+        return DB::transaction(function () use ($request, $user, $note, $mode, $scope, $channel): SupplierOrderRequest {
             $locked = SupplierOrderRequest::query()
                 ->with('items')
                 ->lockForUpdate()
@@ -60,7 +71,7 @@ class SupplierOrderRequestWorkflow
 
             $locked->forceFill([
                 'status' => 'sent',
-                'transfer_mode' => 'email',
+                'transfer_mode' => $mode,
                 'automatic_transfer_run_uuid' => null,
                 'sent_at' => now(),
                 'sent_by' => $user->id,
@@ -69,7 +80,10 @@ class SupplierOrderRequestWorkflow
                 'note' => filled($note) ? trim($note) : $locked->note,
             ])->save();
 
-            $this->recordHistory($locked, $user, 'manager_email', 'draft', 'sent', $note);
+            if ($channel) {
+                $locked->forceFill(['supplier_contact' => mb_substr($channel, 0, 255)])->save();
+            }
+            $this->recordHistory($locked, $user, $scope, 'draft', 'sent', trim(($channel ? 'Через '.$channel.'. ' : '').(string) $note));
 
             return $locked->fresh(['supplier', 'items', 'statusHistories', 'mailDraft']);
         });
@@ -100,9 +114,9 @@ class SupplierOrderRequestWorkflow
 
         return DB::transaction(function () use ($request, $status, $user, $note): SupplierOrderRequest {
             $locked = SupplierOrderRequest::query()->lockForUpdate()->findOrFail($request->id);
-            if ($locked->status !== 'sent' || $locked->transfer_mode !== 'email') {
+            if (! $locked->awaitsReply()) {
                 throw ValidationException::withMessages([
-                    'request' => 'Зафиксировать ответ можно только для отправленной email-заявки.',
+                    'request' => 'Зафиксировать ответ можно только для заявки, отправленной по email или в мессенджер.',
                 ]);
             }
 
@@ -116,7 +130,7 @@ class SupplierOrderRequestWorkflow
                 'status_updated_at' => $now,
             ])->save();
 
-            $this->recordHistory($locked, $user, 'manager_email', 'sent', $status, $note);
+            $this->recordHistory($locked, $user, $locked->transfer_mode === 'messenger' ? 'manager_messenger' : 'manager_email', 'sent', $status, $note);
 
             return $locked->fresh(['supplier', 'items', 'statusHistories', 'mailDraft']);
         });
