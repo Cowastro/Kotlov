@@ -45,6 +45,9 @@ class AppServiceProvider extends ServiceProvider
             if (! $actor || ! $actor->isManager()) {
                 return;
             }
+            if ($action instanceof \Filament\Actions\BulkAction && $action->getModel() !== \App\Models\Order::class) {
+                return;
+            }
             $records = $action instanceof \Filament\Actions\BulkAction
                 ? $action->getLivewire()->getSelectedTableRecords()
                 : [$action->getRecord()];

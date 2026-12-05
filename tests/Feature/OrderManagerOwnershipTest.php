@@ -126,7 +126,7 @@ class OrderManagerOwnershipTest extends TestCase
 
     public static function finishedOrders(): array
     {
-        return [['processing', null], ['shipped', null], ['completed', null], ['cancelled', null], ['confirmed', 'aaaaaaaa-0000-0000-0000-000000000001']];
+        return [['processing', null], ['shipped', null], ['delivered', null], ['cancelled', null], ['confirmed', 'aaaaaaaa-0000-0000-0000-000000000001']];
     }
 
     #[DataProvider('finishedOrders')]
