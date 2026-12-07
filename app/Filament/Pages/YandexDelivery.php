@@ -22,6 +22,8 @@ class YandexDelivery extends Page
 
     protected string $view = 'filament.pages.yandex-delivery';
 
+    public string $pickupPoint = 'warehouse';
+
     #[Locked]
     public array $connection = [];
 
@@ -44,6 +46,7 @@ class YandexDelivery extends Page
     {
         abort_unless(static::canAccess(), 403);
         $this->connection = app(YandexDeliverySettings::class)->summary();
+        $this->pickupPoint = $this->connection['pickup_point'];
     }
 
     protected function getHeaderActions(): array
@@ -56,19 +59,17 @@ class YandexDelivery extends Page
                 ->fillForm(function (): array {
                     abort_unless(static::canAccess(), 403);
 
-                    return ['token' => '', 'address' => app(YandexDeliverySettings::class)->summary()['address']];
+                    return ['token' => ''];
                 })
                 ->schema([
                     TextInput::make('token')->label('API-токен Яндекс Доставки')->password()->autocomplete('new-password')->maxLength(4096)
                         ->required(fn (): bool => ! app(YandexDeliverySettings::class)->summary()['configured'])
                         ->helperText('При замене вставьте новый токен. Пустое поле сохраняет прежний.'),
-                    TextInput::make('address')->label('Адрес забора')->required()->maxLength(500)
-                        ->helperText('Город, улица и номер дома. Для проверки тарифов используется только этот адрес.'),
                 ])
                 ->action(function (array $data): void {
                     abort_unless(static::canAccess(), 403);
                     try {
-                        app(YandexDeliverySettings::class)->save($data['token'] ?? null, $data['address']);
+                        app(YandexDeliverySettings::class)->save($data['token'] ?? null, app(YandexDeliverySettings::class)->summary()['pickup_point']);
                         $this->connection = app(YandexDeliverySettings::class)->summary();
                         $this->checkResult = null;
                         Notification::make()->success()->title('Настройки сохранены')->body('Теперь нажмите «Проверить подключение».')->send();
@@ -77,6 +78,14 @@ class YandexDelivery extends Page
                     }
                 }),
         ];
+    }
+
+    public function updatedPickupPoint(string $value): void
+    {
+        abort_unless(static::canAccess(), 403);
+        app(YandexDeliverySettings::class)->selectPickupPoint($value);
+        $this->connection = app(YandexDeliverySettings::class)->summary();
+        $this->checkResult = null;
     }
 
     public function checkConnection(): void
