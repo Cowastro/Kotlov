@@ -1,9 +1,20 @@
 <x-filament-panels::page>
     <x-filament::section heading="Подключение Яндекс Доставки">
-        <p>{{ $connection['configured'] ?? false ? 'Токен сохранён. Проверьте доступ к тарифам по адресу забора.' : 'Откройте настройки подключения и сохраните API-токен и адрес склада.' }}</p>
-        @if(filled($connection['address'] ?? null))
-            <p class="mt-2">Адрес забора: {{ $connection['address'] }}</p>
-        @endif
+        <p>{{ $connection['configured'] ?? false ? 'Токен сохранён. Проверьте доступ к тарифам по адресу забора.' : 'Откройте настройки подключения и сохраните API-токен.' }}</p>
+        <div class="mt-4 max-w-xl">
+            <label for="yandex-pickup-point" class="mb-2 block font-medium">Откуда забрать товар</label>
+            <x-filament::input.wrapper>
+                <x-filament::input.select id="yandex-pickup-point" wire:model.live="pickupPoint" wire:loading.attr="disabled">
+                    @foreach(\App\Services\Shipping\YandexDeliverySettings::PICKUP_POINTS as $key => $point)
+                        <option value="{{ $key }}">{{ $point['name'] }} — {{ $point['address'] }}</option>
+                    @endforeach
+                </x-filament::input.select>
+            </x-filament::input.wrapper>
+            @error('pickup_point')<p class="mt-2 text-sm text-danger-600">{{ $message }}</p>@enderror
+            <p class="mt-2 text-sm text-gray-500">Адрес и телефон подставляются автоматически. Выбор сохраняется.</p>
+        </div>
+        <p class="mt-3">Адрес забора: {{ $connection['address'] }}</p>
+        <p class="mt-2">Телефон {{ $connection['pickup_point'] === 'warehouse' ? 'склада' : 'офиса' }}: <a href="tel:{{ $connection['phone'] }}">{{ $connection['phone'] }}</a></p>
         <p class="mt-2 text-sm text-gray-500">Первый этап подключения. Проверка получает тарифы по адресу, не создаёт доставку и не вызывает курьера.</p>
         <div class="mt-4">
             <x-filament::button wire:click="checkConnection" wire:loading.attr="disabled" :disabled="! ($connection['configured'] ?? false)" icon="heroicon-o-signal">Проверить подключение</x-filament::button>
