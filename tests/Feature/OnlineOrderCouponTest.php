@@ -97,6 +97,37 @@ class OnlineOrderCouponTest extends TestCase
             ->assertSeeText('В корзину');
     }
 
+    public function test_online_discount_is_not_applied_when_known_margin_would_fall_below_the_floor(): void
+    {
+        $product = $this->orderableProduct();
+        $product->update(['manual_purchase_price_byn' => 190]);
+
+        $this->postJson(route('cart.add'), ['product_id' => $product->id, 'quantity' => 1])
+            ->assertOk()
+            ->assertJsonPath('discount', 0)
+            ->assertJsonPath('total', 200);
+
+        $this->assertFalse($product->fresh()->qualifiesForOnlineOrderDiscount());
+    }
+
+    public function test_online_discount_never_stacks_with_a_public_sale_price(): void
+    {
+        $product = $this->orderableProduct();
+        $product->update([
+            'is_sale' => true,
+            'sale_campaign' => 'weekend-sale-test',
+            'sale_ends_at' => now()->addWeek(),
+            'price_old' => 240,
+        ]);
+
+        $this->postJson(route('cart.add'), ['product_id' => $product->id, 'quantity' => 1])
+            ->assertOk()
+            ->assertJsonPath('discount', 0)
+            ->assertJsonPath('total', 200);
+
+        $this->assertFalse($product->fresh()->qualifiesForOnlineOrderDiscount());
+    }
+
     public function test_thermostudio_product_is_excluded_from_the_online_discount(): void
     {
         $product = $this->orderableThermostudioProduct();

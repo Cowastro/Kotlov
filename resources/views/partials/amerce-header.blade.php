@@ -35,9 +35,12 @@
                 @endphp
                 @if($cityContact['online_only'] ?? false)
                     @if(app(\App\Services\AfterHoursOnline::class)->active())
-                    <a href="{{ route('cart') }}" class="site-topbar__phone text-white" title="Менеджер подтвердит заказ в рабочее время">Заказы только онлайн</a>
+                    @php
+                        $afterHoursDeadline = app(\App\Services\AfterHoursOnline::class)->discountDeadlineLabel();
+                    @endphp
+                    <a href="{{ route('cart') }}" class="site-topbar__phone text-white" data-analytics-event="online_discount_header_click" title="{{ $afterHoursDeadline }}. Менеджер подтвердит заказ в ближайшее рабочее время">Онлайн-заказ −3%</a>
                     @else
-                    <span class="site-topbar__phone text-white" title="Менеджер подтвердит заказ в рабочее время">Заказы только онлайн</span>
+                    <span class="site-topbar__phone text-white" title="Менеджер подтвердит заказ в ближайшее рабочее время">Заказы только онлайн</span>
                     @endif
                 @else
                     <a href="tel:{{ $headerPhone['href'] }}" class="site-topbar__phone text-white">

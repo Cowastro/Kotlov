@@ -105,14 +105,14 @@
                         @guest
                             <div class="wrap-quick-login mb-20">
                                 <p class="title cl-text-2 mb-8">
-                                    Уже есть аккаунт?
+                                    Личный кабинет экономит время
                                     <a href="#sign" data-bs-toggle="modal"
                                         class="tf-btn-line-2 style-primary fw-semibold">Войти</a>
                                 </p>
                                 <p class="text-caption-01 cl-text-3">
                                     <a href="#register" data-bs-toggle="modal"
-                                        class="text-decoration-underline">Зарегистрируйтесь</a>,
-                                    чтобы видеть историю заказов в личном кабинете.
+                                        class="text-decoration-underline">Создайте кабинет</a> за несколько минут:
+                                    контакты и адрес сохранятся, а статус заказа будет доступен без звонка.
                                 </p>
                             </div>
                         @endguest
@@ -526,7 +526,7 @@
                                         @elseif ($coupon['code'] === config('shop.online_order_discount.code', 'ONLINE3') && \App\Services\CartCouponService::onlineDiscountIsPublic())
                                             Онлайн-скидка применена автоматически.
                                             @if(app(\App\Services\AfterHoursOnline::class)->active() && $coupon['coupon_discount'] > 0)
-                                                ONLINE3: −3% за самостоятельное оформление. Заказ обработаем в рабочее время.
+                                                ONLINE3: −3% за самостоятельное оформление. {{ app(\App\Services\AfterHoursOnline::class)->discountDeadlineLabel() }}. Заказ обработаем в ближайшее рабочее время.
                                             @endif
                                         @else
                                             Промокод {{ $coupon['code'] }} применён.

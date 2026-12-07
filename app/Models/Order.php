@@ -2,12 +2,15 @@
 
 namespace App\Models;
 
+use App\Services\Integrations\OneCBridge\OneCAgentTasks;
 use App\Services\Integrations\OneCBridge\OrderSupplyTaskHandler;
 use App\Services\Integrations\OneCBridge\OrderTaskHandler;
 use App\Services\Marketplaces\DealByOrderStatusSync;
+use App\Services\Orders\OrderDeliveryPreparation;
 use App\Services\Orders\OrderItemSupplyContextResolver;
 use App\Services\Orders\OrderStatusSmsNotifier;
 use App\Services\Orders\OrderWorkflow;
+use App\Services\Telephony\OrderCallHistory;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
@@ -22,6 +25,7 @@ use Illuminate\Support\Facades\DB;
 class Order extends Model
 {
     protected $hidden = ['delivery_preparation'];
+
     public const DEAL_STAGES = [
         'received' => 'Принят',
         'contacted' => 'Проверка',
@@ -314,6 +318,7 @@ class Order extends Model
     {
         static::created(function (Order $order): void {
             app(OrderStatusSmsNotifier::class)->record($order, $order->status === 'cancelled' ? 'cancelled' : 'new', 'created');
+            app(OrderCallHistory::class)->attachUnassigned($order);
         });
 
         static::updated(function (Order $order): void {
@@ -321,6 +326,9 @@ class Order extends Model
             $order->pendingStatusHistoryId = null;
             if ($historyId !== null && $order->wasChanged('status') && ! $order->quietStatus) {
                 app(OrderStatusSmsNotifier::class)->record($order, $order->status, 'status:'.$historyId);
+            }
+            if ($order->wasChanged('customer_phone')) {
+                app(OrderCallHistory::class)->attachUnassigned($order);
             }
         });
 
@@ -453,8 +461,8 @@ class Order extends Model
 
     public function executionTransferPending(): bool
     {
-        return $this->exists && $this->status === 'confirmed' && app(\App\Services\Integrations\OneCBridge\OneCAgentTasks::class)
-            ->activeFor($this, \App\Services\Integrations\OneCBridge\OrderTaskHandler::TYPE) !== null;
+        return $this->exists && $this->status === 'confirmed' && app(OneCAgentTasks::class)
+            ->activeFor($this, OrderTaskHandler::TYPE) !== null;
     }
 
     public function workflowNextStep(): string
@@ -493,7 +501,8 @@ class Order extends Model
         }
 
         if ($this->status === 'processing' && blank($this->onec_order_guid)) {
-            $delivery = app(\App\Services\Orders\OrderDeliveryPreparation::class);
+            $delivery = app(OrderDeliveryPreparation::class);
+
             return $delivery->blocker($this) ?: ($this->delivery_type === 'pickup'
                 ? 'Оформите заказ в 1С. О готовности к самовывозу сообщим клиенту с номером заказа.'
                 : 'Доставка согласована. Нажмите «Создать заказ в 1С»: проверьте адреса, трек / ID, оплату и передайте заказ.');
@@ -633,7 +642,10 @@ class Order extends Model
 
     public function hasPendingSupply(): bool
     {
-        if ($this->hasFreshOneCReadiness()) return false;
+        if ($this->hasFreshOneCReadiness()) {
+            return false;
+        }
+
         return $this->items->contains(fn (OrderItem $item) => ! in_array($item->fulfillment_availability_status, ['available', 'reserved'], true));
     }
 
@@ -647,14 +659,22 @@ class Order extends Model
     public function customerItemFulfillment(OrderItem $item): string
     {
         if ($this->status === 'shipped') {
-            if (in_array($this->carrier_stage, ['accepted', 'transit', 'ready'], true)) return 'Передано перевозчику: '.$item->quantity.' шт.';
-            if ($this->isOneCOrderShipped()) return 'Отгружено: '.$item->quantity.' шт.';
+            if (in_array($this->carrier_stage, ['accepted', 'transit', 'ready'], true)) {
+                return 'Передано перевозчику: '.$item->quantity.' шт.';
+            }
+            if ($this->isOneCOrderShipped()) {
+                return 'Отгружено: '.$item->quantity.' шт.';
+            }
+
             return ($this->delivery_type === 'pickup' ? 'Готово к самовывозу: ' : 'Передано в доставку: ').$item->quantity.' шт.';
         }
         if ($this->hasFreshOneCReadiness() && ! in_array($this->status, ['shipped', 'delivered', 'cancelled'], true)) {
             return 'Подготовлено к отгрузке: '.$item->quantity.' шт.';
         }
-        if ($this->status === 'cancelled') return 'Заказ отменён. Резерв уточняйте у менеджера.';
+        if ($this->status === 'cancelled') {
+            return 'Заказ отменён. Резерв уточняйте у менеджера.';
+        }
+
         return $item->customerFulfillmentLabel($this->status);
     }
 
@@ -669,7 +689,10 @@ class Order extends Model
 
     public function customerStatusLabel(): string
     {
-        if ($this->status !== 'cancelled' && $this->customerCarrierLabel() !== null) return $this->customerCarrierLabel();
+        if ($this->status !== 'cancelled' && $this->customerCarrierLabel() !== null) {
+            return $this->customerCarrierLabel();
+        }
+
         return match ($this->status) {
             'confirmed' => $this->availabilityConfirmedForAllItems() ? 'Наличие подтверждено' : 'Принят в обработку',
             'new', 'checking' => 'Принят в обработку',
@@ -688,8 +711,13 @@ class Order extends Model
 
     public function customerCarrierLabel(): ?string
     {
-        if ($this->status === 'cancelled') return null;
-        if ($this->status === 'delivered' && $this->carrier_stage !== 'delivered') return null;
+        if ($this->status === 'cancelled') {
+            return null;
+        }
+        if ($this->status === 'delivered' && $this->carrier_stage !== 'delivered') {
+            return null;
+        }
+
         return match ($this->carrier_stage) {
             'accepted' => 'Передан перевозчику', 'transit' => 'В пути', 'ready' => 'Ожидает получения',
             'delivered' => 'Получен', 'attention' => 'Уточняем доставку', default => null,

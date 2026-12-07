@@ -79,13 +79,14 @@ class CartCouponService
             ->values()
             ->all();
         $productIds = collect($items)->pluck('id')->filter()->map(fn (mixed $id): int => (int) $id)->unique()->all();
-        // Products of a running supplier promotion keep the promotional price only.
-        $promoIds = Product::query()
+        $products = Product::query()
             ->whereIn('id', $productIds)
-            ->whereNotNull('sale_campaign')
-            ->where('is_sale', true)
-            ->where('sale_ends_at', '>', now())
-            ->pluck('id')
+            ->get(['id', 'slug', 'price', 'manual_purchase_price_byn', 'is_sale', 'sale_campaign', 'sale_ends_at'])
+            ->keyBy('id');
+        // Every public sale price is final: ONLINE3 never stacks with a campaign or sale card.
+        $promoIds = $products
+            ->filter(fn (Product $product): bool => $product->isPublicSale())
+            ->keys()
             ->map(fn (mixed $id): int => (int) $id)
             ->all();
         $excludedSupplierProductIds = $excludedSupplierCodes === []
@@ -105,6 +106,11 @@ class CartCouponService
             ->reject(fn (array $item): bool => in_array($item['category_slug'] ?? null, $excluded, true))
             ->reject(fn (array $item): bool => in_array((int) ($item['id'] ?? 0), $promoIds, true))
             ->reject(fn (array $item): bool => in_array((int) ($item['id'] ?? 0), $excludedSupplierProductIds, true))
+            ->reject(function (array $item) use ($products): bool {
+                $product = $products->get((int) ($item['id'] ?? 0));
+
+                return $product && ! $product->onlineOrderDiscountMarginIsSafe((float) ($item['price'] ?? 0));
+            })
             ->sum(fn (array $item): float => (float) ($item['price'] ?? 0) * (int) ($item['quantity'] ?? 0)), 2);
     }
 

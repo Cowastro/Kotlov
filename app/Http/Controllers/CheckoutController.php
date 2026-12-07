@@ -589,9 +589,19 @@ class CheckoutController extends Controller
         // Очищаем корзину и вспомогательные данные
         CartSelection::complete(array_keys($cart));
 
+        if (! Auth::check()) {
+            session(['claimable_order_number' => $order->number]);
+        }
+
         return redirect()->route('checkout.success', $order->number)
             ->with('order_number', $order->number)
-            ->with('analytics_event', 'order_success');
+            ->with('analytics_event', 'order_success')
+            ->with('analytics_parameters', [
+                'order_number' => $order->number,
+                'order_value' => (float) $order->total,
+                'coupon_code' => $order->coupon_code,
+                'online_discount' => $order->coupon_code === config('shop.online_order_discount.code', 'ONLINE3'),
+            ]);
     }
 
     // ─────────────────────────────────────────

@@ -7,10 +7,12 @@ use App\Filament\Resources\CrmCounterparties\CrmCounterpartyResource;
 use App\Filament\Resources\CrmMailThreads\CrmMailThreadResource;
 use App\Filament\Resources\OneCItems\OneCItemResource;
 use App\Filament\Resources\Orders\Actions\FindOrderItemAnalogAction;
+use App\Filament\Resources\Orders\Actions\ManageCustomerReturn;
 use App\Filament\Resources\Orders\OrderResource;
 use App\Filament\Resources\Products\Actions\ProductOneCItemAction;
 use App\Filament\Resources\VamExpress\VamExpressShipmentResource;
 use App\Livewire\EvropochtaOrderStatus;
+use App\Models\FinshopApplication;
 use App\Models\IntegrationIssue;
 use App\Models\OneCItem;
 use App\Models\Order;
@@ -18,6 +20,7 @@ use App\Models\OrderAccountingRequest;
 use App\Models\OrderEconomicSnapshot;
 use App\Models\OrderIntegrationDelivery;
 use App\Models\OrderItem;
+use App\Models\OrderReturn;
 use App\Models\OrderStatusHistory;
 use App\Models\Product;
 use App\Models\Supplier;
@@ -28,22 +31,30 @@ use App\Services\Crm\CrmCounterpartyFromTaxpayerLookup;
 use App\Services\Integrations\OneCBridge\ItemTaskHandler;
 use App\Services\Integrations\OneCBridge\ODataReadTaskHandler;
 use App\Services\Integrations\OneCBridge\OneCAgentTasks;
+use App\Services\Integrations\OneCBridge\OneCItemCosts;
 use App\Services\Integrations\OneCBridge\OneCItemCreator;
 use App\Services\Integrations\OneCBridge\OneCOrderJourney;
-use App\Services\Integrations\OneCBridge\OneCSupplierOrderExport;
 use App\Services\Integrations\OneCBridge\OneCOrderMatcher;
 use App\Services\Integrations\OneCBridge\OneCOrderProfiles;
+use App\Services\Integrations\OneCBridge\OneCOrderStates;
 use App\Services\Integrations\OneCBridge\OneCStock;
+use App\Services\Integrations\OneCBridge\OneCSupplierOrderExport;
 use App\Services\Integrations\OneCBridge\OrderTaskHandler;
+use App\Services\Orders\FinshopOrderQueue;
+use App\Services\Orders\OrderAvailabilityConfirmation;
 use App\Services\Orders\OrderDeliveryPreparation;
 use App\Services\Orders\OrderItemAvailabilityChecker;
 use App\Services\Orders\OrderItemAvailabilityDisplay;
 use App\Services\Orders\OrderItemFulfillmentManager;
+use App\Services\Orders\OrderItemFulfillmentPicker;
+use App\Services\Orders\OrderManagerAccess;
 use App\Services\Orders\OrderReviewSms;
 use App\Services\Orders\OrderSettlementManager;
+use App\Services\Orders\OrderStatusSmsNotifier;
 use App\Services\Orders\SupplierOrderRequestBuilder;
 use App\Services\Orders\SupplierReservationMailService;
 use App\Services\Shipping\EvropochtaRecipient;
+use App\Services\Telephony\OrderCallHistory;
 use App\Support\AdminPhoneLinks;
 use Filament\Actions\Action;
 use Filament\Forms\Components\Checkbox;
@@ -54,6 +65,8 @@ use Filament\Infolists\Components\RepeatableEntry;
 use Filament\Infolists\Components\TextEntry;
 use Filament\Infolists\Components\ViewEntry;
 use Filament\Notifications\Notification;
+use Filament\Schemas\Components\Actions;
+use Filament\Schemas\Components\Grid;
 use Filament\Schemas\Components\Group;
 use Filament\Schemas\Components\Livewire;
 use Filament\Schemas\Components\Section;
@@ -61,6 +74,7 @@ use Filament\Schemas\Components\Utilities\Get;
 use Filament\Schemas\Components\Utilities\Set;
 use Filament\Schemas\Schema;
 use Illuminate\Support\HtmlString;
+use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
 
 class OrderInfolist
@@ -136,8 +150,8 @@ class OrderInfolist
                             ->badge()
                             ->color(fn (Order $record): string => $record->paymentStatusColor())
                             ->formatStateUsing(fn (?string $state, Order $record): string => $record->paymentStatusLabel())
-                            ->helperText(fn (Order $record): ?string => \App\Models\FinshopApplication::supports($record)
-                                ? 'Рассрочка · Finshop · '.\App\Services\Orders\FinshopOrderQueue::status($record) : null),
+                            ->helperText(fn (Order $record): ?string => FinshopApplication::supports($record)
+                                ? 'Рассрочка · Finshop · '.FinshopOrderQueue::status($record) : null),
 
                         TextEntry::make('manager.name')
                             ->label('Ответственный')
@@ -189,7 +203,7 @@ class OrderInfolist
                     Section::make('Рассрочка Finshop')
                         ->icon('heroicon-o-credit-card')->columnSpanFull()->compact()
                         ->extraAttributes(['id' => 'order-finshop', 'style' => 'scroll-margin-top: 6rem'])
-                        ->visible(fn (Order $record): bool => \App\Models\FinshopApplication::supports($record))
+                        ->visible(fn (Order $record): bool => FinshopApplication::supports($record))
                         ->schema([
                             ViewEntry::make('finshop_status')->hiddenLabel()
                                 ->view('filament.resources.orders.finshop-status'),
@@ -199,21 +213,21 @@ class OrderInfolist
                         ->icon('heroicon-o-arrow-uturn-left')->columnSpanFull()->compact()
                         ->extraAttributes(['id' => 'order-customer-return', 'style' => 'scroll-margin-top: 6rem'])
                         ->visible(fn (Order $record): bool => $record->latestCustomerReturn !== null
-                            || (\App\Models\OrderReturn::allowsRequest($record) && filled($record->evropochta_tracking_number)
-                                && \App\Filament\Resources\Orders\OrderResource::canEdit($record)))
+                            || (OrderReturn::allowsRequest($record) && filled($record->evropochta_tracking_number)
+                                && OrderResource::canEdit($record)))
                         ->schema([
                             ViewEntry::make('customer_return')->hiddenLabel()
                                 ->visible(fn (Order $record): bool => $record->latestCustomerReturn !== null)
                                 ->view('filament.resources.orders.customer-returns'),
-                            \Filament\Schemas\Components\Actions::make([
-                                \App\Filament\Resources\Orders\Actions\ManageCustomerReturn::shareLink(),
-                                \App\Filament\Resources\Orders\Actions\ManageCustomerReturn::sendLink(),
-                                \App\Filament\Resources\Orders\Actions\ManageCustomerReturn::issueLabel(),
-                                \App\Filament\Resources\Orders\Actions\ManageCustomerReturn::mark('rejected', 'Отклонить заявку', 'requested'),
-                                \App\Filament\Resources\Orders\Actions\ManageCustomerReturn::mark('received', 'Подтвердить приём товара', 'ready'),
-                                \App\Filament\Resources\Orders\Actions\ManageCustomerReturn::bankDetails(),
-                                \App\Filament\Resources\Orders\Actions\ManageCustomerReturn::mark('refunded', 'Отметить выплату', 'received'),
-                                \App\Filament\Resources\Orders\Actions\ManageCustomerReturn::mark('closed', 'Закрыть без выплаты', 'received'),
+                            Actions::make([
+                                ManageCustomerReturn::shareLink(),
+                                ManageCustomerReturn::sendLink(),
+                                ManageCustomerReturn::issueLabel(),
+                                ManageCustomerReturn::mark('rejected', 'Отклонить заявку', 'requested'),
+                                ManageCustomerReturn::mark('received', 'Подтвердить приём товара', 'ready'),
+                                ManageCustomerReturn::bankDetails(),
+                                ManageCustomerReturn::mark('refunded', 'Отметить выплату', 'received'),
+                                ManageCustomerReturn::mark('closed', 'Закрыть без выплаты', 'received'),
                             ])->key('customerReturnActions'),
                         ]),
 
@@ -317,7 +331,7 @@ class OrderInfolist
                                                     $moscowSupplierId = $reviewOwnStock
                                                         ? app(OrderItemAvailabilityDisplay::class)->moscowSupplierSuggestion($record)
                                                         : null;
-                                                    $picker = app(\App\Services\Orders\OrderItemFulfillmentPicker::class);
+                                                    $picker = app(OrderItemFulfillmentPicker::class);
                                                     $defaults = $picker->defaults($record, $picker->offers($record), $reviewOwnStock);
                                                     $recommendedRoute = $record->supplyContext()['status'];
                                                     $route = $moscowSupplierId ? 'supplier_purchase' : ($defaults['fulfillment_route']
@@ -344,7 +358,7 @@ class OrderInfolist
                                                     ];
                                                 })
                                                 ->schema([
-                                                    \Filament\Schemas\Components\Grid::make(['default' => 1, 'sm' => 2])
+                                                    Grid::make(['default' => 1, 'sm' => 2])
                                                         ->visible(fn (OrderItem $record): bool => $record->product?->ecokaminMoscowStock !== null)
                                                         ->schema([
                                                             TextEntry::make('review_own_stock')->label('Наш склад, 1С')
@@ -352,7 +366,7 @@ class OrderInfolist
                                                             TextEntry::make('review_moscow_stock')->label('ЭкоКамин, Москва')
                                                                 ->state(fn (OrderItem $record): string => app(OrderItemAvailabilityDisplay::class)->moscowStockNote($record)
                                                                     ?? 'Наличие уточняется')
-                                                                ->formatStateUsing(fn (string $state): string => \Illuminate\Support\Str::after($state, 'ЭкоКамин, Москва — ')),
+                                                                ->formatStateUsing(fn (string $state): string => Str::after($state, 'ЭкоКамин, Москва — ')),
                                                         ]),
                                                     Select::make('fulfillment_route')
                                                         ->label('Как исполняем')
@@ -431,7 +445,7 @@ class OrderInfolist
                                                         && in_array($data['fulfillment_route'], ['supplier_purchase', 'direct_supplier'], true);
 
                                                     if ($sendReserve) {
-                                                        app(\App\Services\Orders\OrderManagerAccess::class)->assertReserveRequestAllowed($record->order, auth()->user());
+                                                        app(OrderManagerAccess::class)->assertReserveRequestAllowed($record->order, auth()->user());
                                                         $existing = $record->order->supplierOrderRequests()
                                                             ->where('supplier_id', $supplier?->id)
                                                             ->where('route', $data['fulfillment_route'])
@@ -455,7 +469,7 @@ class OrderInfolist
                                                         useOwnStockSnapshot: false,
                                                     );
 
-                                                    app(\App\Services\Orders\OrderAvailabilityConfirmation::class)
+                                                    app(OrderAvailabilityConfirmation::class)
                                                         ->confirmIfAvailable($record->order, auth()->user());
                                                     $livewire->getRecord()->refresh();
 
@@ -806,6 +820,19 @@ class OrderInfolist
                                 ->formatStateUsing($byn),
                         ]),
                 ])->columnSpan(1),
+
+                Section::make('Звонки клиента')
+                    ->description('Все входящие и исходящие разговоры по номеру клиента, независимо от того, к какому заказу звонок был привязан первоначально.')
+                    ->icon('heroicon-o-phone')
+                    ->columnSpanFull()
+                    ->compact()
+                    ->collapsible()
+                    ->schema([
+                        ViewEntry::make('customer_call_history')->hiddenLabel()
+                            ->view('filament.resources.orders.customer-call-history', fn (Order $record): array => [
+                                'calls' => app(OrderCallHistory::class)->calls($record),
+                            ]),
+                    ]),
 
                 Section::make('Источник продажи')
                     ->icon('heroicon-o-link')
@@ -1337,9 +1364,10 @@ class OrderInfolist
                                 && $sms->order_status !== 'customer_review'))
                             ->action(function (Order $record): void {
                                 try {
-                                    $status = app(\App\Services\Orders\OrderStatusSmsNotifier::class)->checkDelivery($record);
+                                    $status = app(OrderStatusSmsNotifier::class)->checkDelivery($record);
                                 } catch (\RuntimeException) {
                                     Notification::make()->title('SMS.BY не вернул статус доставки')->warning()->send();
+
                                     return;
                                 }
                                 $record->unsetRelation('statusSms');
@@ -1580,7 +1608,7 @@ class OrderInfolist
     public static function onecState(Order $order): array
     {
         if (filled($order->onec_order_guid) && ! $order->onec_deleted) {
-            $status = \App\Services\Integrations\OneCBridge\OneCOrderStates::label($order->onec_state)
+            $status = OneCOrderStates::label($order->onec_state)
                 ?? (OneCOrderProfiles::STATUSES[$order->onec_doc_status] ?? $order->onec_doc_status);
 
             return [(string) $order->onec_order_number, $order->onec_posted ? 'success' : 'info',
@@ -1611,7 +1639,7 @@ class OrderInfolist
         }
 
         if ($supplierId !== null && in_array($route, ['supplier_purchase', 'direct_supplier'], true)) {
-            return $supplierId ? app(\App\Services\Orders\OrderItemFulfillmentPicker::class)->supplierPrice($item, $supplierId) : null;
+            return $supplierId ? app(OrderItemFulfillmentPicker::class)->supplierPrice($item, $supplierId) : null;
         }
 
         $confirmed = $item->fulfillment_route !== 'own_stock' ? $item->fulfillment_purchase_price : null;
@@ -1629,7 +1657,7 @@ class OrderInfolist
             return $stock.$label;
         }
 
-        $source = $item->cost_kind === \App\Services\Integrations\OneCBridge\OneCItemCosts::AVERAGE
+        $source = $item->cost_kind === OneCItemCosts::AVERAGE
             ? 'Средняя за 3 месяца' : 'Закупка';
         $details = implode(' · ', array_filter([$source, $item->cost_doc, $item->cost_date?->format('d.m.Y')]));
 

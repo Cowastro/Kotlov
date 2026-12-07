@@ -43,6 +43,9 @@ return [
         'public' => (bool) env('SHOP_ONLINE_DISCOUNT_PUBLIC', false),
         'code' => 'ONLINE3',
         'percent' => 3,
+        // If a verified manual purchase price is known, do not advertise or apply
+        // ONLINE3 when the discounted selling price would fall below this margin.
+        'minimum_margin_percent' => 10,
         'excluded_category_slugs' => [
             'teplovyie-nasosyi',
         ],
@@ -67,6 +70,14 @@ return [
             4 => ['09:00', '18:00'],
             5 => ['09:00', '17:00'],
         ],
+        // Dates are evaluated in Europe/Minsk. Add public holidays as comma-separated
+        // YYYY-MM-DD values in SHOP_CLOSED_DATES. A dated override wins over both the
+        // weekly schedule and the closed-date list (useful for shortened working days).
+        'closed_dates' => array_values(array_filter(array_map(
+            'trim',
+            explode(',', (string) env('SHOP_CLOSED_DATES', ''))
+        ))),
+        'working_hours_overrides' => [],
         'schedule_label' => 'Пн–Чт 9:00–18:00, Пт 9:00–17:00 (Минск)',
     ],
 

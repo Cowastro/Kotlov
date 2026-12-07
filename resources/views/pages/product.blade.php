@@ -339,7 +339,7 @@
                                 @includeWhen(str_starts_with($product->name, 'Теплообменник Sakovich Pellet Standart '), 'partials.sakovich-exchanger-price-note')
 
                                 @if ($onlinePrice !== null)
-                                    <div class="online-order-price mb-16">
+                                    <div class="online-order-price mb-16" data-online-discount-campaign>
                                         <strong>Онлайн −{{ rtrim(rtrim(number_format($onlineDiscountPercent, 2, '.', ''), '0'), '.') }}%: {{ number_format($onlinePrice, 2, '.', ' ') }} BYN</strong>
                                         <span>Экономия {{ number_format($onlineSaving, 2, '.', ' ') }} BYN. Скидка применится в корзине автоматически.</span>
                                     </div>
@@ -571,10 +571,11 @@
                                             <a href="#shoppingCart"
                                                 class="tf-btn type-xl animate-btn w-100 btn-add-to-cart"
                                                 data-product-id="{{ $product->id }}"
+                                                @if($onlinePrice !== null) data-analytics-event="online_discount_product_click" @endif
                                                 data-qty-input=".product-main-qty"
                                                 @if ($b2bOffer) data-warehouse-select="#b2b-warehouse-{{ $product->id }}" @endif>
                                                 @if ($onlinePrice !== null)
-                                                    <span>Купить со скидкой −{{ rtrim(rtrim(number_format($onlineDiscountPercent, 2, '.', ''), '0'), '.') }}%</span>
+                                                    <span>Купить онлайн −{{ rtrim(rtrim(number_format($onlineDiscountPercent, 2, '.', ''), '0'), '.') }}%</span>
                                                     <small>Онлайн-цена: {{ number_format($onlinePrice, 2, '.', ' ') }} BYN</small>
                                                 @else
                                                     <span>{{ $availabilityStatus === 'check' && ! $b2bOffer ? 'Заказать' : 'В корзину' }}</span>
@@ -794,6 +795,7 @@
                         <a href="#shoppingCart"
                             class="tf-btn animate-btn btn-add-to-cart mobile-sticky-cart"
                             data-product-id="{{ $product->id }}"
+                            @if($onlinePrice !== null) data-analytics-event="online_discount_product_click" @endif
                             aria-label="Добавить в корзину"
                             @if ($b2bOffer) data-warehouse-select="#b2b-warehouse-{{ $product->id }}" @endif>
                             @if ($mobileOnlineDiscountAvailable)

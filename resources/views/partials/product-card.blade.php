@@ -155,9 +155,10 @@
             <a href="#shoppingCart"
                 class="tf-btn btn-white small w-100 btn-add-to-cart"
                 data-product-id="{{ $product->id }}"
+                @if($onlinePrice !== null) data-analytics-event="online_discount_product_click" @endif
                 aria-label="Добавить {{ $product->name }} в корзину">
                 <i class="icon icon-Handbag"></i>
-                <span class="add-to-cart-label">{{ $availabilityStatus === 'check' && ! $isB2bOffer ? 'Заказать' : 'В корзину' }}</span>
+                <span class="add-to-cart-label">{{ $onlinePrice !== null ? 'Купить онлайн −3%' : ($availabilityStatus === 'check' && ! $isB2bOffer ? 'Заказать' : 'В корзину') }}</span>
             </a>
             @else
             <a href="#ask" data-bs-toggle="modal" class="tf-btn btn-white small w-100 btn-product-consultation btn-product-availability-request"
@@ -239,7 +240,7 @@
         @includeWhen(str_starts_with($product->name, 'Теплообменник Sakovich Pellet Standart '), 'partials.sakovich-exchanger-price-note')
 
         @if ($onlinePrice !== null)
-            <p class="online-order-card-price">Онлайн: {{ number_format($onlinePrice, 2, '.', ' ') }} BYN · экономия {{ number_format($onlineSaving, 2, '.', ' ') }} BYN</p>
+            <p class="online-order-card-price" data-online-discount-campaign>Онлайн: {{ number_format($onlinePrice, 2, '.', ' ') }} BYN · экономия {{ number_format($onlineSaving, 2, '.', ' ') }} BYN</p>
         @endif
         @if ($chimneyBundlePercent && ! $isB2bOffer && $hasVerifiedPublicPrice)
             <p class="online-order-card-price" style="color:#c63c32;font-weight:700;">С оборудованием: {{ number_format((float) $product->price * (1 - $chimneyBundlePercent / 100), 2, '.', ' ') }} BYN · −{{ number_format($chimneyBundlePercent, 0) }}%</p>

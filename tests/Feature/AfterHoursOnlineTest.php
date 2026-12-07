@@ -66,11 +66,42 @@ class AfterHoursOnlineTest extends TestCase
         $this->assertFalse($service->activeForCity('borisov'));
     }
 
+    public function test_offer_deadline_points_to_the_next_real_opening(): void
+    {
+        $service = app(AfterHoursOnline::class);
+
+        $this->assertSame(
+            'Скидка действует до завтра, 09:00',
+            $service->discountDeadlineLabel(Carbon::parse('2026-12-08 20:00', 'Europe/Minsk')),
+        );
+        $this->assertSame(
+            'Скидка действует до понедельника, 09:00',
+            $service->discountDeadlineLabel(Carbon::parse('2026-12-11 17:00', 'Europe/Minsk')),
+        );
+        $this->assertSame(
+            'Скидка действует до 09:00',
+            $service->discountDeadlineLabel(Carbon::parse('2026-12-07 08:00', 'Europe/Minsk')),
+        );
+    }
+
+    public function test_public_holiday_is_skipped_when_calculating_the_next_opening(): void
+    {
+        config(['shop.after_hours_online.closed_dates' => ['2026-12-08']]);
+
+        $service = app(AfterHoursOnline::class);
+        $this->assertSame(
+            'Скидка действует до среды, 09:00',
+            $service->discountDeadlineLabel(Carbon::parse('2026-12-07 20:00', 'Europe/Minsk')),
+        );
+        $this->assertTrue($service->outsideWorkingHours());
+    }
+
     public function test_minsk_phones_and_quick_callback_are_hidden_and_return_during_working_hours(): void
     {
         $this->get('https://kotlov.by/')
             ->assertOk()->assertSeeText('−3% за самостоятельный заказ онлайн')
-            ->assertSeeText('ONLINE3')->assertDontSee('href="tel:+375293777092"', false)
+            ->assertSeeText('Скидка действует до завтра, 09:00')->assertDontSee('href="tel:+375293777092"', false)
+            ->assertSeeText('Онлайн-заказ −3%')
             ->assertDontSee('id="quickCallback"', false);
 
         $this->travelTo(Carbon::parse('2026-12-08 10:00', 'Europe/Minsk'));

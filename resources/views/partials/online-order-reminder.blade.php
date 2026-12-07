@@ -1,5 +1,7 @@
 @php
-    $afterHoursOnline = app(\App\Services\AfterHoursOnline::class)->active();
+    $afterHoursService = app(\App\Services\AfterHoursOnline::class);
+    $afterHoursOnline = $afterHoursService->active();
+    $onlineDiscountDeadline = $afterHoursOnline ? $afterHoursService->discountDeadlineLabel() : null;
     // Only the product page itself (see online-order-promo).
     $onlineDiscountExcludedProduct = request()->route()?->getActionName() === \App\Http\Controllers\ProductController::class.'@show'
         && isset($product)
@@ -13,8 +15,8 @@
     <span class="online-order-reminder__eyebrow">Менеджеры офлайн · заказы 24/7</span>
     <strong class="online-order-reminder__full">Оформите сами — сэкономьте 3%</strong>
     <strong class="online-order-reminder__compact">−3% за онлайн-заказ</strong>
-    <p class="online-order-reminder__full">Промокод ONLINE3 применится автоматически к участвующим товарам. Вы экономите деньги, мы — время на оформлении. Заказ обработаем в рабочее время.</p>
-    <p class="online-order-reminder__compact">ONLINE3 — автоматически в корзине.<br>На участвующие товары.</p>
+    <p class="online-order-reminder__full">ONLINE3 применится автоматически к участвующим товарам. {{ $onlineDiscountDeadline }}. Заказ обработаем в ближайшее рабочее время.</p>
+    <p class="online-order-reminder__compact">−3% автоматически в корзине.<br>{{ $onlineDiscountDeadline }}.</p>
     @else
     <span class="online-order-reminder__eyebrow">Удобно онлайн</span>
     <strong>Итоговая стоимость — в корзине</strong>

@@ -4,6 +4,8 @@ namespace App\Services;
 
 use App\Models\PartnerBranch;
 use App\Models\Setting;
+use Carbon\CarbonImmutable;
+use Carbon\CarbonInterface;
 
 final class AfterHoursOnline
 {
@@ -17,9 +19,68 @@ final class AfterHoursOnline
     public function outsideWorkingHours(): bool
     {
         $now = now(config('shop.after_hours_online.timezone', 'Europe/Minsk'));
-        $hours = config('shop.after_hours_online.working_hours.'.$now->dayOfWeekIso);
+        $hours = $this->hoursForDate($now);
 
         return ! $hours || $now->format('H:i') < $hours[0] || $now->format('H:i') >= $hours[1];
+    }
+
+    /** @return array{0: string, 1: string}|null */
+    public function hoursForDate(CarbonInterface $date): ?array
+    {
+        $date = CarbonImmutable::instance($date)->setTimezone($this->timezone());
+        $key = $date->format('Y-m-d');
+        $overrides = (array) config('shop.after_hours_online.working_hours_overrides', []);
+
+        if (array_key_exists($key, $overrides)) {
+            return $this->normalizeHours($overrides[$key]);
+        }
+
+        if (in_array($key, (array) config('shop.after_hours_online.closed_dates', []), true)) {
+            return null;
+        }
+
+        return $this->normalizeHours(config('shop.after_hours_online.working_hours.'.$date->dayOfWeekIso));
+    }
+
+    public function nextOpeningAt(?CarbonInterface $from = null): ?CarbonImmutable
+    {
+        $now = CarbonImmutable::instance($from ?? now($this->timezone()))->setTimezone($this->timezone());
+
+        for ($offset = 0; $offset <= 370; $offset++) {
+            $date = $now->startOfDay()->addDays($offset);
+            $hours = $this->hoursForDate($date);
+            if (! $hours) {
+                continue;
+            }
+
+            $opening = $date->setTimeFromTimeString($hours[0]);
+            if ($opening->isAfter($now)) {
+                return $opening;
+            }
+        }
+
+        return null;
+    }
+
+    public function discountDeadlineLabel(?CarbonInterface $from = null): ?string
+    {
+        $now = CarbonImmutable::instance($from ?? now($this->timezone()))->setTimezone($this->timezone());
+        $opening = $this->nextOpeningAt($now);
+        if (! $opening) {
+            return null;
+        }
+
+        $time = $opening->format('H:i');
+        if ($opening->isSameDay($now)) {
+            return 'Скидка действует до '.$time;
+        }
+        if ($opening->isSameDay($now->addDay())) {
+            return 'Скидка действует до завтра, '.$time;
+        }
+
+        $days = [1 => 'понедельника', 2 => 'вторника', 3 => 'среды', 4 => 'четверга', 5 => 'пятницы', 6 => 'субботы', 7 => 'воскресенья'];
+
+        return 'Скидка действует до '.$days[$opening->dayOfWeekIso].', '.$time;
     }
 
     public function activeForCity(?string $slug): bool
@@ -62,5 +123,25 @@ final class AfterHoursOnline
         }
 
         return $branch->client()->where('unp', config('shop.after_hours_online.operator_unp'))->exists();
+    }
+
+    private function timezone(): string
+    {
+        return (string) config('shop.after_hours_online.timezone', 'Europe/Minsk');
+    }
+
+    /** @return array{0: string, 1: string}|null */
+    private function normalizeHours(mixed $hours): ?array
+    {
+        if (! is_array($hours) || count($hours) < 2) {
+            return null;
+        }
+
+        $opening = trim((string) $hours[0]);
+        $closing = trim((string) $hours[1]);
+
+        return preg_match('/^\d{2}:\d{2}$/', $opening) && preg_match('/^\d{2}:\d{2}$/', $closing)
+            ? [$opening, $closing]
+            : null;
     }
 }

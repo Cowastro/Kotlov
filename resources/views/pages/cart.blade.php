@@ -98,7 +98,7 @@
                                     <div class="online-order-cart-note mb-20" id="cart-online-note">
                                         <strong>Онлайн-скидка применена автоматически</strong>
                                         @if(app(\App\Services\AfterHoursOnline::class)->active() && $coupon['coupon_discount'] > 0)
-                                        <p class="text-caption-01 cl-text-2 mt-4 mb-0">−3% за самостоятельный заказ с ONLINE3 уже учтены в сумме. Экономим время на оформлении — снижаем вашу цену. Заказ обработаем в рабочее время.</p>
+                                        <p class="text-caption-01 cl-text-2 mt-4 mb-0">−3% за самостоятельный заказ с ONLINE3 уже учтены в сумме. {{ app(\App\Services\AfterHoursOnline::class)->discountDeadlineLabel() }}. Заказ обработаем в ближайшее рабочее время.</p>
                                         @endif
                                         <p class="text-caption-01 cl-text-2 mt-4 mb-0">Онлайн-скидка применяется к участвующим в предложении товарам. Тепловые насосы не участвуют. Ничего вводить не нужно.</p>
                                     </div>
@@ -179,6 +179,7 @@
                                 {{-- Кнопка: изначально disabled, активируется после чекбокса --}}
                                 <button type="button" id="checkout-btn"
                                     class="tf-btn animate-btn w-100 mb-12"
+                                    @if($coupon['code'] === config('shop.online_order_discount.code', 'ONLINE3') && $coupon['coupon_discount'] > 0) data-analytics-event="online_discount_checkout_click" @endif
                                     disabled
                                     style="opacity:0.45;cursor:not-allowed;">
                                     Оформить заказ

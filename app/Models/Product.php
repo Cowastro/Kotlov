@@ -552,10 +552,29 @@ class Product extends Model
             ->values()
             ->all();
 
-        // A supplier promotion already lowers the price: the online discount does not stack.
+        // Any public sale price already lowers the price: ONLINE3 never stacks with it.
         return ! in_array($categorySlug, $excludedCategories, true)
-            && ! $this->hasActiveSaleCampaign()
-            && ! $this->hasSupplierWithCode($excludedSupplierCodes);
+            && ! $this->isPublicSale()
+            && ! $this->hasSupplierWithCode($excludedSupplierCodes)
+            && $this->onlineOrderDiscountMarginIsSafe();
+    }
+
+    public function onlineOrderDiscountMarginIsSafe(?float $sellingPrice = null): bool
+    {
+        $purchasePrice = (float) $this->manual_purchase_price_byn;
+        if ($purchasePrice <= 0) {
+            return true;
+        }
+
+        $price = $sellingPrice ?? (float) $this->price;
+        $discountedPrice = $price * (1 - (float) config('shop.online_order_discount.percent', 3) / 100);
+        if ($discountedPrice <= 0) {
+            return false;
+        }
+
+        $marginPercent = ($discountedPrice - $purchasePrice) / $discountedPrice * 100;
+
+        return $marginPercent >= (float) config('shop.online_order_discount.minimum_margin_percent', 10);
     }
 
     /** @param list<string> $codes */

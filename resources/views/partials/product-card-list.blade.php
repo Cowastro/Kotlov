@@ -151,7 +151,7 @@
         @includeWhen(str_starts_with($product->name, 'Теплообменник Sakovich Pellet Standart '), 'partials.sakovich-exchanger-price-note')
 
         @if ($onlinePrice !== null)
-            <p class="online-order-card-price mb-6">Онлайн: {{ number_format($onlinePrice, 2, '.', ' ') }} BYN · экономия {{ number_format($onlineSaving, 2, '.', ' ') }} BYN</p>
+            <p class="online-order-card-price mb-6" data-online-discount-campaign>Онлайн: {{ number_format($onlinePrice, 2, '.', ' ') }} BYN · экономия {{ number_format($onlineSaving, 2, '.', ' ') }} BYN</p>
         @endif
 
         @if ($isB2bOffer)
@@ -236,9 +236,10 @@
             <li>
                 <a href="#shoppingCart"
                     class="hover-tooltip box-icon btn-add-to-cart"
+                    @if($onlinePrice !== null) data-analytics-event="online_discount_product_click" @endif
                     data-product-id="{{ $product->id }}">
                     <span class="icon icon-Handbag"></span>
-                    <span class="tooltip">{{ $availabilityStatus === 'check' && ! $isB2bOffer ? 'Заказать' : 'В корзину' }}</span>
+                    <span class="tooltip">{{ $onlinePrice !== null ? 'Купить онлайн −3%' : ($availabilityStatus === 'check' && ! $isB2bOffer ? 'Заказать' : 'В корзину') }}</span>
                 </a>
             </li>
             @else

@@ -2,6 +2,7 @@
 
 namespace Tests\Feature;
 
+use App\Models\Order;
 use App\Models\User;
 use App\Notifications\VerifyEmailNotification;
 use App\Services\B2bAccessRequestNotifier;
@@ -265,7 +266,18 @@ class AccountRegistrationTest extends TestCase
         $notifier = $this->mock(B2bAccessRequestNotifier::class);
         $notifier->shouldNotReceive('notify');
 
-        $this->post(route('register'), [
+        $order = Order::create([
+            'number' => 'KOT-CLAIM-1',
+            'status' => 'new',
+            'customer_name' => 'Анна Иванова',
+            'customer_phone' => '+375292223344',
+            'delivery_type' => 'pickup',
+            'payment_type' => 'cash',
+            'subtotal' => 200,
+            'total' => 200,
+        ]);
+
+        $this->withSession(['claimable_order_number' => $order->number])->post(route('register'), [
             '_form' => 'register',
             'account_type' => 'retail',
             'name' => 'Анна Иванова',
@@ -278,7 +290,9 @@ class AccountRegistrationTest extends TestCase
             'phone_code' => '123456',
         ])->assertRedirect(route('verification.notice'));
 
-        $this->assertNotNull(User::query()->where('email', 'verified@example.by')->firstOrFail()->phone_verified_at);
+        $user = User::query()->where('email', 'verified@example.by')->firstOrFail();
+        $this->assertNotNull($user->phone_verified_at);
+        $this->assertSame($user->id, $order->fresh()->user_id);
     }
 
     public function test_registration_rejects_an_incorrect_sms_code(): void

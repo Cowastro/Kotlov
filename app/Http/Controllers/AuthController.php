@@ -4,11 +4,13 @@ namespace App\Http\Controllers;
 
 use App\Enums\ClientType;
 use App\Models\EmailSubscriber;
+use App\Models\Order;
 use App\Models\User;
 use App\Services\B2bClientWorkflow;
 use App\Services\Crm\BelarusTaxpayerRegistry;
 use App\Services\Crm\CrmCounterpartyFromTaxpayerLookup;
 use App\Services\PhoneVerificationService;
+use App\Services\Telephony\PhoneNumber;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
@@ -119,6 +121,13 @@ class AuthController extends Controller
         });
 
         Auth::login($user);
+
+        if ($user->phone_verified_at && ($orderNumber = $request->session()->pull('claimable_order_number'))) {
+            $order = Order::query()->where('number', $orderNumber)->whereNull('user_id')->first();
+            if ($order && PhoneNumber::normalize($order->customer_phone) === PhoneNumber::normalize($user->phone)) {
+                $order->update(['user_id' => $user->id]);
+            }
+        }
 
         try {
             $user->sendEmailVerificationNotification();

@@ -71,20 +71,29 @@ document.addEventListener('DOMContentLoaded', function () {
         });
     }
 
-    document.addEventListener('click', function (event) {
-        var link = event.target.closest('a');
-        if (!link) return;
+    var onlineDiscountCampaign = document.querySelector('[data-online-discount-campaign]');
+    if (onlineDiscountCampaign) {
+        pushEvent('online_discount_view', {
+            campaign_code: 'ONLINE3',
+            deadline: onlineDiscountCampaign.dataset.onlineDiscountDeadline || ''
+        });
+    }
 
-        var href = link.getAttribute('href') || '';
-        var trackedEvent = link.dataset.analyticsEvent;
+    document.addEventListener('click', function (event) {
+        var trackedTarget = event.target.closest('[data-analytics-event]');
+        var trackedEvent = trackedTarget && trackedTarget.dataset.analyticsEvent;
 
         if (trackedEvent) {
             pushEvent(trackedEvent, {
-                link_url: href,
-                link_text: (link.textContent || '').trim().replace(/\s+/g, ' ').slice(0, 120)
+                link_url: trackedTarget.getAttribute('href') || '',
+                link_text: (trackedTarget.textContent || '').trim().replace(/\s+/g, ' ').slice(0, 120),
+                campaign_code: trackedEvent.indexOf('online_discount_') === 0 ? 'ONLINE3' : undefined
             });
         }
 
+        var link = event.target.closest('a');
+        if (!link) return;
+        var href = link.getAttribute('href') || '';
         if (href.indexOf('tel:') === 0 || href.indexOf('mailto:') === 0) {
             pushEvent('contact_click', {
                 contact_method: href.indexOf('tel:') === 0 ? 'phone' : 'email',

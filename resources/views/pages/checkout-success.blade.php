@@ -19,7 +19,7 @@
                 @if ($order->user_id && $order->user?->email)
                     <p class="text-caption-01 cl-text-3">Заказ доступен в личном кабинете. Email для уведомлений: {{ $order->user->email }}.</p>
                 @else
-                    <p class="text-caption-01 cl-text-3">Заказ оформлен без регистрации — менеджер подтвердит его по телефону.</p>
+                    <p class="text-caption-01 cl-text-3">Заказ оформлен без регистрации. Подтвердите телефон при создании кабинета — этот заказ появится в нём автоматически.</p>
                 @endif
             </div>
         </div>
@@ -169,13 +169,12 @@
                         @else
                             <div class="box-ip-checkout estimate-shipping text-center">
                                 <p class="lh-24 cl-text-2 mb-16">
-                                    Зарегистрируйтесь, чтобы отслеживать статус заказа в личном кабинете
-                                    и получать уведомления об изменениях.
+                                    Создайте кабинет и подтвердите тот же номер телефона: заказ появится в истории автоматически. Вы сможете отслеживать статус без звонка, повторять покупки и не вводить адрес заново.
                                 </p>
                                 <div class="d-flex gap-12 justify-content-center flex-wrap">
                                     <a href="#register" data-bs-toggle="modal"
                                         class="tf-btn animate-btn">
-                                        Зарегистрироваться
+                                        Создать кабинет
                                     </a>
                                     <a href="#sign" data-bs-toggle="modal"
                                         class="tf-btn btn-outline-primary">
