@@ -64,11 +64,11 @@ class ListYandexShipments extends ListRecords
     {
         return $schema->statePath('calculatorData')->components([
             Section::make('Быстрый расчёт')->description('Узнайте цену без заказа, телефона покупателя и создания заявки.')->columns(3)->schema([
-                Select::make('pickup_point')->label('Откуда')->options(collect(YandexDeliverySettings::PICKUP_POINTS)->mapWithKeys(fn ($p, $key) => [$key => $p['name'].' — '.$p['address']])->all())->required(),
-                Textarea::make('destination')->label('Куда доставить — город, улица, дом')->required()->minLength(8)->maxLength(500)->rows(1)->columnSpan(2),
+                Select::make('pickup_point')->label('Откуда')->live()->options(collect(YandexDeliverySettings::PICKUP_POINTS)->mapWithKeys(fn ($p, $key) => [$key => $p['name'].' — '.$p['address']])->all())->required(),
+                Textarea::make('destination')->label('Куда доставить — город, улица, дом')->live(onBlur: true)->required()->minLength(8)->maxLength(500)->rows(1)->columnSpan(2),
                 Select::make('tariff')->label('Тариф')->options(['courier' => 'Курьер — до 10 кг', 'express' => 'Экспресс — до 20 кг', 'cargo' => 'Грузовой — до 1400 кг'])->required()->live(),
                 Select::make('cargo_type')->label('Кузов')->options(YandexDeliveryTariffs::cargoOptions())->visible(fn (Get $get) => $get('tariff') === 'cargo')->required()->live(),
-                Select::make('cargo_loaders')->label('Грузчики')->options([0 => 'Не нужны', 1 => 'Один', 2 => 'Два'])->visible(fn (Get $get) => $get('tariff') === 'cargo'),
+                Select::make('cargo_loaders')->label('Грузчики')->live()->options([0 => 'Не нужны', 1 => 'Один', 2 => 'Два'])->visible(fn (Get $get) => $get('tariff') === 'cargo'),
                 TextInput::make('weight')->label('Вес одного места, кг')->numeric()->minValue(0.01)->maxValue(1400)->required()->live(onBlur: true),
                 TextInput::make('quantity')->label('Одинаковых мест')->numeric()->integer()->minValue(1)->maxValue(50)->required()->live(onBlur: true),
                 TextInput::make('length')->label('Длина упаковки, см')->numeric()->minValue(1)->maxValue(380)->required()->live(onBlur: true),
