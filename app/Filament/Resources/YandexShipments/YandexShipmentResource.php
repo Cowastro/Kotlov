@@ -5,6 +5,7 @@ namespace App\Filament\Resources\YandexShipments;
 use App\Filament\Resources\Orders\OrderResource;
 use App\Models\Order;
 use App\Models\YandexShipment;
+use App\Services\Shipping\YandexDeliveryTariffs;
 use App\Services\Shipping\YandexShipmentPayload;
 use BackedEnum;
 use Filament\Actions\ViewAction;
@@ -18,6 +19,7 @@ use Filament\Resources\Resource;
 use Filament\Schemas\Components\Section;
 use Filament\Schemas\Components\Utilities\Get;
 use Filament\Schemas\Components\Utilities\Set;
+use Filament\Schemas\Components\View;
 use Filament\Schemas\Schema;
 use Filament\Tables\Columns\TextColumn;
 use Filament\Tables\Filters\SelectFilter;
@@ -32,7 +34,7 @@ class YandexShipmentResource extends Resource
 
     protected static string|BackedEnum|null $navigationIcon = 'heroicon-o-truck';
 
-    protected static ?string $navigationLabel = 'Заявки Яндекс Доставки';
+    protected static ?string $navigationLabel = 'Яндекс Доставка';
 
     protected static ?string $modelLabel = 'Доставка Яндексом';
 
@@ -109,14 +111,15 @@ class YandexShipmentResource extends Resource
                 Textarea::make('comment')->label('Пожелания получателя для курьера')->maxLength(1500)->columnSpanFull(),
             ]),
             Section::make('Тариф и время')->columns(2)->schema([
-                Select::make('tariff')->label('Тариф')->options(['courier' => 'Курьер', 'express' => 'Экспресс', 'cargo' => 'Грузовой'])->default('express')->required()->live(),
-                Select::make('cargo_type')->label('Размер кузова')->options(['van' => 'S — до 170×100×90 см', 'lcv_m' => 'M — до 260×130×150 см', 'lcv_l' => 'L — до 380×180×180 см'])->default('van')->visible(fn (Get $get) => $get('tariff') === 'cargo')->required(),
+                Select::make('tariff')->label('Тариф')->options(['courier' => 'Курьер — до 10 кг', 'express' => 'Экспресс — до 20 кг', 'cargo' => 'Грузовой — до 1400 кг'])->default('express')->required()->live(),
+                Select::make('cargo_type')->label('Размер кузова')->options(YandexDeliveryTariffs::cargoOptions())->default('van')->live()->visible(fn (Get $get) => $get('tariff') === 'cargo')->required(),
                 Select::make('cargo_loaders')->label('Грузчики')->options([0 => 'Не нужны', 1 => 'Один', 2 => 'Два'])->default(0)->visible(fn (Get $get) => $get('tariff') === 'cargo'),
+                View::make('filament.resources.yandex-shipments.tariff-help')->viewData(fn (Get $get) => ['tariff' => $get('tariff') ?: 'express', 'cargoType' => $get('cargo_type') ?: 'van', 'packages' => $get('packages') ?: []])->columnSpanFull(),
                 DateTimePicker::make('pickup_at')->label('Забрать не раньше (Минск)')->timezone('Europe/Minsk')->seconds(false)->helperText('Необязательно: оставьте пустым для ближайшего времени.'),
                 Toggle::make('notify_client')->label('Уведомления Яндекса получателю')->default(true)->helperText('При настоящей доставке Яндекс может сообщать получателю о курьере. Расчёт сообщений не отправляет.'),
             ]),
             Section::make('Грузовые места')->description('Укажите реальные вес и габариты в упаковке. Одной строкой можно добавить несколько одинаковых мест.')->schema([
-                Repeater::make('packages')->hiddenLabel()->minItems(1)->maxItems(30)->columns(3)->schema([
+                Repeater::make('packages')->hiddenLabel()->minItems(1)->maxItems(30)->live(debounce: 500)->columns(3)->schema([
                     TextInput::make('title')->label('Содержимое места')->required()->maxLength(200)->columnSpanFull(),
                     TextInput::make('quantity')->label('Одинаковых мест')->numeric()->integer()->minValue(1)->maxValue(50)->required()->default(1),
                     TextInput::make('weight')->label('Вес одного места, кг')->numeric()->minValue(0.01)->maxValue(1400)->required(),

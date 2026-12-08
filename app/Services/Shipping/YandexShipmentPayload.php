@@ -8,7 +8,6 @@ use App\Services\Telephony\PhoneNumber;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Validator;
 use Illuminate\Validation\Rule;
-use Illuminate\Validation\ValidationException;
 
 class YandexShipmentPayload
 {
@@ -41,6 +40,7 @@ class YandexShipmentPayload
             'packages.*.quantity' => ['required', 'integer', 'between:1,50'], 'packages.*.cost_value' => ['required', 'numeric', 'min:0', 'max:9999999'],
             'notify_client' => ['required', 'boolean'], 'pickup_at' => ['nullable', 'date', 'after:now'],
         ])->validate();
+        YandexDeliveryTariffs::validate($d);
         $point = YandexDeliverySettings::PICKUP_POINTS[$d['pickup_point']];
         $destination = ['fullname' => trim($d['destination'])];
         if (filled($d['longitude'] ?? null) && filled($d['latitude'] ?? null)) {
@@ -57,10 +57,6 @@ class YandexShipmentPayload
         }
         $items = [];
         foreach ($d['packages'] as $i => $package) {
-            if ($d['tariff'] === 'courier' && ($package['length'] > 80 || $package['width'] > 50 || $package['height'] > 50)
-                || $d['tariff'] === 'express' && ($package['length'] > 100 || $package['width'] > 60 || $package['height'] > 50)) {
-                throw ValidationException::withMessages(['packages' => 'Для такого груза выберите грузовой тариф и проверьте габариты.']);
-            }
             $items[] = ['extra_id' => 'parcel-'.($i + 1), 'title' => $package['title'], 'quantity' => (int) $package['quantity'], 'weight' => (float) $package['weight'],
                 'size' => ['length' => $package['length'] / 100, 'width' => $package['width'] / 100, 'height' => $package['height'] / 100],
                 'cost_value' => number_format((float) $package['cost_value'], 2, '.', ''), 'cost_currency' => 'BYN', 'pickup_point' => 1, 'dropoff_point' => 2];

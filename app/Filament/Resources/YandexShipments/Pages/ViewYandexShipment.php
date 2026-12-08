@@ -39,6 +39,7 @@ class ViewYandexShipment extends ViewRecord
                 TextEntry::make('offer_expires_at')->label('Подтвердить до (Минск)')->dateTime('d.m.Y H:i', 'Europe/Minsk')->placeholder('—'),
                 TextEntry::make('claim_id')->label('Номер заявки Яндекса')->copyable()->placeholder('Ещё не создана'),
                 TextEntry::make('operation')->label('Последняя операция')->formatStateUsing(fn ($state) => $state ? 'Результат уточняется — обновите статус' : '—')->placeholder('—'),
+                TextEntry::make('fit_warning')->label('Груз не помещается')->state('Яндекс отклонил габариты или вес. Измените тариф или размер кузова; вызов курьера заблокирован.')->color('danger')->visible(fn () => (bool) ($this->record->details['not_fit_in_car'] ?? false)),
                 TextEntry::make('error_code')->label('Проверка')->formatStateUsing(fn ($state) => $state ? 'Последний запрос не подтверждён. Обновите статус; не создавайте другую заявку.' : '—')->placeholder('—'),
                 TextEntry::make('tracking_url')->label('Отслеживание курьера')->formatStateUsing(fn ($state) => $state ? 'Открыть карту курьера' : '—')
                     ->url(fn ($state) => app(YandexShipmentWorkflow::class)->safeLink($state) ? $state : null)->openUrlInNewTab()->placeholder('Пока недоступно'),
@@ -68,7 +69,7 @@ class ViewYandexShipment extends ViewRecord
                 ->schema([Checkbox::make('goods_ready')->label(fn () => in_array($this->record->status, ['creating', 'create_uncertain'], true) ? 'Получить результат той же заявки без вызова курьера' : 'Весь товар оплачен, собран и готов к передаче')->accepted()->required()])
                 ->action(fn (array $data, Action $action) => $this->run($action, fn ($w) => $w->create($this->record, auth()->user(), (bool) ($data['goods_ready'] ?? false)))),
             $this->action('refreshClaim', 'Обновить статус')->visible(fn () => filled($this->record->claim_id))->action(fn (Action $action) => $this->run($action, fn ($w) => $w->refresh($this->record, auth()->user()))),
-            $this->action('acceptClaim', 'Вызвать курьера')->visible(fn () => $this->record->status === 'ready_for_approval')->requiresConfirmation()
+            $this->action('acceptClaim', 'Вызвать курьера')->visible(fn () => $this->record->status === 'ready_for_approval')->disabled(fn () => (bool) ($this->record->details['not_fit_in_car'] ?? false))->requiresConfirmation()
                 ->modalDescription(fn () => 'Стоимость с нашего баланса: '.$this->record->price.' BYN. Маршрут: '.collect($this->record->details['resolved_route'] ?? [])->pluck('address')->filter()->implode(' → ').'. Проверьте адрес, груз и время. Подтверждение запускает поиск настоящего курьера.')
                 ->fillForm(fn () => ['expected_version' => $this->record->version, 'expected_price' => $this->record->price])
                 ->schema([Hidden::make('expected_version')->required(), Hidden::make('expected_price')->required()])

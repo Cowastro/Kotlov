@@ -3,6 +3,8 @@
 namespace Tests\Feature;
 
 use App\Filament\Pages\YandexDelivery;
+use App\Filament\Resources\YandexShipments\Pages\ListYandexShipments;
+use App\Filament\Resources\YandexShipments\YandexShipmentResource;
 use App\Models\User;
 use App\Services\Shipping\YandexDeliveryConnection;
 use App\Services\Shipping\YandexDeliverySettings;
@@ -91,79 +93,67 @@ class YandexDeliveryConnectionTest extends TestCase
         Http::assertSentCount(1);
     }
 
-    public function test_admin_saves_secret_in_modal_without_exposing_it_afterwards(): void
+    public function test_admin_saves_secret_and_office_in_the_shipments_screen_without_exposing_token(): void
     {
         Filament::setCurrentPanel(Filament::getPanel('admin'));
         $this->actingAs(User::factory()->create(['role' => 'admin', 'is_active' => true]));
-        Livewire::test(YandexDelivery::class)
-            ->callAction('connection', data: ['token' => 'modal-test-secret'])
-            ->assertHasNoActionErrors()
-            ->assertSet('connection.pickup_point', 'warehouse')
-            ->assertSet('connection.address', 'Минск, ул. Селицкого, 23/10')
-            ->assertSet('connection.phone', '+375445041140')
-            ->assertDontSee('modal-test-secret');
+        Livewire::test(ListYandexShipments::class)
+            ->callAction('connection', data: ['token' => 'modal-test-secret', 'pickup_point' => 'office'])
+            ->assertHasNoActionErrors()->assertDontSee('modal-test-secret');
         $this->assertSame('modal-test-secret', app(YandexDeliverySettings::class)->token());
+        $this->assertSame('office', app(YandexDeliverySettings::class)->summary()['pickup_point']);
+        Livewire::test(ListYandexShipments::class)->mountAction('connection')->assertActionDataSet(['token' => '', 'pickup_point' => 'office']);
         Http::assertNothingSent();
     }
 
-    public function test_only_active_admin_can_view_settings_or_run_check_and_saved_token_is_not_hydrated(): void
+    public function test_managers_use_the_same_shipments_menu_but_cannot_manage_connection(): void
     {
+        Filament::setCurrentPanel(Filament::getPanel('admin'));
+        app(YandexDeliverySettings::class)->save('test-token-private', 'warehouse');
+        $manager = User::factory()->create(['role' => 'manager', 'is_active' => true]);
+        $this->actingAs($manager);
+        $page = Livewire::test(ListYandexShipments::class)->assertSuccessful()->assertDontSee('test-token-private');
+        $page->call('checkConnection')->assertForbidden();
+        $this->assertSame('test-token-private', app(YandexDeliverySettings::class)->token());
+        Http::assertNothingSent();
+    }
+
+    public function test_old_url_redirects_to_the_single_menu_for_managers_and_admins(): void
+    {
+        Filament::setCurrentPanel(Filament::getPanel('admin'));
+        $this->assertFalse(YandexDelivery::shouldRegisterNavigation());
+        foreach (['admin', 'manager'] as $role) {
+            $this->actingAs(User::factory()->create(['role' => $role, 'is_active' => true]));
+            $this->get(YandexDelivery::getUrl())->assertRedirect(YandexShipmentResource::getUrl());
+        }
+        $this->actingAs(User::factory()->create())->get(YandexDelivery::getUrl())->assertForbidden();
+        Http::assertNothingSent();
+    }
+
+    public function test_check_inside_the_single_screen_uses_selected_office_and_inactive_admin_is_blocked(): void
+    {
+        Storage::disk('local')->put('shipping/yandex/connection.enc', Crypt::encryptString(json_encode(['token' => 'legacy-private-token', 'address' => 'Минск, ул. Селицкого, 39Б'])));
+        $this->assertSame('warehouse', app(YandexDeliverySettings::class)->summary()['pickup_point']);
         Filament::setCurrentPanel(Filament::getPanel('admin'));
         $admin = User::factory()->create(['role' => 'admin', 'is_active' => true]);
-        $manager = User::factory()->create(['role' => 'manager', 'is_active' => true]);
-        $this->actingAs($manager)->get(YandexDelivery::getUrl())->assertForbidden();
-        app(YandexDeliverySettings::class)->save('test-token-private', 'warehouse');
         $this->actingAs($admin);
-        $page = Livewire::test(YandexDelivery::class)->assertSuccessful()
-            ->assertSet('connection.pickup_point', 'warehouse')
-            ->assertSet('connection.address', 'Минск, ул. Селицкого, 23/10')
-            ->assertSet('connection.phone', '+375445041140');
-        $page->assertDontSee('test-token-private');
-        $page->mountAction('connection')->assertActionDataSet(['token' => '']);
+        $page = Livewire::test(ListYandexShipments::class)
+            ->callAction('connection', data: ['token' => '', 'pickup_point' => 'office'])->assertHasNoActionErrors();
+        Http::fake(['*' => Http::response(['available_tariffs' => [['name' => 'cargo']]])]);
+        $page->callAction('checkConnection')->assertSet('checkResult.tariffs', ['Грузовой'])->assertDontSee('legacy-private-token');
+        Http::assertSent(fn ($r) => $r->url() === 'https://b2b.taxi.yandex.net/b2b/cargo/integration/v2/tariffs' && $r->data() === ['fullname' => 'Минск, ул. Селицкого, 39Б']);
+        $this->assertSame('legacy-private-token', app(YandexDeliverySettings::class)->token());
         $admin->update(['is_active' => false]);
         $page->call('checkConnection')->assertForbidden();
-        Http::assertNothingSent();
-    }
-
-    public function test_legacy_token_defaults_to_warehouse_and_live_selection_persists_without_network_requests(): void
-    {
-        Storage::disk('local')->put('shipping/yandex/connection.enc', Crypt::encryptString(json_encode([
-            'token' => 'legacy-private-token', 'address' => 'Минск, ул. Селицкого, 39Б',
-        ])));
-        Filament::setCurrentPanel(Filament::getPanel('admin'));
-        $this->actingAs(User::factory()->create(['role' => 'admin', 'is_active' => true]));
-        $page = Livewire::test(YandexDelivery::class)
-            ->assertSet('pickupPoint', 'warehouse')
-            ->assertSet('connection.address', 'Минск, ул. Селицкого, 23/10')
-            ->assertSet('connection.phone', '+375445041140')
-            ->assertSee('Откуда забрать товар')
-            ->set('pickupPoint', 'office')
-            ->assertSet('connection.address', 'Минск, ул. Селицкого, 39Б')
-            ->assertSet('connection.phone', '+375293512982');
-        Http::assertNothingSent();
-        $this->assertSame('legacy-private-token', app(YandexDeliverySettings::class)->token());
-        Livewire::test(YandexDelivery::class)->assertSet('pickupPoint', 'office');
-        Http::fake(['*' => Http::response(['available_tariffs' => [['name' => 'cargo']]])]);
-        $page->call('checkConnection')->assertSet('checkResult.tariffs', ['Грузовой']);
-        Http::assertSent(fn ($r) => $r->url() === 'https://b2b.taxi.yandex.net/b2b/cargo/integration/v2/tariffs'
-            && $r->data() === ['fullname' => 'Минск, ул. Селицкого, 39Б']);
-        $page->set('pickupPoint', 'warehouse')->assertSet('checkResult', null)
-            ->assertSet('connection.address', 'Минск, ул. Селицкого, 23/10')
-            ->assertSet('connection.phone', '+375445041140');
         Http::assertSentCount(1);
     }
 
-    public function test_unknown_pickup_point_and_revoked_admin_cannot_overwrite_saved_selection(): void
+    public function test_invalid_pickup_cannot_overwrite_saved_settings_from_the_modal(): void
     {
         app(YandexDeliverySettings::class)->save('test-token-private', 'warehouse');
         Filament::setCurrentPanel(Filament::getPanel('admin'));
-        $admin = User::factory()->create(['role' => 'admin', 'is_active' => true]);
-        $this->actingAs($admin);
-        Livewire::test(YandexDelivery::class)->set('pickupPoint', 'unknown')->assertHasErrors(['pickup_point']);
-        $this->assertSame('warehouse', app(YandexDeliverySettings::class)->summary()['pickup_point']);
-        $page = Livewire::test(YandexDelivery::class);
-        $admin->update(['is_active' => false]);
-        $page->set('pickupPoint', 'office')->assertForbidden();
+        $this->actingAs(User::factory()->create(['role' => 'admin', 'is_active' => true]));
+        Livewire::test(ListYandexShipments::class)->callAction('connection', data: ['token' => '', 'pickup_point' => 'unknown'])->assertHasActionErrors(['pickup_point']);
         $this->assertSame('warehouse', app(YandexDeliverySettings::class)->summary()['pickup_point']);
         $this->assertSame('test-token-private', app(YandexDeliverySettings::class)->token());
         Http::assertNothingSent();
