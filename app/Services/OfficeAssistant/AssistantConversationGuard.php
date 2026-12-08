@@ -49,7 +49,18 @@ final class AssistantConversationGuard
     {
         $mailboxes = CrmMailbox::where('is_enabled', true)->whereDoesntHave('users')
             ->whereNotIn(DB::raw('LOWER(TRIM(email))'), array_keys(CrmMailbox::SERVICE_MAILBOXES))->pluck('id');
-        $messages = CrmMailMessage::where('thread_id', $thread->id)->get(self::HEADERS)->keyBy('id');
+        $threadIds = [$thread->id];
+        do {
+            $parents = CrmMailThread::withTrashed()->whereIn('id', $threadIds)->pluck('source_thread_id')->filter();
+            // CRM may create a separate reply card without RFC reply headers.
+            // Only the same recipient's explicit source links belong here, never supplier RFQs.
+            $linkedIds = CrmMailThread::withTrashed()->whereIn('mailbox_id', $mailboxes)
+                ->whereRaw('LOWER(TRIM(participant_email)) = ?', [mb_strtolower(trim((string) $thread->participant_email))])
+                ->where(fn ($q) => $q->whereIn('id', $parents)->orWhereIn('source_thread_id', $threadIds))->pluck('id');
+            $newIds = $linkedIds->diff($threadIds)->all();
+            $threadIds = array_merge($threadIds, $newIds);
+        } while ($newIds);
+        $messages = CrmMailMessage::whereIn('thread_id', $threadIds)->get(self::HEADERS)->keyBy('id');
         $seen = [];
         do {
             $keys = $messages->flatMap(fn ($m) => [$m->message_id, $m->in_reply_to])

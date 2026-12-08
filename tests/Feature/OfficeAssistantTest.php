@@ -295,6 +295,20 @@ class OfficeAssistantTest extends TestCase
         Http::assertNothingSent();
     }
 
+    public function test_crm_reply_card_without_rfc_headers_protects_the_source_request(): void
+    {
+        $thread = $this->thread();
+        $incoming = $this->message($thread, 'Заявка', ['received_at' => now()->subDay()]);
+        $replyCard = $this->thread($this->manager->id);
+        $replyCard->update(['source_thread_id' => $thread->id]);
+        $reply = $this->managerReply($replyCard, $incoming, ['in_reply_to' => null]);
+        $block = app(AssistantConversationGuard::class)->inspect($thread);
+        $this->assertSame($reply->id, $block['reply_message_id']);
+        $this->assertSame($replyCard->id, $block['reply_thread_id']);
+        $this->assertNull(app(AssistantOwnership::class)->claim($thread->id));
+        $this->assertSame($this->manager->id, $replyCard->fresh()->assigned_user_id);
+    }
+
     public function test_claims_only_unassigned_and_the_one_explicit_former_manager_and_never_closed(): void
     {
         $service = app(AssistantOwnership::class);
