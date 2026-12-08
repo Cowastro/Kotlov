@@ -926,6 +926,150 @@
         box-shadow: inset 3px 0 #f59e0b;
     }
 
+    /* CRM shares one bounded workspace: long values may wrap inside their
+       component, never change the width of the page, dialog, or neighbouring column. */
+    :is(.fi-resource-crm-mail-threads, .fi-resource-crm-counterparties, .fi-resource-crm-contacts)
+        :is(.fi-sc, .fi-sc-component, .fi-in-entry, .fi-section-content, .fi-header-actions-ctn) {
+        min-width: 0;
+        max-width: 100%;
+    }
+
+    :is(.fi-resource-crm-mail-threads, .fi-resource-crm-counterparties, .fi-resource-crm-contacts)
+        :is(.fi-in-text-item-label, .fi-section-heading) {
+        overflow-wrap: anywhere;
+    }
+
+    :is(.fi-resource-crm-mail-threads, .fi-resource-crm-counterparties, .fi-resource-crm-contacts) .fi-header-heading {
+        display: -webkit-box;
+        -webkit-box-orient: vertical;
+        -webkit-line-clamp: 2;
+        overflow: hidden;
+        overflow-wrap: anywhere;
+    }
+
+    .crm-mail-thread-page .fi-header-actions-ctn .fi-ac {
+        flex-wrap: wrap;
+        min-width: 0;
+        max-width: 100%;
+    }
+
+    .crm-mail-thread-page .fi-header-actions-ctn .fi-btn {
+        min-width: 0;
+        white-space: normal;
+    }
+
+    .crm-mail-list-page .crm-mail-subject-cell { min-width: 16rem; }
+    .crm-mail-list-page .crm-mail-sender-cell .fi-ta-text { max-width: 13rem; }
+    .crm-mail-list-page .crm-mail-client-cell .fi-ta-text { max-width: 12rem; }
+    .crm-mail-list-page .crm-mail-owner-cell .fi-ta-text { max-width: 10rem; }
+
+    .crm-mail-list-page :is(.crm-mail-sender-cell, .crm-mail-client-cell, .crm-mail-owner-cell)
+        :is(.fi-ta-text-description, .fi-ta-text-item-label) {
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+    }
+
+    .crm-mail-list-page .crm-mail-status-cell .fi-ta-text-description {
+        max-width: 8rem;
+        white-space: normal;
+    }
+
+    /* Secondary facts remain on wide desktops and in each record. On office
+       screens reserve room for sender, subject, owner, state, and actions. */
+    @media (min-width: 640px) and (max-width: 1919px) {
+        .crm-mail-list-page :is(.crm-mail-priority-cell, .crm-mail-stage-cell,
+            .fi-ta-header-cell-priority, .fi-ta-header-cell-client-sales-stage) { display: none; }
+        .crm-mail-list-page .fi-ta-actions {
+            width: 7.5rem;
+            max-width: 7.5rem;
+            flex-wrap: wrap;
+        }
+    }
+
+    @media (min-width: 640px) and (max-width: 1599px) {
+        .crm-mail-list-page :is(.crm-mail-client-cell, [class~="fi-ta-header-cell-counterparty.name"]) { display: none; }
+        .crm-mail-list-page .crm-mail-sender-cell .fi-ta-text { max-width: 11rem; }
+        .crm-mail-list-page .crm-mail-owner-cell .fi-ta-text { max-width: 9rem; }
+        .crm-mail-list-page .fi-ta-actions { width: 6.5rem; max-width: 6.5rem; }
+    }
+
+    @media (max-width: 639px) {
+        .crm-mail-list-page :is(.crm-mail-client-cell, .crm-mail-priority-cell, .crm-mail-stage-cell) { display: none; }
+        :is(.fi-resource-crm-mail-threads, .fi-resource-crm-counterparties, .fi-resource-crm-contacts) .fi-header-heading { -webkit-line-clamp: 3; }
+        .crm-mail-list-page .crm-mail-subject-cell { min-width: 0; }
+        .crm-mail-list-page :is(.crm-mail-sender-cell, .crm-mail-client-cell, .crm-mail-owner-cell) .fi-ta-text { max-width: 100%; }
+        .crm-mail-list-page :is(.crm-mail-sender-cell, .crm-mail-client-cell, .crm-mail-owner-cell)
+            :is(.fi-ta-text-description, .fi-ta-text-item-label) {
+            white-space: normal;
+            overflow-wrap: anywhere;
+        }
+        .crm-mail-list-page .fi-ta-actions { max-width: 100%; flex-wrap: wrap; }
+        .crm-mail-list-page .fi-ta-actions .fi-icon-btn { width: 2.5rem; height: 2.5rem; }
+    }
+
+    /* These application views are outside Filament's precompiled utility CSS.
+       Use explicit styles so the same preview works in cards and action dialogs. */
+    .crm-assistant-panel,
+    .crm-assistant-panel__content,
+    .crm-assistant-draft,
+    .crm-assistant-draft__content,
+    .crm-assistant-preview {
+        min-width: 0;
+        max-width: 100%;
+        overflow-wrap: anywhere;
+    }
+
+    .crm-assistant-panel__content > * + *,
+    .crm-assistant-preview > * + * { margin-top: .625rem; }
+    .crm-assistant-panel__content,
+    .crm-assistant-preview { font-size: .8125rem; line-height: 1.5; }
+
+    .crm-assistant-draft {
+        border: 1px solid var(--gray-200, #e5e7eb);
+        border-radius: .5rem;
+    }
+
+    .crm-assistant-draft > summary {
+        cursor: pointer;
+        padding: .75rem;
+    }
+
+    .crm-assistant-draft > summary > span:first-child { font-weight: 600; }
+    .crm-assistant-draft > summary > span:last-child {
+        margin-inline-start: .5rem;
+        color: var(--gray-500, #6b7280);
+        font-size: .75rem;
+    }
+
+    .crm-assistant-draft__content { padding: 0 .75rem .75rem; }
+    .crm-assistant-preview__body {
+        max-height: min(24rem, 55vh);
+        overflow: auto;
+        overscroll-behavior: contain;
+        padding: .75rem;
+        border: 1px solid var(--gray-200, #e5e7eb);
+        border-radius: .5rem;
+        background: var(--gray-50, #f9fafb);
+        white-space: pre-wrap;
+        overflow-wrap: anywhere;
+        word-break: normal;
+    }
+
+    .crm-assistant-preview__table { max-width: 100%; overflow-x: auto; }
+    .crm-assistant-preview__table table { width: 100%; text-align: start; }
+    .crm-assistant-preview__table :is(th, td) { padding: .375rem .5rem; vertical-align: top; }
+
+    .dark .crm-assistant-draft,
+    .dark .crm-assistant-preview__body { border-color: var(--gray-700, #374151); }
+    .dark .crm-assistant-preview__body { background: rgb(255 255 255 / .025); }
+    .dark .crm-assistant-draft > summary > span:last-child { color: var(--gray-400, #9ca3af); }
+
+    @media (max-width: 640px) {
+        .crm-assistant-draft > summary > span:last-child { display: block; margin-inline-start: 1rem; }
+        .crm-assistant-preview__body { padding: .5rem; max-height: 45vh; }
+    }
+
     /* Mail is reviewed on narrower office displays. Keep operational columns
        compact so the table fits without sacrificing sender and subject. */
     .crm-mail-list-page .crm-mail-row-unread > td {
@@ -1158,6 +1302,8 @@
             height: 20px;
         }
 
+        .crm-mail-thread-page .fi-header-actions-ctn .crm-thread-action--assistant,
+        .crm-mail-thread-page .fi-header-actions-ctn .crm-thread-action--more,
         .crm-mail-thread-page .fi-header-actions-ctn .crm-thread-action--notes,
         .crm-mail-thread-page .fi-header-actions-ctn .crm-thread-action--lead,
         .crm-mail-thread-page .fi-header-actions-ctn .crm-thread-action--supplier-email {

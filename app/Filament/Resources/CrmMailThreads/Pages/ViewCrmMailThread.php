@@ -18,6 +18,7 @@ use App\Services\CrmMail\CrmMailSender;
 use App\Services\CrmMail\SplitMailRequest;
 use App\Services\CrmMail\SupplierRequestMailDraftService;
 use Filament\Actions\Action;
+use Filament\Actions\ActionGroup;
 use Filament\Actions\EditAction;
 use Filament\Forms\Components\CheckboxList;
 use Filament\Forms\Components\FileUpload;
@@ -83,10 +84,10 @@ class ViewCrmMailThread extends ViewRecord
 
     protected function getHeaderActions(): array
     {
-        return [
-            OfficeAssistantActions::start(),
-            OfficeAssistantActions::reanalyse(),
-            OfficeAssistantActions::review(),
+        $actions = [
+            OfficeAssistantActions::start()->extraAttributes(['class' => 'crm-thread-action crm-thread-action--assistant']),
+            OfficeAssistantActions::reanalyse()->extraAttributes(['class' => 'crm-thread-action crm-thread-action--assistant']),
+            OfficeAssistantActions::review()->extraAttributes(['class' => 'crm-thread-action crm-thread-action--assistant']),
             Action::make('reservationDesk')->label('К резервам')->icon('heroicon-o-archive-box')->color('gray')
                 ->url(fn (): string => SupplierReservations::getUrl())
                 ->visible(fn (): bool => SupplierReservations::canAccess()
@@ -472,6 +473,18 @@ class ViewCrmMailThread extends ViewRecord
                     $this->redirect(CrmMailThreadResource::getUrl('index'));
                 }),
         ];
+        $primary = [];
+        $secondary = [];
+        foreach ($actions as $action) {
+            if (in_array($action->getName(), ['reviewVirtualAssistant', 'reanalyseVirtualAssistant', 'manage_notes', 'take', 'reply', 'edit_draft', 'send_draft'], true)) {
+                $primary[] = $action;
+            } else {
+                $secondary[] = $action;
+            }
+        }
+
+        return [...$primary, ActionGroup::make($secondary)->label('Ещё действия')->icon('heroicon-o-ellipsis-horizontal')->button()->color('gray')
+            ->extraAttributes(['class' => 'crm-thread-action crm-thread-action--more'])];
     }
 
     public function openForward(int $messageId): void

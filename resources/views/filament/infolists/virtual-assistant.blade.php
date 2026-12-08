@@ -3,8 +3,10 @@
     $states = ['new'=>'В работе','in_progress'=>'Разбор заявки','supplier_review'=>'Запрос поставщику — на проверке','waiting_supplier'=>'Ждём поставщика','manager_decision'=>'Нужно решение менеджера','customer_review'=>'Счёт и письмо клиенту — на проверке','waiting_customer'=>'Ждём клиента','error'=>'Ошибка обработки — нужна проверка'];
 @endphp
 @if($case)
-<div class="space-y-3 rounded-xl border border-gray-200 p-4 dark:border-gray-700">
-    <strong>Виртуальный ассистент · {{ $states[$case->state] ?? 'Требуется проверка' }}</strong>
+<x-filament::section compact class="crm-assistant-panel">
+    <x-slot name="heading">Виртуальный ассистент</x-slot>
+    <x-slot name="description">{{ $states[$case->state] ?? 'Требуется проверка' }}</x-slot>
+    <div class="crm-assistant-panel__content">
     @if((int)$getRecord()->assigned_user_id !== (int)$case->assistant_id)
         <p>Заявку ведёт сотрудник. Подготовка ассистентом остановлена.</p>
     @endif
@@ -24,12 +26,21 @@
             <p>{{ $decision['sku'] }}: требуется решение по товару, количеству, цене, сроку или марже.</p>
         @endforeach
     @endforeach
-    <p>Письма и счёт сначала проходят проверку. Предложение счёта не выпущено и не резервирует номер документа.</p>
+    <p>Черновики требуют проверки. Отправка и выпуск счёта — отдельно.</p>
     @foreach($case->drafts()->where('version',$case->version)->whereIn('state',['review','mail_draft','sent'])->get() as $draft)
-        @include('filament.infolists.virtual-assistant-draft', ['draft'=>$draft])
+        <details class="crm-assistant-draft" wire:key="assistant-draft-preview-{{ $draft->id }}-{{ $draft->version }}">
+            <summary>
+                <span>{{ match ($draft->kind) { 'invoice' => 'Черновик счёта', 'supplier_request' => 'Запрос поставщику', default => 'Письмо клиенту' } }} №{{ $draft->id }}</span>
+                <span>{{ $draft->state === 'sent' ? 'Отправлено' : ($draft->state === 'mail_draft' ? 'Почтовый черновик' : 'На проверке') }} · Показать текст</span>
+            </summary>
+            <div class="crm-assistant-draft__content">
+                @include('filament.infolists.virtual-assistant-draft', ['draft'=>$draft])
+            </div>
+        </details>
         @if($draft->mail_thread_id)
             <a class="font-medium underline" href="{{ url('/admin/crm-mail-threads/'.$draft->mail_thread_id) }}">Открыть почтовый черновик №{{ $draft->id }}</a>
         @endif
     @endforeach
-</div>
+    </div>
+</x-filament::section>
 @endif

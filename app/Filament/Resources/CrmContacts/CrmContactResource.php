@@ -109,7 +109,7 @@ class CrmContactResource extends Resource
 
     public static function table(Table $table): Table
     {
-        return $table->columns([
+        return $table->stackedOnMobile()->columns([
             TextColumn::make('full_name')->label('Контакт')->searchable()->sortable()->weight('bold')
                 ->description(fn (CrmContact $record): ?string => $record->position),
             TextColumn::make('counterparty.name')->label('Контрагент')->searchable()->sortable()
