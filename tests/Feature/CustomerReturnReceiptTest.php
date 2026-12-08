@@ -41,6 +41,8 @@ class CustomerReturnReceiptTest extends TestCase
         $this->assertSame(hash('sha256', $pdf), $return->receipt_sha256);
         $this->assertArrayNotHasKey('receipt_path', $return->toArray());
         $order->update(['customer_name' => 'Изменено после приёма']);
+        $order->forceFill(['evropochta_tracking_number' => 'BY999999999991'])->saveQuietly();
+        $return->update(['tracking_number' => 'BY999999999992']);
         app(CustomerOrderReturns::class)->resolve($order, $return->id, 'refunded', [
             'refund_amount' => 75, 'refund_reference' => 'TEST-PAYOUT', 'refund_confirmed' => true,
         ], $manager->id);
@@ -233,7 +235,7 @@ class CustomerReturnReceiptTest extends TestCase
             'name' => 'Тестовая розница', 'document' => 'customer', 'customer_mode' => 'retail',
             'header' => ['Организация_Key' => '6e310ed3-97e4-11e9-b722-1c1b0d1de7c2'],
         ]);
-        $order->forceFill(['onec_profile_id' => $profile->id])->saveQuietly();
+        $order->forceFill(['onec_profile_id' => $profile->id, 'evropochta_tracking_number' => 'BY080000000001'])->saveQuietly();
         $return = $order->customerReturns()->create([
             'status' => 'ready', 'items' => [['id' => 1, 'name' => 'Тестовый датчик', 'quantity' => 1]],
             'reason' => 'Не подошёл', 'tracking_number' => 'BY'.str_pad((string) $order->id, 12, '0', STR_PAD_LEFT),

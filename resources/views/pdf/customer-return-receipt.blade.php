@@ -13,7 +13,8 @@ th { background: #f3f3f3; } .amount { padding: 12px; border: 1px solid #333; fon
 <p><strong>№ ВТ-{{ $return->id }} · Заказ {{ $order->number }}</strong></p>
 <p>Заявка на возврат от {{ $return->created_at->copy()->timezone('Europe/Minsk')->format('d.m.Y H:i') }}. Покупатель: {{ $order->customer_name }}.</p>
 <p>Товар принят: {{ $receivedAt?->copy()->timezone('Europe/Minsk')->format('d.m.Y H:i') ?? 'Дата не указана в прежней записи' }} · {{ $receivedBy ?? 'Сотрудник не указан в прежней записи' }}.</p>
-@if ($return->tracking_number)<p>Обратная посылка: {{ $return->tracking_number }}.</p>@endif
+<p><strong>Трек доставки покупателю (Европочта):</strong> {{ $order->evropochta_tracking_number ?: 'Не указан в заказе' }}.</p>
+<p><strong>Трек возврата в магазин (Европочта):</strong> {{ $return->tracking_number ?: 'Не указан в заявке' }}.</p>
 <h2>Принятые товары</h2>
 <table><thead><tr><th>Товар</th><th style="width: 70px">Количество</th></tr></thead><tbody>
 @foreach ($return->items as $item)<tr><td>{{ $item['name'] }}</td><td>{{ $item['quantity'] }} шт.</td></tr>@endforeach
