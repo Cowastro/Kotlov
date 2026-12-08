@@ -3,6 +3,7 @@
 namespace Tests\Feature;
 
 use App\Jobs\OfficeAssistant\NotifyAssistantClaimed;
+use App\Jobs\OfficeAssistant\ProcessAssistantMessage;
 use App\Models\Category;
 use App\Models\CrmMailbox;
 use App\Models\CrmMailMessage;
@@ -15,6 +16,7 @@ use App\Models\OneCItem;
 use App\Models\Product;
 use App\Models\User;
 use App\Services\OfficeAssistant\AssistantCatalog;
+use App\Services\OfficeAssistant\AssistantConversationGuard;
 use App\Services\OfficeAssistant\AssistantDescriptionRequest;
 use App\Services\OfficeAssistant\AssistantDraftGuard;
 use App\Services\OfficeAssistant\AssistantInput;
@@ -84,6 +86,213 @@ class OfficeAssistantTest extends TestCase
         $mock = \Mockery::mock(AssistantCatalog::class);
         $mock->shouldReceive('lines')->andReturn($this->lines($own));
         $this->app->instance(AssistantCatalog::class, $mock);
+    }
+
+    private function managerReply(CrmMailThread $thread, CrmMailMessage $incoming, array $attributes = []): CrmMailMessage
+    {
+        return $this->message($thread, 'Добрый день, товар в наличии.', $attributes + [
+            'direction' => 'outgoing', 'sent_by_user_id' => $this->manager->id,
+            'message_id' => uniqid('reply-', true).'@example.test', 'in_reply_to' => $incoming->message_id,
+            'from_email' => $this->box->email, 'to' => [['email' => 'client@example.test']],
+            'sent_at' => now(), 'metadata' => ['attachments' => [['name' => 'Счет_1795508240.PDF']]],
+        ]);
+    }
+
+    public function test_1264_answered_request_is_skipped_without_assignment_status_drafts_or_notification(): void
+    {
+        $thread = $this->thread();
+        $incoming = $this->message($thread, 'Заявка', ['message_id' => '1264-in@example.test', 'received_at' => now()->subDays(14)]);
+        $reply = $this->managerReply($thread, $incoming, ['sent_at' => now()->subDays(14)->addMinutes(42)]);
+        $before = $thread->fresh()->getAttributes();
+        $guard = app(AssistantConversationGuard::class);
+        $evidence = $guard->inspect($thread);
+        $this->assertSame('Менеджер уже ответил и отправил счёт', $evidence['reason']);
+        $this->assertSame($reply->id, $evidence['reply_message_id']);
+        $preview = view('filament.infolists.virtual-assistant', ['getRecord' => fn () => $thread->fresh()])->render();
+        $this->assertStringContainsString('Менеджер уже ответил и отправил счёт', $preview);
+        $this->assertStringNotContainsString('Нужно решение менеджера', $preview);
+        $this->assertNull(app(AssistantOwnership::class)->claim($thread->id));
+        $this->assertNull(app(AssistantWorkflow::class)->start($thread->id, $this->manager));
+        app(AssistantWorkflow::class)->message($incoming->id);
+        $this->assertSame($before, $thread->fresh()->getAttributes());
+        $this->assertDatabaseCount('office_assistant_cases', 0);
+        $this->assertDatabaseCount('office_assistant_drafts', 0);
+        $this->assertDatabaseCount('office_assistant_events', 0);
+        Queue::assertNotPushed(NotifyAssistantClaimed::class);
+        Mail::assertNothingSent();
+    }
+
+    public function test_shared_mailbox_reply_without_local_author_is_found_across_linked_cards(): void
+    {
+        $thread = $this->thread($this->former->id);
+        $incoming = $this->message($thread, 'Заявка', ['message_id' => 'cross-in@example.test', 'received_at' => now()->subDay()]);
+        $box = CrmMailbox::create(['name' => 'Общий ящик', 'email' => 'shared@example.test', 'username' => 'shared', 'is_enabled' => true]);
+        $linked = $this->thread($this->manager->id);
+        $linked->update(['mailbox_id' => $box->id]);
+        $reply = $this->managerReply($linked, $incoming, ['sent_by_user_id' => null, 'sent_at' => null, 'received_at' => now()]);
+        $this->assertSame($reply->id, app(AssistantConversationGuard::class)->inspect($thread)['reply_message_id']);
+        $this->assertNull(app(AssistantOwnership::class)->claim($thread->id));
+        $this->assertSame($this->former->id, $thread->fresh()->assigned_user_id);
+        $this->assertSame($this->manager->id, $linked->fresh()->assigned_user_id);
+        Queue::assertNotPushed(NotifyAssistantClaimed::class);
+    }
+
+    public function test_new_incoming_stays_with_human_and_is_not_reclaimed_even_when_legacy_owner_is_empty(): void
+    {
+        $thread = $this->thread($this->manager->id);
+        $first = $this->message($thread, 'Заявка', ['message_id' => 'first@example.test', 'received_at' => now()->subDay()]);
+        $this->managerReply($thread, $first, ['sent_at' => now()->subHours(20)]);
+        $new = $this->message($thread, 'Уточнение', ['received_at' => now()]);
+        app(AssistantWorkflow::class)->message($new->id);
+        $this->assertSame($this->manager->id, $thread->fresh()->assigned_user_id);
+        $this->assertSame('manager_conversation_continues', app(AssistantConversationGuard::class)->inspect($thread)['code']);
+        // An old missing owner is not evidence that the conversation is unhandled.
+        $thread->update(['assigned_user_id' => null]);
+        $this->assertNull(app(AssistantOwnership::class)->claim($thread->id));
+        $this->assertDatabaseCount('office_assistant_cases', 0);
+    }
+
+    public function test_existing_assistant_case_is_not_reanalysed_or_notified_after_human_reply(): void
+    {
+        $thread = $this->thread();
+        $incoming = $this->message($thread, 'Неоднозначная заявка', ['message_id' => 'old@example.test', 'received_at' => now()->subDay()]);
+        app(AssistantWorkflow::class)->message($incoming->id);
+        $case = OfficeAssistantCase::where('mail_thread_id', $thread->id)->sole();
+        $this->managerReply($thread, $incoming);
+        $before = [$case->fresh()->getAttributes(), $thread->fresh()->getAttributes(), DB::table('office_assistant_events')->count()];
+        $workflow = app(AssistantWorkflow::class);
+        $this->assertFalse($workflow->canReanalyseDescription($thread->fresh(), $this->manager));
+        try {
+            $workflow->reanalyseDescription($thread->id, $case->version, $incoming->id, $this->manager);
+            $this->fail('Answered card must be blocked');
+        } catch (\RuntimeException $e) {
+            $this->assertSame('Менеджер уже ответил и отправил счёт', $e->getMessage());
+        }
+        $workflow->message($incoming->id);
+        config(['office_assistant.telegram_enabled' => true, 'office_assistant.telegram_chat_id' => 'test-chat']);
+        $telegram = \Mockery::mock(TelegramApi::class);
+        $telegram->shouldNotReceive('sendMessage');
+        (new NotifyAssistantClaimed($case->id))->handle(app(AssistantOwnership::class), $telegram);
+        $this->assertSame($before, [$case->fresh()->getAttributes(), $thread->fresh()->getAttributes(), DB::table('office_assistant_events')->count()]);
+        $this->assertDatabaseCount('office_assistant_drafts', 0);
+        Mail::assertNothingSent();
+    }
+
+    public function test_answer_arriving_during_analysis_blocks_the_final_write(): void
+    {
+        $thread = $this->thread();
+        $incoming = $this->message($thread, 'SKU-001;2', ['message_id' => 'race@example.test', 'received_at' => now()->subMinute()]);
+        $case = app(AssistantOwnership::class)->claim($thread->id);
+        $catalog = \Mockery::mock(AssistantCatalog::class);
+        $catalog->shouldReceive('lines')->once()->andReturnUsing(function () use ($thread, $incoming) {
+            $this->managerReply($thread, $incoming);
+
+            return $this->lines();
+        });
+        $this->app->instance(AssistantCatalog::class, $catalog);
+        app(AssistantWorkflow::class)->message($incoming->id);
+        $this->assertNull($case->fresh()->processed_message_id);
+        $this->assertDatabaseCount('office_assistant_drafts', 0);
+    }
+
+    public function test_draft_forward_unrelated_request_and_private_mail_are_not_customer_answers(): void
+    {
+        $thread = $this->thread();
+        $incoming = $this->message($thread, 'SKU-001;2', ['message_id' => 'current@example.test']);
+        $this->managerReply($thread, $incoming, ['direction' => 'draft', 'sent_at' => null, 'message_id' => null]);
+        $this->managerReply($thread, $incoming, ['to' => [['email' => 'supplier@example.test']]]);
+        $other = $this->thread();
+        $this->managerReply($other, $incoming, ['in_reply_to' => 'unrelated@example.test']);
+        $privateBox = CrmMailbox::create(['name' => 'Private', 'email' => 'private@example.test', 'username' => 'private', 'is_enabled' => true]);
+        $privateBox->users()->attach($this->manager);
+        $private = $this->thread($this->manager->id);
+        $private->update(['mailbox_id' => $privateBox->id]);
+        $this->managerReply($private, $incoming);
+        $this->assertNull(app(AssistantConversationGuard::class)->inspect($thread));
+        $this->assertNotNull(app(AssistantOwnership::class)->claim($thread->id));
+    }
+
+    public function test_reply_audit_uses_claim_journal_and_never_changes_existing_cases(): void
+    {
+        $thread = $this->thread();
+        $incoming = $this->message($thread, 'Нужна проверка', ['message_id' => 'audit@example.test', 'received_at' => now()->subDays(2)]);
+        app(AssistantWorkflow::class)->message($incoming->id);
+        $case = OfficeAssistantCase::where('mail_thread_id', $thread->id)->sole();
+        $this->managerReply($thread, $incoming, ['sent_at' => now()->subDay()]);
+        $before = [$thread->fresh()->getAttributes(), $case->fresh()->getAttributes(), DB::table('office_assistant_events')->count()];
+        Artisan::call('crm:assistant-audit-replies');
+        $report = json_decode(Artisan::output(), true, flags: JSON_THROW_ON_ERROR);
+        $this->assertTrue($report['read_only']);
+        $this->assertSame(1, $report['count']);
+        $this->assertSame($thread->id, $report['cards'][0]['thread_id']);
+        $this->assertSame('manager_replied_with_invoice', $report['cards'][0]['reason_at_claim']['code']);
+        $this->assertSame($before, [$thread->fresh()->getAttributes(), $case->fresh()->getAttributes(), DB::table('office_assistant_events')->count()]);
+    }
+
+    public function test_dispatch_skips_answered_cards_before_limit_and_audit_excludes_later_answers(): void
+    {
+        $answered = $this->thread();
+        $old = $this->message($answered, 'Заявка', ['message_id' => 'skip@example.test', 'received_at' => now()->subDay()]);
+        $this->managerReply($answered, $old);
+        $eligible = $this->thread();
+        $new = $this->message($eligible);
+        Queue::fake();
+        Artisan::call('crm:assistant-dispatch', ['--limit' => 1]);
+        Queue::assertPushed(ProcessAssistantMessage::class, fn ($job) => $job->messageId === $new->id);
+        Queue::assertPushed(ProcessAssistantMessage::class, 1);
+        $case = app(AssistantOwnership::class)->claim($eligible->id);
+        $this->managerReply($eligible, $new, ['sent_at' => now()->addHour()]);
+        Artisan::call('crm:assistant-audit-replies');
+        $report = json_decode(Artisan::output(), true, flags: JSON_THROW_ON_ERROR);
+        $this->assertSame(0, $report['count']);
+        $this->assertSame($this->assistant->id, $case->thread->assigned_user_id);
+    }
+
+    public function test_import_order_does_not_override_mail_dates_or_a_later_linked_incoming(): void
+    {
+        $thread = $this->thread();
+        $original = $this->message($thread, 'Заявка', ['message_id' => 'date@example.test', 'received_at' => now()->subDays(3)]);
+        $reply = $this->managerReply($thread, $original, ['sent_at' => now()->subDays(2)]);
+        $oldImportedLater = $this->message($thread, 'Старое письмо', ['received_at' => now()->subDays(4)]);
+        $guard = app(AssistantConversationGuard::class);
+        $this->assertSame('manager_replied_with_invoice', $guard->inspect($thread)['code']);
+        $this->assertSame($original->id, $guard->inspect($thread)['incoming_message_id']);
+        $linked = $this->thread($this->manager->id);
+        $latest = $this->message($linked, 'Новый вопрос', ['in_reply_to' => $reply->message_id, 'received_at' => now()]);
+        $block = $guard->inspect($thread);
+        $this->assertSame('manager_conversation_continues', $block['code']);
+        $this->assertSame($latest->id, $block['incoming_message_id']);
+        $this->assertNull(app(AssistantOwnership::class)->claim($thread->id));
+    }
+
+    public function test_human_answer_blocks_existing_mail_draft_approval_and_send_without_mutations(): void
+    {
+        $this->catalog();
+        $thread = $this->thread();
+        $incoming = $this->message($thread, 'SKU-001;2', ['message_id' => 'prepared@example.test', 'received_at' => now()->subMinute()]);
+        $workflow = app(AssistantWorkflow::class);
+        $workflow->message($incoming->id);
+        $draft = OfficeAssistantDraft::sole();
+        $mail = $workflow->approveMailDraft($draft->id, $draft->version, $this->manager);
+        $this->managerReply($thread, $incoming);
+        $draft = $draft->fresh();
+        $before = [$draft->getAttributes(), $draft->officeCase->getAttributes()];
+        foreach (['approve', 'send'] as $operation) {
+            try {
+                if ($operation === 'approve') {
+                    $workflow->approveMailDraft($draft->id, $draft->version, $this->manager);
+                } else {
+                    app(AssistantDraftGuard::class)->assertSendable($mail, $mail->messages()->sole(), $this->manager);
+                }
+                $this->fail('Existing draft should be blocked');
+            } catch (\RuntimeException $e) {
+                $this->assertSame('Менеджер уже ответил и отправил счёт', $e->getMessage());
+            }
+        }
+        (new ProcessAssistantMessage($incoming->id))->failed(new \RuntimeException('old queued failure'));
+        $this->assertSame($before, [$draft->fresh()->getAttributes(), $draft->officeCase->fresh()->getAttributes()]);
+        Mail::assertNothingSent();
+        Http::assertNothingSent();
     }
 
     public function test_claims_only_unassigned_and_the_one_explicit_former_manager_and_never_closed(): void

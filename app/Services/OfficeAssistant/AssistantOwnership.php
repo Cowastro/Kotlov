@@ -56,6 +56,9 @@ final class AssistantOwnership
             if (! $thread || ! $this->enabledFor($thread) || ! $this->isOpen($thread) || $thread->order_id || $thread->supplier_order_request_id || $thread->commercialDocuments()->exists()) {
                 return null;
             }
+            if (app(AssistantConversationGuard::class)->inspect($thread)) {
+                return null;
+            }
             $assistant = User::where('service_key', self::SERVICE_KEY)->where('is_active', false)->where('role', 'client')->first();
             if (! $assistant) {
                 return null;

@@ -4,6 +4,7 @@ namespace App\Jobs\OfficeAssistant;
 
 use App\Models\OfficeAssistantCase;
 use App\Models\OfficeAssistantDraft;
+use App\Services\OfficeAssistant\AssistantConversationGuard;
 use App\Services\OfficeAssistant\AssistantOwnership;
 use App\Services\OfficeAssistant\AssistantWorkflow;
 use Illuminate\Contracts\Queue\ShouldQueue;
@@ -53,7 +54,7 @@ final class ProcessAssistantMessage implements ShouldQueue
         DB::transaction(function () use ($case) {
             $thread = $case->thread()->lockForUpdate()->first();
             $case = OfficeAssistantCase::lockForUpdate()->find($case->id);
-            if ($thread && $case && app(AssistantOwnership::class)->owned($case, $thread)) {
+            if ($thread && $case && app(AssistantOwnership::class)->owned($case, $thread) && ! app(AssistantConversationGuard::class)->inspect($thread)) {
                 $case->update(['state' => 'error', 'last_error' => 'processing_failed', 'attempts' => $case->attempts + 1]);
             }
         });
