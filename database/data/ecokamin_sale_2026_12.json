@@ -1169,5 +1169,15 @@
   "regular_rub": 549990.0,
   "promo_rub": 412493.0,
   "percent": 25
+ },
+ {
+  "article": "KAMIN-ALYASKA",
+  "name": "Камин АЛЯСКА с чугунной топкой на дровнике (новогодний ценопад −20%, ecokamin.ru 08.12.2026)",
+  "regular_rub": 199990.0,
+  "promo_rub": 159992.0,
+  "percent": 20,
+  "slugs": [
+   "kamin-aliaska"
+  ]
  }
 ]
