@@ -28,7 +28,7 @@ final class EcokaminPromotion
     ];
 
     /** One hit per series, in this order on the home slide. */
-    private const SERIES = ['дельта', 'бавария', 'прага', 'альфа', 'вега', 'primo', 'рио', 'мюнхен', 'мадрид', 'крит', 'эклипс', 'родос', 'три стекла'];
+    private const SERIES = ['дельта', 'бавария', 'прага', 'альфа', 'вега', 'primo', 'рио', 'мюнхен', 'мадрид', 'крит', 'эклипс', 'аляска', 'родос', 'три стекла'];
 
     /** Firebox series of the promotion; everything else is a fireplace or a stove-fireplace. */
     public const FIREBOX_SERIES = ['дельта', 'альфа', 'вега', 'primo'];
