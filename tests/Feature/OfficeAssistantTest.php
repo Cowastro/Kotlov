@@ -425,4 +425,49 @@ class OfficeAssistantTest extends TestCase
         $this->assertSame(5, $invoice['lines'][0]['quantity']);
         $this->assertSame(500, $invoice['total']);
     }
+
+    public function test_private_or_other_manager_mail_bodies_are_never_loaded_by_the_worker(): void
+    {
+        $private = $this->thread();
+        $privateMessage = $this->message($private, 'PRIVATE CONTENT');
+        $this->box->users()->attach($this->manager);
+        $queries = [];
+        DB::listen(function ($e) use (&$queries) {
+            if (str_contains($e->sql, 'crm_mail_messages')) {
+                $queries[] = $e->sql;
+            }
+        });
+        app(AssistantWorkflow::class)->message($privateMessage->id);
+        $privateQueries = $queries;
+        $this->box->users()->detach();
+        $other = $this->thread($this->manager->id);
+        $otherMessage = $this->message($other, 'OTHER MANAGER CONTENT');
+        $queries = [];
+        app(AssistantWorkflow::class)->message($otherMessage->id);
+        $this->assertNotEmpty($queries);
+        foreach (array_merge($privateQueries, $queries) as $sql) {
+            $this->assertStringNotContainsString('text_body', $sql);
+            $this->assertStringNotContainsString('html_body', $sql);
+            $this->assertDoesNotMatchRegularExpression('/select\s+\*/i', $sql);
+        }
+        $this->assertDatabaseCount('office_assistant_cases', 0);
+        $this->assertDatabaseCount('office_assistant_drafts', 0);
+    }
+
+    public function test_released_unassigned_case_is_resumed_without_a_second_case(): void
+    {
+        $this->catalog(true);
+        $t = $this->thread();
+        $m = $this->message($t);
+        app(AssistantWorkflow::class)->message($m->id);
+        $case = OfficeAssistantCase::sole();
+        $t->update(['assigned_user_id' => $this->manager->id]);
+        $this->assertNull(app(AssistantOwnership::class)->claim($t->id));
+        $t->update(['assigned_user_id' => null]);
+        $resumed = app(AssistantOwnership::class)->claim($t->id);
+        $this->assertSame($case->id, $resumed->id);
+        $this->assertSame(2, $resumed->version);
+        $this->assertDatabaseCount('office_assistant_cases', 1);
+        $this->assertSame(2, $case->drafts()->where('state', 'superseded')->count());
+    }
 }

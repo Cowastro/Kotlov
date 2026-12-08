@@ -3,9 +3,11 @@
 namespace App\Console\Commands;
 
 use App\Jobs\OfficeAssistant\ProcessAssistantMessage;
+use App\Models\CrmMailbox;
 use App\Models\CrmMailThread;
 use App\Services\OfficeAssistant\AssistantOwnership;
 use Illuminate\Console\Command;
+use Illuminate\Support\Facades\DB;
 
 final class DispatchOfficeAssistant extends Command
 {
@@ -23,9 +25,10 @@ final class DispatchOfficeAssistant extends Command
             return self::SUCCESS;
         }
         $former = (int) config('office_assistant.former_manager_id');
+        $mailboxes = CrmMailbox::whereIn('id', config('office_assistant.mailbox_ids', []))->where('is_enabled', true)->whereDoesntHave('users')->whereNotIn(DB::raw('LOWER(TRIM(email))'), array_keys(CrmMailbox::SERVICE_MAILBOXES))->pluck('id');
         $threads = CrmMailThread::whereIn('status', AssistantOwnership::OPEN)->where(fn ($q) => $q->whereNull('sales_stage')->orWhereNotIn('sales_stage', ['won', 'lost']))
-            ->whereIn('mailbox_id', config('office_assistant.mailbox_ids', []))->where(fn ($q) => $q->whereNull('assigned_user_id')->when($former, fn ($q) => $q->orWhere('assigned_user_id', $former)))
-            ->whereNotExists(fn ($q) => $q->selectRaw('1')->from('office_assistant_cases')->whereColumn('office_assistant_cases.mail_thread_id', 'crm_mail_threads.id'))->orderBy('id')->limit($limit)->get(['id']);
+            ->whereIn('mailbox_id', $mailboxes)->whereNull('order_id')->whereNull('supplier_order_request_id')->whereDoesntHave('commercialDocuments')->where(fn ($q) => $q->whereNull('assigned_user_id')->when($former, fn ($q) => $q->orWhere('assigned_user_id', $former)))
+            ->orderBy('id')->limit($limit)->get(['id']);
         foreach ($threads as $thread) {
             $message = $thread->messages()->where('direction', 'incoming')->reorder()->latest('id')->first(['id']);
             if ($message) {

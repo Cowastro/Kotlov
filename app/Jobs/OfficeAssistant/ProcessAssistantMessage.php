@@ -2,7 +2,6 @@
 
 namespace App\Jobs\OfficeAssistant;
 
-use App\Models\CrmMailMessage;
 use App\Models\OfficeAssistantCase;
 use App\Models\OfficeAssistantDraft;
 use App\Services\OfficeAssistant\AssistantOwnership;
@@ -42,7 +41,7 @@ final class ProcessAssistantMessage implements ShouldQueue
 
     public function failed(\Throwable $exception): void
     {
-        $message = CrmMailMessage::find($this->messageId);
+        $message = DB::table('crm_mail_messages')->where('id', $this->messageId)->first(['id', 'thread_id']);
         if (! $message) {
             return;
         }

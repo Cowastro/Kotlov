@@ -20,12 +20,22 @@ final class AssistantWorkflow
         if (! $this->ownership->running()) {
             return;
         }
-        $message = CrmMailMessage::find($messageId);
-        if (! $message || ! in_array($message->direction, ['incoming', 'outgoing'], true)) {
+        // Only identifiers are read before mailbox/ownership policy. Personal bodies never enter the assistant.
+        $header = DB::table('crm_mail_messages')->where('id', $messageId)->first(['id', 'thread_id', 'mailbox_id', 'direction']);
+        if (! $header || ! in_array($header->direction, ['incoming', 'outgoing'], true)) {
             return;
         }
-        $linked = OfficeAssistantDraft::where('mail_thread_id', $message->thread_id)->first();
+        $source = CrmMailThread::withTrashed()->find($header->thread_id);
+        if (! $source || ! $this->ownership->enabledFor($source)) {
+            return;
+        }
+        $linked = OfficeAssistantDraft::where('mail_thread_id', $header->thread_id)->first();
         if ($linked) {
+            $case = $linked->officeCase;
+            if (! $case || ! $this->ownership->owned($case, $case->thread)) {
+                return;
+            }
+            $message = CrmMailMessage::findOrFail($messageId);
             if ($linked->kind === 'supplier_request') {
                 $this->supplierMessage($linked, $message);
             } elseif ($message->direction === 'incoming') {
@@ -48,12 +58,12 @@ final class AssistantWorkflow
 
             return;
         }
-        if ($message->direction !== 'incoming') {
+        if ($header->direction !== 'incoming') {
             return;
         }
-        $case = $this->ownership->claim($message->thread_id);
+        $case = $this->ownership->claim($header->thread_id);
         if ($case) {
-            $this->prepare($case->id, $message);
+            $this->prepare($case->id, CrmMailMessage::findOrFail($messageId));
         }
     }
 

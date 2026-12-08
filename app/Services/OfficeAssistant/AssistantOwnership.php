@@ -25,7 +25,12 @@ final class AssistantOwnership
 
     public function enabledFor(CrmMailThread $thread): bool
     {
-        return $this->running() && config('office_assistant.start_at')
+        return $this->running() && $this->allowedMailbox($thread);
+    }
+
+    public function allowedMailbox(CrmMailThread $thread): bool
+    {
+        return config('office_assistant.enabled') && config('office_assistant.start_at')
             && in_array((int) $thread->mailbox_id, config('office_assistant.mailbox_ids', []), true)
             && $thread->mailbox?->is_enabled && ! $thread->mailbox->isPersonal() && ! $thread->mailbox->isServiceMailbox();
     }
@@ -61,8 +66,11 @@ final class AssistantOwnership
                 return null;
             }
             $case = OfficeAssistantCase::where('mail_thread_id', $thread->id)->lockForUpdate()->first();
-            if ($case) {
-                return (int) $owner === $assistant->id && $case->assistant_id === $assistant->id ? $case : null;
+            if ($case && $case->assistant_id !== $assistant->id) {
+                return null;
+            }
+            if ($case && (int) $owner === $assistant->id) {
+                return $case;
             }
             // Re-check the owner in the UPDATE as well as under the row lock.
             $changed = DB::table('crm_mail_threads')->where('id', $thread->id)->when($owner, fn ($q) => $q->where('assigned_user_id', $owner), fn ($q) => $q->whereNull('assigned_user_id'))
@@ -70,8 +78,13 @@ final class AssistantOwnership
             if (! $changed && (int) $owner !== $assistant->id) {
                 return null;
             }
-            $case = OfficeAssistantCase::create(['mail_thread_id' => $thread->id, 'assistant_id' => $assistant->id, 'previous_owner_id' => $owner, 'claimed_at' => now(), 'state' => 'new']);
-            DB::table('office_assistant_events')->insert(['case_id' => $case->id, 'event_key' => 'claimed:'.$case->id, 'type' => 'claimed', 'actor_id' => $assistant->id, 'evidence' => json_encode(['previous_owner_id' => $owner, 'mail_thread_id' => $thread->id]), 'created_at' => now(), 'updated_at' => now()]);
+            if ($case) {
+                $case->drafts()->whereIn('state', ['review', 'mail_draft'])->update(['state' => 'superseded', 'updated_at' => now()]);
+                $case->update(['previous_owner_id' => $owner, 'claimed_at' => now(), 'state' => 'new', 'version' => $case->version + 1, 'processed_message_id' => null, 'input_hash' => null, 'payload' => null, 'last_error' => null]);
+            } else {
+                $case = OfficeAssistantCase::create(['mail_thread_id' => $thread->id, 'assistant_id' => $assistant->id, 'previous_owner_id' => $owner, 'claimed_at' => now(), 'state' => 'new']);
+            }
+            DB::table('office_assistant_events')->insert(['case_id' => $case->id, 'event_key' => 'claimed:'.$case->id.':'.$case->version, 'type' => 'claimed', 'actor_id' => $assistant->id, 'evidence' => json_encode(['previous_owner_id' => $owner, 'mail_thread_id' => $thread->id]), 'created_at' => now(), 'updated_at' => now()]);
             if ((int) $owner !== $assistant->id) {
                 NotifyAssistantClaimed::dispatch($case->id)->onQueue('office-assistant')->afterCommit();
             }
