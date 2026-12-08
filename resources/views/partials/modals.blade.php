@@ -1,4 +1,4 @@
-﻿<!-- Mobile Menu -->
+<!-- Mobile Menu -->
 @php
     $navCategories = $navCategories ?? collect();
     // B2B partners keep shopping in the B2B catalog.
@@ -831,6 +831,7 @@
                     </div>
                     <div class="group-action">
                         <button type="submit" class="tf-btn animate-btn w-100">Войти</button>
+                        <a href="{{ route('b2b.installer-phone') }}" class="tf-btn btn-stroke">Вход монтажника по SMS</a>
                         <a href="#register" data-bs-toggle="modal" class="tf-btn btn-stroke">Создать аккаунт</a>
                     </div>
                 </form>

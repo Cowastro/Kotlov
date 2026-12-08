@@ -401,6 +401,15 @@
                             @elseif($installerPage->slug)
                                 <p><a href="{{ route('installers.show', $installerPage->slug) }}" target="_blank">Открыть страницу в каталоге →</a></p>
                             @endif
+                            @if(!$adminPreview && \App\Services\InstallerPhoneAccess::canLinkEmail($user) && \App\Services\InstallerPhoneAccess::hasPhoneSession(request()))
+                                <form method="POST" action="{{ route('b2b.installer-email.send') }}" class="b2b-invite-form">
+                                    @csrf
+                                    <label for="installer-login-email">E-mail для входа (необязательно)</label>
+                                    <input id="installer-login-email" name="email" type="email" maxlength="150" autocomplete="email" required>
+                                    <button type="submit" class="b2b-cabinet-primary">Подтвердить e-mail</button>
+                                    @error('email')<p role="alert">{{ $message }}</p>@enderror
+                                </form>
+                            @endif
                             @include('partials.installer-editor.editor')
                         </div>
                     @else

@@ -26,7 +26,7 @@ class InstallerApplicationOnboardingTest extends TestCase
             $mock->shouldReceive('configuredForSms')->andReturn(true);
             $mock->shouldReceive('sendSms')->once()->withArgs(
                 fn ($phone, $sender, $message) => $phone === '375291234567'
-                    && str_ends_with($message, "\nhttps://kotlov.by/b2b/cabinet")
+                    && str_ends_with($message, "\nhttps://kotlov.by/b2b/phone")
                     && mb_strlen($message) <= 70,
             )->andReturn('sms-123');
         });

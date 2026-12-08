@@ -85,6 +85,7 @@
 
                                 <div class="group-action">
                                     <button type="submit" class="tf-btn animate-btn w-100">Войти</button>
+                                    <a href="{{ route('b2b.installer-phone') }}" class="link">Вход монтажника по SMS</a>
                                 </div>
                             </form>
                         </div>

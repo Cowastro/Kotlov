@@ -36,6 +36,10 @@ use App\Http\Controllers\HeatPumpInstallationController;
 use App\Http\Controllers\HeatPumpLandingController;
 use App\Http\Controllers\InstallerAccountController;
 use App\Http\Controllers\InstallerController;
+use App\Http\Controllers\InstallerEmailLinkController;
+use App\Http\Controllers\InstallerPhoneLoginController;
+use App\Http\Middleware\EnsureInstallerAccountVerified;
+use Illuminate\Auth\Middleware\EnsureEmailIsVerified;
 use App\Http\Controllers\InstallRequestController;
 use App\Http\Controllers\LeadChannelWebhookController;
 use App\Http\Controllers\MarketResearchReportPdfController;
@@ -902,6 +906,16 @@ Route::post('/forgot-password', [AuthController::class, 'forgotPassword'])->name
 Route::get('/reset-password/{token}', [AuthController::class, 'showResetForm'])->name('password.reset');
 Route::post('/reset-password', [AuthController::class, 'resetPassword'])->name('password.update');
 
+Route::get('/b2b/phone', [InstallerPhoneLoginController::class, 'show'])->name('b2b.installer-phone');
+Route::post('/b2b/phone/send', [InstallerPhoneLoginController::class, 'send'])
+    ->middleware('throttle:10,10')->name('b2b.installer-phone.send');
+Route::post('/b2b/phone/confirm', [InstallerPhoneLoginController::class, 'confirm'])
+    ->middleware('throttle:15,10')->name('b2b.installer-phone.confirm');
+Route::post('/b2b/phone/email', [InstallerEmailLinkController::class, 'send'])
+    ->middleware(['auth', 'throttle:3,15'])->name('b2b.installer-email.send');
+Route::get('/b2b/phone/email/confirm', [InstallerEmailLinkController::class, 'confirm'])
+    ->middleware(['auth', 'signed', 'throttle:10,1'])->name('b2b.installer-email.confirm');
+
 Route::get('/b2b/activate/{user}', [B2bActivationController::class, 'show'])
     ->middleware(['signed', 'throttle:20,1'])
     ->name('b2b.activate');
@@ -948,7 +962,9 @@ Route::middleware(['auth', 'verified'])->group(function () {
     Route::put('/b2b/workspace/selections/{selection}/client', [\App\Http\Controllers\StaffCatalogWorkspaceController::class, 'client'])->middleware('throttle:60,1')->name('b2b.workspace.client');
     Route::get('/b2b/workspace/selections/{selection}/history', [\App\Http\Controllers\StaffCatalogWorkspaceController::class, 'history'])->middleware('throttle:60,1')->name('b2b.workspace.history');
     Route::put('/b2b/workspace/selections/{selection}/items/{product}', [\App\Http\Controllers\StaffCatalogWorkspaceController::class, 'update'])->whereNumber('product')->middleware('throttle:180,1')->name('b2b.workspace.update');
-    Route::get('/b2b/cabinet', [B2bCabinetController::class, 'show'])->name('b2b.cabinet');
+    Route::get('/b2b/cabinet', [B2bCabinetController::class, 'show'])
+        ->withoutMiddleware(EnsureEmailIsVerified::class)->middleware(EnsureInstallerAccountVerified::class)
+        ->name('b2b.cabinet');
     Route::post('/b2b/cabinet/branches', [\App\Http\Controllers\B2bBranchController::class, 'store'])
         ->middleware('throttle:10,1')->name('b2b.branches.store');
     Route::post('/b2b/cabinet/branches/{branch}', [\App\Http\Controllers\B2bBranchController::class, 'store'])
@@ -1027,14 +1043,19 @@ Route::middleware(['auth', 'verified'])->group(function () {
     Route::post('/account/b2b-request', [AccountController::class, 'b2bRequest'])->name('account.b2b-request');
 
     Route::get('/account/installer-profile', [InstallerAccountController::class, 'edit'])
+        ->withoutMiddleware(EnsureEmailIsVerified::class)->middleware(EnsureInstallerAccountVerified::class)
         ->name('account.installer-profile');
     Route::put('/account/installer-profile', [InstallerAccountController::class, 'update'])
+        ->withoutMiddleware(EnsureEmailIsVerified::class)->middleware(EnsureInstallerAccountVerified::class)
         ->name('account.installer-profile.update');
     Route::post('/account/installer-works', [InstallerAccountController::class, 'storeWork'])
+        ->withoutMiddleware(EnsureEmailIsVerified::class)->middleware(EnsureInstallerAccountVerified::class)
         ->name('account.installer-works.store');
     Route::put('/account/installer-works/{work}', [InstallerAccountController::class, 'updateWork'])
+        ->withoutMiddleware(EnsureEmailIsVerified::class)->middleware(EnsureInstallerAccountVerified::class)
         ->name('account.installer-works.update');
     Route::delete('/account/installer-works/{work}', [InstallerAccountController::class, 'destroyWork'])
+        ->withoutMiddleware(EnsureEmailIsVerified::class)->middleware(EnsureInstallerAccountVerified::class)
         ->name('account.installer-works.destroy');
 
     Route::get('/installer-cabinet-preview/{profile}', [InstallerAccountController::class, 'preview'])
