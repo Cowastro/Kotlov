@@ -20,6 +20,7 @@ use App\Services\OfficeAssistant\AssistantInput;
 use App\Services\OfficeAssistant\AssistantOwnership;
 use App\Services\OfficeAssistant\AssistantWorkflow;
 use App\Services\TelegramApi;
+use Illuminate\Contracts\Queue\Job;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\Auth;
@@ -469,5 +470,32 @@ class OfficeAssistantTest extends TestCase
         $this->assertSame(2, $resumed->version);
         $this->assertDatabaseCount('office_assistant_cases', 1);
         $this->assertSame(2, $case->drafts()->where('state', 'superseded')->count());
+    }
+
+    public function test_claim_notifications_are_delayed_without_spending_the_one_delivery_attempt(): void
+    {
+        config(['office_assistant.telegram_chat_id' => 'rate-test-chat']);
+        $job = new NotifyAssistantClaimed(999999);
+        $queue = \Mockery::mock(Job::class);
+        $queue->shouldReceive('release')->with(5)->twice();
+        $job->setJob($queue);
+        $middleware = $job->middleware()[0];
+        $calls = 0;
+        $next = function () use (&$calls) {
+            $calls++;
+        };
+        $middleware->handle($job, $next);
+        $middleware->handle($job, $next);
+        $this->assertSame(1, $calls);
+        for ($i = 1; $i < 15; $i++) {
+            $this->travel(1)->seconds();
+            $middleware->handle($job, $next);
+        }
+        $this->travel(1)->seconds();
+        $middleware->handle($job, $next);
+        $this->assertSame(15, $calls);
+        $this->assertSame(0, $job->tries);
+        Mail::assertNothingSent();
+        Http::assertNothingSent();
     }
 }

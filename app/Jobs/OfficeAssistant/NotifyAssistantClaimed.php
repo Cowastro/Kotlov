@@ -7,15 +7,23 @@ use App\Services\OfficeAssistant\AssistantOwnership;
 use App\Services\TelegramApi;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Queue\Queueable;
+use Illuminate\Queue\Middleware\RateLimited;
 use Illuminate\Support\Facades\DB;
 
 final class NotifyAssistantClaimed implements ShouldQueue
 {
     use Queueable;
 
-    public int $tries = 1;
+    public int $tries = 0;
+
+    public int $maxExceptions = 1;
 
     public function __construct(public int $caseId) {}
+
+    public function middleware(): array
+    {
+        return [(new RateLimited('office-assistant-telegram'))->releaseAfter(5)];
+    }
 
     public function handle(AssistantOwnership $ownership, TelegramApi $telegram): void
     {
