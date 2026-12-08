@@ -7,6 +7,7 @@ use App\Models\Order;
 use App\Models\OrderItem;
 use App\Models\SupplierOrderRequest;
 use App\Models\User;
+use App\Models\YandexShipment;
 use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Validation\ValidationException;
 
@@ -38,7 +39,7 @@ final class OrderManagerAccess
     {
         return match (true) {
             $record instanceof Order => $record,
-            $record instanceof OrderItem, $record instanceof SupplierOrderRequest => $record->order()->first(),
+            $record instanceof OrderItem, $record instanceof SupplierOrderRequest, $record instanceof YandexShipment => $record->order()->first(),
             $record instanceof CrmMailThread => $record->order()->first() ?: $record->supplierOrderRequest?->order,
             default => null,
         };

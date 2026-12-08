@@ -73,6 +73,16 @@ class Order extends Model
         return $stages;
     }
 
+    public function yandexShipments(): HasMany
+    {
+        return $this->hasMany(YandexShipment::class);
+    }
+
+    public function latestYandexShipment(): HasOne
+    {
+        return $this->hasOne(YandexShipment::class)->latestOfMany();
+    }
+
     public function dealIsActive(): bool
     {
         return ! $this->isArchivedAsIrrelevant()
@@ -304,6 +314,7 @@ class Order extends Model
     ];
 
     public const DELIVERY_TYPES = [
+        'yandex' => 'Яндекс Доставка',
         'vam_express' => 'ВАМ Экспресс',
         'pickup' => 'Самовывоз',
         'evropochta' => 'Европочта',
@@ -719,7 +730,7 @@ class Order extends Model
         }
 
         return match ($this->carrier_stage) {
-            'accepted' => 'Передан перевозчику', 'transit' => 'В пути', 'ready' => 'Ожидает получения',
+            'accepted' => 'Передан перевозчику', 'transit' => 'В пути', 'ready' => $this->carrier_provider === 'yandex' ? 'Курьер у получателя' : 'Ожидает получения',
             'delivered' => 'Получен', 'attention' => 'Уточняем доставку', default => null,
         };
     }
@@ -729,7 +740,7 @@ class Order extends Model
         return match ($this->carrier_stage) {
             'accepted' => 'Перевозчик подтвердил приём вашего заказа.',
             'transit' => 'Ваш заказ находится в пути.',
-            'ready' => 'Заказ прибыл в пункт выдачи и ожидает получения.',
+            'ready' => $this->carrier_provider === 'yandex' ? 'Курьер прибыл к вам и готов передать заказ.' : 'Заказ прибыл в пункт выдачи и ожидает получения.',
             'delivered' => 'Перевозчик подтвердил получение заказа. Благодарим за покупку!',
             'attention' => 'Доставка требует уточнения. Менеджер свяжется с вами.', default => '',
         };

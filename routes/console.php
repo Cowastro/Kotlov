@@ -783,3 +783,6 @@ Schedule::command('onec:sync-items')
     ->dailyAt('09:10')
     ->when(fn (): bool => OneCReadWindow::isOpen())
     ->withoutOverlapping(10);
+
+// Poll only existing due claims; never create or accept a claim in the scheduler.
+Schedule::command('yandex:sync-shipments --limit=50')->everyFiveMinutes()->withoutOverlapping(10)->runInBackground();

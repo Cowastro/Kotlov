@@ -1,4 +1,5 @@
 <x-filament-panels::page>
+    <div><x-filament::button tag="a" :href="\App\Filament\Resources\YandexShipments\YandexShipmentResource::getUrl()" icon="heroicon-o-truck">Заявки и расчёт Яндекс Доставки</x-filament::button></div>
     <x-filament::section heading="Подключение Яндекс Доставки">
         <p>{{ $connection['configured'] ?? false ? 'Токен сохранён. Проверьте доступ к тарифам по адресу забора.' : 'Откройте настройки подключения и сохраните API-токен.' }}</p>
         <div class="mt-4 max-w-xl">
@@ -15,7 +16,7 @@
         </div>
         <p class="mt-3">Адрес забора: {{ $connection['address'] }}</p>
         <p class="mt-2">Телефон {{ $connection['pickup_point'] === 'warehouse' ? 'склада' : 'офиса' }}: <a href="tel:{{ $connection['phone'] }}">{{ $connection['phone'] }}</a></p>
-        <p class="mt-2 text-sm text-gray-500">Первый этап подключения. Проверка получает тарифы по адресу, не создаёт доставку и не вызывает курьера.</p>
+        <p class="mt-2 text-sm text-gray-500">Проверка получает тарифы по адресу, не создаёт доставку и не вызывает курьера. Для расчёта и оформления откройте заявки Яндекс Доставки.</p>
         <div class="mt-4">
             <x-filament::button wire:click="checkConnection" wire:loading.attr="disabled" :disabled="! ($connection['configured'] ?? false)" icon="heroicon-o-signal">Проверить подключение</x-filament::button>
         </div>
@@ -31,7 +32,7 @@
             @else
                 <p class="mt-2">Подключение работает, но для этого адреса Яндекс не вернул доступных тарифов. Проверьте адрес и условия кабинета.</p>
             @endif
-            <p class="mt-2 text-sm text-gray-500">Стоимость конкретного маршрута будет доступна на следующем этапе подключения.</p>
+            <p class="mt-2 text-sm text-gray-500">Стоимость конкретного маршрута рассчитывается в заявке из заказа CRM.</p>
         </x-filament::section>
     @endif
 </x-filament-panels::page>

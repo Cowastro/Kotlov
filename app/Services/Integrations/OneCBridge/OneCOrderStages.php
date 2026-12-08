@@ -27,6 +27,15 @@ class OneCOrderStages
             return null;
         }
 
+        // Closing accounting documents is not proof that the Yandex courier handed over the goods.
+        if ($order->delivery_type === 'yandex' && $order->latestYandexShipment?->claim_id) {
+            return match ($order->carrier_stage) {
+                'delivered' => 'delivered',
+                'transit', 'ready' => 'shipped',
+                default => null,
+            };
+        }
+
         return match (true) {
             $order->onec_doc_status === 'Закрыт' || $order->onec_state === 'Закрыт' => 'delivered',
             $order->onec_state === 'ГотовКЗакрытию' => 'shipped',
