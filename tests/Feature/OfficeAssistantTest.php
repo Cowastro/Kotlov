@@ -498,4 +498,208 @@ class OfficeAssistantTest extends TestCase
         Mail::assertNothingSent();
         Http::assertNothingSent();
     }
+
+    private function poliplexBody(): string
+    {
+        return file_get_contents(base_path('tests/Fixtures/office-assistant/poliplex-1556.txt'));
+    }
+
+    private function descriptionAttachment(string $text, string $name = 'Реквизиты Полиплекс.docx'): array
+    {
+        $disk = Storage::disk('local');
+        $path = 'crm-mail-attachments/incoming/1/1370/01-'.$name;
+        $disk->makeDirectory(dirname($path));
+        $zip = new \ZipArchive;
+        $zip->open($disk->path($path), \ZipArchive::CREATE | \ZipArchive::OVERWRITE);
+        $paragraphs = collect(explode("\n", $text))->map(fn ($line) => '<w:p><w:r><w:t>'.htmlspecialchars($line, ENT_XML1, 'UTF-8').'</w:t></w:r></w:p>')->implode('');
+        $zip->addFromString('word/document.xml', '<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body>'.$paragraphs.'</w:body></w:document>');
+        $zip->close();
+
+        return ['name' => $name, 'path' => $path];
+    }
+
+    public function test_poliplex_1556_prepares_internal_literal_rfq_and_keeps_buyer_docx_private(): void
+    {
+        Storage::fake('local');
+        // Same technical email as #1556; contact and banking details are synthetic, never production fixtures.
+        $file = $this->descriptionAttachment("ООО Полиплекс\nЮр. Адрес: Тестовый адрес покупателя\nУНП 123456789\nР/с BY00TEST00000000000000000000\nБИК TESTBY00\nДиректор Тестовый");
+        $t = $this->thread();
+        $m = $this->message($t, $this->poliplexBody(), ['metadata' => ['attachments' => [$file]]]);
+        $workflow = app(AssistantWorkflow::class);
+        $workflow->message($m->id);
+        $case = OfficeAssistantCase::sole();
+        $draft = OfficeAssistantDraft::sole();
+        $p = $draft->payload;
+        $this->assertSame('supplier_review', $case->state);
+        $this->assertSame('review', $draft->state);
+        $this->assertSame('supplier_request', $draft->kind);
+        $this->assertNull($p['recipient']);
+        $this->assertNull($p['supplier_id']);
+        $this->assertArrayNotHasKey('sku', $p['requested_description']);
+        $this->assertEquals(12, $p['requested_description']['quantity']);
+        foreach (['DN50', 'PN16', 'строго PTFE', 'двойного действия', 'ДВОЙНОГО действия', 'без возвратных пружин', 'насыщенный пар (до +155 °C)', 'не ниже +180 °C', '6 бар', '60 срабатываний', 'AISI 316', 'цену', 'наличие', 'срок поставки', 'подтвердить пригодность'] as $required) {
+            $this->assertStringContainsString($required, $p['body']);
+        }
+        foreach (['Полиплекс', '123456789', 'BY00TEST', 'Тестовый адрес', 'Директор', '+375290000000', 'Реквизиты'] as $private) {
+            $this->assertStringNotContainsString($private, $p['body']);
+        }
+        $this->assertSame('buyer_details', $case->payload['documents'][0]['role']);
+        $this->assertSame([$file], $m->fresh()->metadata['attachments']);
+        Storage::disk('local')->assertExists($file['path']);
+        $before = $case->fresh()->getRawOriginal();
+        $workflow->message($m->id);
+        $this->assertSame($before, $case->fresh()->getRawOriginal());
+        $this->assertDatabaseCount('office_assistant_drafts', 1);
+        Queue::assertPushed(NotifyAssistantClaimed::class, 1);
+        $this->assertDatabaseCount('crm_mail_threads', 1);
+        $this->assertDatabaseCount('orders', 0);
+        $this->assertDatabaseCount('commercial_documents', 0);
+        $this->assertDatabaseCount('order_items', 0);
+        $this->assertSame(0, CrmMailMessage::whereIn('direction', ['outgoing', 'draft'])->count());
+        $preview = view('filament.infolists.virtual-assistant', ['getRecord' => fn () => $t->fresh()])->render();
+        $this->assertStringContainsString('реквизиты покупателя', $preview);
+        $this->assertStringContainsString('Не выбран', $preview);
+        $this->assertStringContainsString('строго PTFE', $preview);
+        Mail::assertNothingSent();
+        Http::assertNothingSent();
+    }
+
+    public function test_description_request_without_recipient_cannot_be_approved_as_mail(): void
+    {
+        $t = $this->thread();
+        app(AssistantWorkflow::class)->message($this->message($t, $this->poliplexBody())->id);
+        $draft = OfficeAssistantDraft::sole();
+        $this->expectExceptionMessage('Проверьте адресата.');
+        app(AssistantWorkflow::class)->approveMailDraft($draft->id, $draft->version, $this->manager);
+    }
+
+    public function test_differing_specification_attachment_requires_named_clarifications_not_a_draft(): void
+    {
+        Storage::fake('local');
+        $file = $this->descriptionAttachment(str_replace(['12 штук', 'строго PTFE'], ['10 штук', 'EPDM'], $this->poliplexBody()), 'Спецификация.docx');
+        $t = $this->thread();
+        app(AssistantWorkflow::class)->message($this->message($t, $this->poliplexBody(), ['metadata' => ['attachments' => [$file]]])->id);
+        $case = OfficeAssistantCase::sole();
+        $this->assertSame('manager_decision', $case->state);
+        $questions = implode("\n", $case->payload['review_questions']);
+        $this->assertStringContainsString('12 шт.', $questions);
+        $this->assertStringContainsString('10 шт.', $questions);
+        $this->assertStringContainsString('Спецификация.docx', $questions);
+        $this->assertStringContainsString('требования', $questions);
+        $this->assertStringContainsString('Материал уплотнения', $questions);
+        $this->assertStringContainsString('ptfe', $questions);
+        $this->assertStringContainsString('epdm', $questions);
+        $this->assertDatabaseCount('office_assistant_drafts', 0);
+    }
+
+    public function test_missing_quantity_or_requirements_gets_specific_questions(): void
+    {
+        foreach ([str_replace('12 штук:', '', $this->poliplexBody()) => 'количество', 'Просим предложение на 12 штук: Затвор дисковый' => 'технические требования'] as $body => $expected) {
+            $t = $this->thread();
+            app(AssistantWorkflow::class)->message($this->message($t, $body)->id);
+            $case = OfficeAssistantCase::where('mail_thread_id', $t->id)->sole();
+            $this->assertSame('manager_decision', $case->state);
+            $this->assertStringContainsString($expected, implode("\n", $case->payload['review_questions']));
+        }
+        $this->assertDatabaseCount('office_assistant_drafts', 0);
+    }
+
+    public function test_requisites_filename_does_not_hide_conflicting_goods_or_leak_banking_data(): void
+    {
+        Storage::fake('local');
+        $file = $this->descriptionAttachment("Юр. Адрес: Тест\nУНП 123456789\nБИК TESTBY00\n".str_replace('12 штук', '10 штук', $this->poliplexBody()));
+        $t = $this->thread();
+        app(AssistantWorkflow::class)->message($this->message($t, $this->poliplexBody(), ['metadata' => ['attachments' => [$file]]])->id);
+        $this->assertSame('mixed_requires_review', OfficeAssistantCase::sole()->payload['documents'][0]['role']);
+        $this->assertDatabaseCount('office_assistant_drafts', 0);
+    }
+
+    public function test_description_path_cannot_claim_other_staff_closed_or_linked_requests(): void
+    {
+        foreach ([$this->thread($this->manager->id), $this->thread($this->former->id, 'closed')] as $t) {
+            app(AssistantWorkflow::class)->message($this->message($t, $this->poliplexBody())->id);
+            $this->assertSame($t->assigned_user_id, $t->fresh()->assigned_user_id);
+        }
+        $this->assertDatabaseCount('office_assistant_cases', 0);
+        $this->assertDatabaseCount('office_assistant_drafts', 0);
+    }
+
+    public function test_inline_description_is_literal_and_never_uses_similar_catalog_product(): void
+    {
+        $t = $this->thread($this->former->id);
+        app(AssistantWorkflow::class)->message($this->message($t, 'Насос для воды DN50 PN16 — 3 шт.')->id);
+        $p = OfficeAssistantDraft::sole()->payload;
+        $this->assertEquals(3, $p['requested_description']['quantity']);
+        $this->assertNull($p['recipient']);
+        $this->assertNull($p['supplier_id']);
+        $this->assertStringContainsString('Насос для воды DN50 PN16', $p['body']);
+        $this->assertSame([], $p['requested_lines']);
+    }
+
+    public function test_description_reply_never_generates_invoice_even_after_manual_recipient_review(): void
+    {
+        $t = $this->thread();
+        $workflow = app(AssistantWorkflow::class);
+        $workflow->message($this->message($t, $this->poliplexBody())->id);
+        $draft = OfficeAssistantDraft::sole();
+        $p = $draft->payload;
+        $p['recipient'] = 'supplier@example.test'; // Explicit test-only manager choice, not inferred from customer or attachment.
+        $draft->update(['payload' => $p]);
+        $mail = $workflow->approveMailDraft($draft->id, $draft->version, $this->manager);
+        $sent = $mail->messages()->sole();
+        $sent->update(['direction' => 'outgoing', 'message_id' => 'rfq@example.test', 'sent_at' => now()]);
+        $workflow->message($sent->id);
+        $reply = $this->message($mail, 'Всё подтверждаем, цена 10 BYN, в наличии.', ['from_email' => 'supplier@example.test', 'in_reply_to' => 'rfq@example.test']);
+        $workflow->message($reply->id);
+        $this->assertSame('description_product_confirmation_required', OfficeAssistantCase::sole()->last_error);
+        $this->assertSame(0, OfficeAssistantDraft::whereIn('kind', ['invoice', 'customer_mail'])->count());
+        $this->assertDatabaseCount('orders', 0);
+        $this->assertDatabaseCount('commercial_documents', 0);
+        Mail::assertNothingSent();
+        Http::assertNothingSent();
+    }
+
+    public function test_cyrillic_path_support_keeps_traversal_and_macro_guards(): void
+    {
+        Storage::fake('local');
+        $file = $this->descriptionAttachment('УНП 123456789; БИК TESTBY00; Юр. Адрес: тест');
+        $t = $this->thread();
+        $m = $this->message($t, $this->poliplexBody(), ['metadata' => ['attachments' => [$file]]]);
+        $zip = new \ZipArchive;
+        $zip->open(Storage::disk('local')->path($file['path']));
+        $zip->addFromString('word/vbaProject.bin', 'macro');
+        $zip->close();
+        app(AssistantWorkflow::class)->message($m->id);
+        $this->assertSame('docx_unsafe_or_large', OfficeAssistantCase::sole()->last_error);
+        $this->assertDatabaseCount('office_assistant_drafts', 0);
+        $bad = $this->message($t, $this->poliplexBody(), ['metadata' => ['attachments' => [['name' => 'test.docx', 'path' => 'crm-mail-attachments/../secret.docx']]]]);
+        app(AssistantWorkflow::class)->message($bad->id);
+        $this->assertSame('attachment_path_invalid', OfficeAssistantCase::sole()->last_error);
+        $this->assertDatabaseCount('office_assistant_drafts', 0);
+    }
+
+    public function test_new_description_revision_supersedes_old_draft_but_repeat_does_not_duplicate(): void
+    {
+        $t = $this->thread();
+        $workflow = app(AssistantWorkflow::class);
+        $first = $this->message($t, $this->poliplexBody());
+        $workflow->message($first->id);
+        $old = OfficeAssistantDraft::sole();
+        $second = $this->message($t, str_replace('12 штук', '14 штук', $this->poliplexBody()));
+        $workflow->message($second->id);
+        $case = OfficeAssistantCase::sole();
+        $this->assertSame(2, $case->version);
+        $this->assertSame('superseded', $old->fresh()->state);
+        $current = $case->drafts()->where('state', 'review')->sole();
+        $this->assertEquals(14, $current->payload['requested_description']['quantity']);
+        $this->assertNotSame(hash('sha256', ''), $case->input_hash);
+        $workflow->message($second->id);
+        $workflow->message($first->id);
+        $this->assertDatabaseCount('office_assistant_cases', 1);
+        $this->assertDatabaseCount('office_assistant_drafts', 2);
+        $this->assertSame(2, $case->fresh()->version);
+        Queue::assertPushed(NotifyAssistantClaimed::class, 1);
+        Mail::assertNothingSent();
+        Http::assertNothingSent();
+    }
 }

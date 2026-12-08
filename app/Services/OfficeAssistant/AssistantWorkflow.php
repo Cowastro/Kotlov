@@ -90,16 +90,24 @@ final class AssistantWorkflow
         if (! $case || ! $this->ownership->owned($case, $case->thread) || ($case->processed_message_id ?? 0) >= $message->id) {
             return;
         }
+        $description = null;
+        $text = '';
         try {
-            $text = $this->input->read($message);
+            $sources = $this->input->sources($message);
+            $description = app(AssistantDescriptionRequest::class)->analyse($sources);
+            $goods = array_filter($sources['attachments'], fn ($file, $index) => $description['documents'][$index]['role'] !== 'buyer_details', ARRAY_FILTER_USE_BOTH);
+            $text = implode("\n", [$sources['body'], ...array_column($goods, 'text')]);
             $lines = $this->catalog->lines($text);
             $error = null;
         } catch (\Throwable $e) {
-            $text = '';
             $lines = [];
             $error = $e instanceof RuntimeException && preg_match('/^[a-z_]+$/D', $e->getMessage()) ? $e->getMessage() : 'analysis_requires_review';
         }
-        DB::transaction(function () use ($caseId, $message, $text, $lines, $error) {
+        $descriptive = $description && in_array($error, ['line_format_requires_review', 'exact_sku_and_quantity_required'], true);
+        if ($descriptive) {
+            $error = $description['issues'] ? 'description_requires_review' : null;
+        }
+        DB::transaction(function () use ($caseId, $message, $text, $lines, $error, $description, $descriptive) {
             // Every write, including drafts, is gated by fresh ownership under lock.
             $case = OfficeAssistantCase::findOrFail($caseId);
             $thread = CrmMailThread::withTrashed()->lockForUpdate()->findOrFail($case->mail_thread_id);
@@ -113,10 +121,17 @@ final class AssistantWorkflow
             }
             $version = $case->processed_message_id ? $case->version + 1 : $case->version;
             $case->drafts()->whereIn('state', ['review', 'mail_draft'])->update(['state' => 'superseded', 'updated_at' => now()]);
-            $case->update(['version' => $version, 'processed_message_id' => $message->id, 'input_hash' => hash('sha256', $text), 'attempts' => $case->attempts + 1, 'last_error' => $error, 'state' => $error ? 'manager_decision' : 'in_progress', 'payload' => ['lines' => $lines, 'input_message_id' => $message->id], 'next_control_at' => now()->addDay()]);
+            $case->update(['version' => $version, 'processed_message_id' => $message->id, 'input_hash' => hash('sha256', $text), 'attempts' => $case->attempts + 1, 'last_error' => $error, 'state' => $error ? 'manager_decision' : 'in_progress', 'payload' => ['lines' => $lines, 'input_message_id' => $message->id, 'documents' => $description['documents'] ?? [], 'review_questions' => $descriptive ? $description['issues'] : []], 'next_control_at' => now()->addDay()]);
             $this->event($case, 'input:'.$case->id.':'.$message->id, 'input_prepared', ['message_id' => $message->id, 'version' => $version, 'error' => $error]);
             if ($error) {
                 DB::table('crm_mail_threads')->where('id', $thread->id)->where('assigned_user_id', $case->assistant_id)->update(['follow_up_note' => 'Нужно решение менеджера по исходным данным', 'next_follow_up_at' => now()->addDay(), 'updated_at' => now()]);
+
+                return;
+            }
+            if ($descriptive) {
+                $this->draft($case, 'supplier:description', 'supplier_request', app(AssistantDescriptionRequest::class)->draft($description['request'], $thread->id, $case->id, $version));
+                $case->update(['state' => 'supplier_review']);
+                DB::table('crm_mail_threads')->where('id', $thread->id)->where('assigned_user_id', $case->assistant_id)->update(['follow_up_note' => 'Проверить внутренний запрос по описанию и выбрать поставщика', 'next_follow_up_at' => now()->addDay(), 'updated_at' => now()]);
 
                 return;
             }
@@ -169,6 +184,19 @@ final class AssistantWorkflow
             $reply = $this->input->read($message);
         } catch (\Throwable) {
             $reply = '';
+        }
+        if (($request['mode'] ?? null) === 'description_only') {
+            // Product selection and suitability require an explicit manager decision, never an invoice.
+            DB::transaction(function () use ($draft) {
+                $case = OfficeAssistantCase::findOrFail($draft->case_id);
+                $thread = CrmMailThread::withTrashed()->lockForUpdate()->findOrFail($case->mail_thread_id);
+                $case = OfficeAssistantCase::lockForUpdate()->findOrFail($case->id);
+                if ($this->ownership->owned($case, $thread) && $draft->version === $case->version) {
+                    $case->update(['state' => 'manager_decision', 'last_error' => 'description_product_confirmation_required']);
+                }
+            });
+
+            return;
         }
         $confirmations = [];
         $decisions = [];
