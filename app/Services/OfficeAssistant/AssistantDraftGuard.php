@@ -30,6 +30,9 @@ final class AssistantDraftGuard
             if (! $actor->is_active || ! $actor->isManager() || ! $thread->mailbox?->isVisibleTo($actor) || ! app(AssistantOwnership::class)->owned($case, $thread) || $draft->state !== 'mail_draft' || $draft->version !== $case->version || ! $draft->approved_by) {
                 throw new RuntimeException('Черновик устарел, заявка передана сотруднику или ассистент остановлен. Нужна повторная проверка.');
             }
+            if ($blocked = app(AssistantConversationGuard::class)->inspect($thread)) {
+                throw new RuntimeException($blocked['reason']);
+            }
             $p = $draft->payload;
             $to = collect($message->to ?? [])->pluck('email')->all();
             if ($to !== [$p['recipient']] || filled($message->cc) || trim((string) $message->text_body) !== trim($p['body']) || $message->subject !== $p['subject']) {

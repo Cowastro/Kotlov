@@ -6,6 +6,7 @@ use App\Models\CrmMailThread;
 use App\Models\OfficeAssistantCase;
 use App\Models\OfficeAssistantDraft;
 use App\Models\User;
+use App\Services\OfficeAssistant\AssistantConversationGuard;
 use App\Services\OfficeAssistant\AssistantOwnership;
 use App\Services\OfficeAssistant\AssistantWorkflow;
 use Filament\Actions\Action;
@@ -33,7 +34,7 @@ final class OfficeAssistantActions
             })
             ->action(function (CrmMailThread $record): void {
                 $case = app(AssistantWorkflow::class)->start($record->id, auth()->user());
-                Notification::make()->title($case ? 'Заявка передана ассистенту' : 'Заявка пропущена: проверьте владельца и настройки')->body($case ? 'Разбор выполняется в CRM. Отправка писем потребует проверки.' : null)->send();
+                Notification::make()->title($case ? 'Заявка передана ассистенту' : 'Заявка пропущена')->body($case ? 'Разбор выполняется в CRM. Отправка писем потребует проверки.' : (app(AssistantConversationGuard::class)->inspect($record)['reason'] ?? 'Проверьте владельца и настройки.'))->send();
             });
     }
 
@@ -66,7 +67,7 @@ final class OfficeAssistantActions
     public static function review(): Action
     {
         return Action::make('reviewVirtualAssistant')->label('Проверить подготовленное')->icon('heroicon-o-document-check')
-            ->visible(fn (CrmMailThread $record): bool => config('office_assistant.enabled') && OfficeAssistantCase::where('mail_thread_id', $record->id)->exists())
+            ->visible(fn (CrmMailThread $record): bool => config('office_assistant.enabled') && OfficeAssistantCase::where('mail_thread_id', $record->id)->exists() && ! app(AssistantConversationGuard::class)->inspect($record))
             ->modalHeading('Проверка черновика — без отправки')->modalWidth('4xl')
             ->schema([
                 Select::make('draft_id')->label('Черновик')->options(fn (CrmMailThread $record) => OfficeAssistantDraft::whereHas('officeCase', fn ($q) => $q->where('mail_thread_id', $record->id))->where('state', 'review')->whereIn('kind', ['supplier_request', 'customer_mail'])->get()->mapWithKeys(fn ($d) => [$d->id => match ($d->kind) {

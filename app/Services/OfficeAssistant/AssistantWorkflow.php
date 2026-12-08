@@ -32,7 +32,7 @@ final class AssistantWorkflow
         $linked = OfficeAssistantDraft::where('mail_thread_id', $header->thread_id)->first();
         if ($linked) {
             $case = $linked->officeCase;
-            if (! $case || ! $this->ownership->owned($case, $case->thread)) {
+            if (! $case || ! $this->ownership->owned($case, $case->thread) || app(AssistantConversationGuard::class)->inspect($case->thread)) {
                 return;
             }
             $message = CrmMailMessage::findOrFail($messageId);
@@ -46,7 +46,7 @@ final class AssistantWorkflow
                     $thread = CrmMailThread::withTrashed()->lockForUpdate()->findOrFail($case->mail_thread_id);
                     $case = OfficeAssistantCase::lockForUpdate()->findOrFail($case->id);
                     $draft = OfficeAssistantDraft::lockForUpdate()->findOrFail($linked->id);
-                    if (! $this->ownership->owned($case, $thread) || $draft->version !== $case->version || $draft->state !== 'mail_draft') {
+                    if (! $this->ownership->owned($case, $thread) || app(AssistantConversationGuard::class)->inspect($thread) || $draft->version !== $case->version || $draft->state !== 'mail_draft') {
                         return;
                     }
                     $draft->update(['state' => 'sent']);
@@ -94,6 +94,9 @@ final class AssistantWorkflow
             if (! $thread || ! $case || ! $this->reanalysisAccess($case, $thread, $actor->fresh())) {
                 throw new RuntimeException('Повторный разбор недоступен: проверьте доступ, владельца, состояние заявки и паузу пилота.');
             }
+            if ($blocked = app(AssistantConversationGuard::class)->inspect($thread)) {
+                throw new RuntimeException($blocked['reason']);
+            }
             // A replay of this exact human operation returns its result without touching ownership or drafts.
             if (DB::table('office_assistant_events')->where('event_key', $eventKey)->exists()) {
                 return [$case, null];
@@ -122,7 +125,8 @@ final class AssistantWorkflow
     {
         $case = OfficeAssistantCase::where('mail_thread_id', $thread->id)->first();
 
-        return $case && $this->reanalysisAccess($case, $thread, $actor) && $this->manualReviewAvailable($case);
+        return $case && $this->reanalysisAccess($case, $thread, $actor) && $this->manualReviewAvailable($case)
+            && ! app(AssistantConversationGuard::class)->inspect($thread);
     }
 
     private function reanalysisAccess(OfficeAssistantCase $case, CrmMailThread $thread, ?User $actor): bool
@@ -141,7 +145,7 @@ final class AssistantWorkflow
 
     private function mayPrepare(OfficeAssistantCase $case, CrmMailThread $thread, CrmMailMessage $message, ?array $manual): bool
     {
-        if (! $this->ownership->owned($case, $thread)) {
+        if (! $this->ownership->owned($case, $thread) || app(AssistantConversationGuard::class)->inspect($thread)) {
             return false;
         }
         if (! $manual) {
@@ -223,7 +227,7 @@ final class AssistantWorkflow
     private function supplierMessage(OfficeAssistantDraft $draft, CrmMailMessage $message): void
     {
         $current = $draft->officeCase;
-        if (! $current || ! $this->ownership->owned($current, $current->thread)) {
+        if (! $current || ! $this->ownership->owned($current, $current->thread) || app(AssistantConversationGuard::class)->inspect($current->thread)) {
             return;
         }
         if ($message->direction === 'outgoing') {
@@ -232,7 +236,7 @@ final class AssistantWorkflow
                 $thread = CrmMailThread::withTrashed()->lockForUpdate()->findOrFail($case->mail_thread_id);
                 $case = OfficeAssistantCase::lockForUpdate()->findOrFail($case->id);
                 $draft = OfficeAssistantDraft::lockForUpdate()->findOrFail($draft->id);
-                if (! $this->ownership->owned($case, $thread) || $draft->version !== $case->version || $draft->state !== 'mail_draft' || ! $message->message_id || ! $message->sent_at) {
+                if (! $this->ownership->owned($case, $thread) || app(AssistantConversationGuard::class)->inspect($thread) || $draft->version !== $case->version || $draft->state !== 'mail_draft' || ! $message->message_id || ! $message->sent_at) {
                     return;
                 }
                 $draft->update(['state' => 'sent']);
@@ -262,7 +266,7 @@ final class AssistantWorkflow
                 $case = OfficeAssistantCase::findOrFail($draft->case_id);
                 $thread = CrmMailThread::withTrashed()->lockForUpdate()->findOrFail($case->mail_thread_id);
                 $case = OfficeAssistantCase::lockForUpdate()->findOrFail($case->id);
-                if ($this->ownership->owned($case, $thread) && $draft->version === $case->version) {
+                if ($this->ownership->owned($case, $thread) && ! app(AssistantConversationGuard::class)->inspect($thread) && $draft->version === $case->version) {
                     $case->update(['state' => 'manager_decision', 'last_error' => 'description_product_confirmation_required']);
                 }
             });
@@ -303,7 +307,7 @@ final class AssistantWorkflow
             $thread = CrmMailThread::withTrashed()->lockForUpdate()->findOrFail($case->mail_thread_id);
             $case = OfficeAssistantCase::lockForUpdate()->findOrFail($case->id);
             $draft = OfficeAssistantDraft::lockForUpdate()->findOrFail($draft->id);
-            if (! $this->ownership->owned($case, $thread) || $draft->version !== $case->version || $draft->state !== 'sent') {
+            if (! $this->ownership->owned($case, $thread) || app(AssistantConversationGuard::class)->inspect($thread) || $draft->version !== $case->version || $draft->state !== 'sent') {
                 return;
             }
             if (DB::table('office_assistant_events')->where('event_key', 'supplier-reply:'.$message->id)->exists()) {
@@ -359,6 +363,9 @@ final class AssistantWorkflow
             $draft = OfficeAssistantDraft::lockForUpdate()->findOrFail($draftId);
             if (! $actor->is_active || ! $actor->isManager() || ! $source->mailbox?->isVisibleTo($actor) || ! $this->ownership->owned($case, $source)) {
                 throw new RuntimeException('Заявку уже ведёт другой сотрудник или процесс остановлен.');
+            }
+            if ($blocked = app(AssistantConversationGuard::class)->inspect($source)) {
+                throw new RuntimeException($blocked['reason']);
             }
             if ($draft->version !== $expectedVersion || $case->version !== $expectedVersion || ! in_array($draft->state, ['review', 'mail_draft'], true) || ! in_array($draft->kind, ['supplier_request', 'customer_mail'], true)) {
                 throw new RuntimeException('Версия черновика изменилась. Обновите заявку.');

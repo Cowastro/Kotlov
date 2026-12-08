@@ -3,6 +3,7 @@
 namespace App\Jobs\OfficeAssistant;
 
 use App\Models\OfficeAssistantCase;
+use App\Services\OfficeAssistant\AssistantConversationGuard;
 use App\Services\OfficeAssistant\AssistantOwnership;
 use App\Services\TelegramApi;
 use Illuminate\Contracts\Queue\ShouldQueue;
@@ -34,7 +35,7 @@ final class NotifyAssistantClaimed implements ShouldQueue
             $case = OfficeAssistantCase::find($this->caseId);
             $thread = $case?->thread()->lockForUpdate()->first();
             $case = OfficeAssistantCase::lockForUpdate()->find($this->caseId);
-            if (! $case || ! $thread || ! $ownership->owned($case, $thread) || $case->telegram_attempted_at) {
+            if (! $case || ! $thread || ! $ownership->owned($case, $thread) || $case->telegram_attempted_at || app(AssistantConversationGuard::class)->inspect($thread)) {
                 return null;
             }
             // At most one attempt. A timeout is uncertain: never retry a potentially delivered notification.

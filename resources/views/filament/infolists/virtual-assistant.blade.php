@@ -1,18 +1,23 @@
 @php
     $case = \App\Models\OfficeAssistantCase::where('mail_thread_id', $getRecord()->id)->first();
+    $conversationBlock = app(\App\Services\OfficeAssistant\AssistantConversationGuard::class)->inspect($getRecord());
     $states = ['new'=>'В работе','in_progress'=>'Разбор заявки','supplier_review'=>'Запрос поставщику — на проверке','waiting_supplier'=>'Ждём поставщика','manager_decision'=>'Нужно решение менеджера','customer_review'=>'Счёт и письмо клиенту — на проверке','waiting_customer'=>'Ждём клиента','error'=>'Ошибка обработки — нужна проверка'];
 @endphp
-@if($case)
+@if($case || $conversationBlock)
 <x-filament::section compact class="crm-assistant-panel">
     <x-slot name="heading">Виртуальный ассистент</x-slot>
-    <x-slot name="description">{{ $states[$case->state] ?? 'Требуется проверка' }}</x-slot>
+    <x-slot name="description">{{ $conversationBlock ? 'Пропуск: переписку уже ведёт менеджер' : ($states[$case->state] ?? 'Требуется проверка') }}</x-slot>
     <div class="crm-assistant-panel__content">
-    @if((int)$getRecord()->assigned_user_id !== (int)$case->assistant_id)
+    @if($case && (int)$getRecord()->assigned_user_id !== (int)$case->assistant_id)
         <p>Заявку ведёт сотрудник. Подготовка ассистентом остановлена.</p>
     @endif
-    @if($case->last_error)
+    @if($conversationBlock)
+        <p>{{ $conversationBlock['reason'] }}. Подготовка ассистентом заблокирована. Назначение и журнал не изменены.</p>
+        <p>Входящее №{{ $conversationBlock['incoming_message_id'] }}, ответ №{{ $conversationBlock['reply_message_id'] }} · {{ $conversationBlock['reply_at'] }}.</p>
+    @elseif($case?->last_error)
         <p>{{ $case->reviewReason() }}</p>
     @endif
+    @if($case && ! $conversationBlock)
     @foreach(($case->payload['review_questions'] ?? []) as $question)
         <p>{{ $question }}</p>
     @endforeach
@@ -41,6 +46,7 @@
             <a class="font-medium underline" href="{{ url('/admin/crm-mail-threads/'.$draft->mail_thread_id) }}">Открыть почтовый черновик №{{ $draft->id }}</a>
         @endif
     @endforeach
+    @endif
     </div>
 </x-filament::section>
 @endif
