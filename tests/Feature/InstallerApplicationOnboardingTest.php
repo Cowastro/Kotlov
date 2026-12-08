@@ -26,7 +26,8 @@ class InstallerApplicationOnboardingTest extends TestCase
             $mock->shouldReceive('configuredForSms')->andReturn(true);
             $mock->shouldReceive('sendSms')->once()->withArgs(
                 fn ($phone, $sender, $message) => $phone === '375291234567'
-                    && str_contains($message, 'Заполните профиль'),
+                    && str_ends_with($message, "\nhttps://kotlov.by/b2b/cabinet")
+                    && mb_strlen($message) <= 70,
             )->andReturn('sms-123');
         });
         $admin = User::factory()->create(['role' => 'admin', 'is_active' => true]);
