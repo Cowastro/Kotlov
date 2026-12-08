@@ -2,10 +2,12 @@
 
 namespace App\Filament\Resources\CrmMailThreads\Pages;
 
+use App\Filament\Pages\SupplierReservations;
 use App\Filament\Resources\CommercialDocuments\CommercialDocumentResource;
 use App\Filament\Resources\CrmCounterparties\CrmCounterpartyResource;
 use App\Filament\Resources\CrmMailThreads\Actions\AssignMailThreadAction;
 use App\Filament\Resources\CrmMailThreads\Actions\ManageMailThreadNotesAction;
+use App\Filament\Resources\CrmMailThreads\Actions\OfficeAssistantActions;
 use App\Filament\Resources\CrmMailThreads\CrmMailThreadResource;
 use App\Filament\Resources\Suppliers\SupplierResource;
 use App\Models\Category;
@@ -82,9 +84,11 @@ class ViewCrmMailThread extends ViewRecord
     protected function getHeaderActions(): array
     {
         return [
+            OfficeAssistantActions::start(),
+            OfficeAssistantActions::review(),
             Action::make('reservationDesk')->label('К резервам')->icon('heroicon-o-archive-box')->color('gray')
-                ->url(fn (): string => \App\Filament\Pages\SupplierReservations::getUrl())
-                ->visible(fn (): bool => \App\Filament\Pages\SupplierReservations::canAccess()
+                ->url(fn (): string => SupplierReservations::getUrl())
+                ->visible(fn (): bool => SupplierReservations::canAccess()
                     && ($this->record->supplier_order_request_id || ($this->record->supplier_id && $this->record->product_id))),
             ManageMailThreadNotesAction::make(),
             AssignMailThreadAction::make(),

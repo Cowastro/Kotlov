@@ -82,6 +82,9 @@ class User extends Authenticatable implements FilamentUser, MustVerifyEmailContr
     protected static function booted(): void
     {
         static::saving(function (User $user): void {
+            if ($user->service_key && ($user->is_active || $user->role !== 'client' || $user->is_crm_user || $user->can_manage_b2b_orders)) {
+                throw new \DomainException('Служебной учётной записи запрещены вход и роли сотрудника.');
+            }
             $fullName = trim(implode(' ', array_filter([
                 trim((string) $user->first_name),
                 trim((string) $user->last_name),
@@ -96,7 +99,7 @@ class User extends Authenticatable implements FilamentUser, MustVerifyEmailContr
 
     public function isAdmin(): bool
     {
-        return $this->role === 'admin';
+        return ! $this->service_key && $this->role === 'admin';
     }
 
     public function hasPersonalTelegram(): bool
@@ -164,7 +167,7 @@ class User extends Authenticatable implements FilamentUser, MustVerifyEmailContr
 
     public function isManager(): bool
     {
-        return in_array($this->role, ['admin', 'manager', 'sales_manager']);
+        return ! $this->service_key && in_array($this->role, ['admin', 'manager', 'sales_manager']);
     }
 
     public function isOperationalManager(): bool

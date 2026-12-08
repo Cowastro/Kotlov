@@ -1,0 +1,273 @@
+<?php
+
+namespace App\Services\OfficeAssistant;
+
+use App\Jobs\OfficeAssistant\ProcessAssistantMessage;
+use App\Models\CrmMailMessage;
+use App\Models\CrmMailThread;
+use App\Models\OfficeAssistantCase;
+use App\Models\OfficeAssistantDraft;
+use App\Models\User;
+use Illuminate\Support\Facades\DB;
+use RuntimeException;
+
+final class AssistantWorkflow
+{
+    public function __construct(private AssistantOwnership $ownership, private AssistantInput $input, private AssistantCatalog $catalog) {}
+
+    public function message(int $messageId): void
+    {
+        if (! $this->ownership->running()) {
+            return;
+        }
+        $message = CrmMailMessage::find($messageId);
+        if (! $message || ! in_array($message->direction, ['incoming', 'outgoing'], true)) {
+            return;
+        }
+        $linked = OfficeAssistantDraft::where('mail_thread_id', $message->thread_id)->first();
+        if ($linked) {
+            if ($linked->kind === 'supplier_request') {
+                $this->supplierMessage($linked, $message);
+            } elseif ($message->direction === 'incoming') {
+                $this->prepare($linked->case_id, $message);
+            } elseif ($linked->kind === 'customer_mail' && $message->message_id && $message->sent_at) {
+                DB::transaction(function () use ($linked, $message) {
+                    $case = OfficeAssistantCase::findOrFail($linked->case_id);
+                    $thread = CrmMailThread::withTrashed()->lockForUpdate()->findOrFail($case->mail_thread_id);
+                    $case = OfficeAssistantCase::lockForUpdate()->findOrFail($case->id);
+                    $draft = OfficeAssistantDraft::lockForUpdate()->findOrFail($linked->id);
+                    if (! $this->ownership->owned($case, $thread) || $draft->version !== $case->version || $draft->state !== 'mail_draft') {
+                        return;
+                    }
+                    $draft->update(['state' => 'sent']);
+                    $case->update(['state' => 'waiting_customer', 'next_control_at' => now()->addDay()]);
+                    DB::table('crm_mail_threads')->where('id', $thread->id)->where('assigned_user_id', $case->assistant_id)->update(['follow_up_note' => 'Ждём клиента', 'next_follow_up_at' => now()->addDay(), 'updated_at' => now()]);
+                    $this->event($case, 'customer-sent:'.$draft->id, 'customer_mail_sent', ['draft_id' => $draft->id, 'message_id' => $message->id], $message->sent_by_user_id);
+                });
+            }
+
+            return;
+        }
+        if ($message->direction !== 'incoming') {
+            return;
+        }
+        $case = $this->ownership->claim($message->thread_id);
+        if ($case) {
+            $this->prepare($case->id, $message);
+        }
+    }
+
+    public function start(int $threadId, User $actor): ?OfficeAssistantCase
+    {
+        $thread = CrmMailThread::find($threadId);
+        if (! $actor->is_active || ! $actor->isManager() || ! $thread || ! $thread->mailbox?->isVisibleTo($actor)) {
+            throw new RuntimeException('Доступ запрещён.');
+        }
+        $case = $this->ownership->claim($threadId);
+        if ($case) {
+            $latest = $thread->messages()->where('direction', 'incoming')->reorder()->latest('id')->first();
+            if ($latest) {
+                ProcessAssistantMessage::dispatch($latest->id)->onQueue('office-assistant')->afterCommit();
+            }
+        }
+
+        return $case;
+    }
+
+    private function prepare(int $caseId, CrmMailMessage $message): void
+    {
+        $case = OfficeAssistantCase::find($caseId);
+        if (! $case || ! $this->ownership->owned($case, $case->thread) || ($case->processed_message_id ?? 0) >= $message->id) {
+            return;
+        }
+        try {
+            $text = $this->input->read($message);
+            $lines = $this->catalog->lines($text);
+            $error = null;
+        } catch (\Throwable $e) {
+            $text = '';
+            $lines = [];
+            $error = $e instanceof RuntimeException && preg_match('/^[a-z_]+$/D', $e->getMessage()) ? $e->getMessage() : 'analysis_requires_review';
+        }
+        DB::transaction(function () use ($caseId, $message, $text, $lines, $error) {
+            // Every write, including drafts, is gated by fresh ownership under lock.
+            $case = OfficeAssistantCase::findOrFail($caseId);
+            $thread = CrmMailThread::withTrashed()->lockForUpdate()->findOrFail($case->mail_thread_id);
+            $case = OfficeAssistantCase::lockForUpdate()->findOrFail($caseId);
+            if (! $this->ownership->owned($case, $thread) || ($case->processed_message_id ?? 0) >= $message->id) {
+                return;
+            }
+            $latest = $thread->messages()->where('direction', 'incoming')->reorder()->latest('id')->value('id');
+            if ($message->thread_id === $thread->id && $latest !== $message->id) {
+                return;
+            }
+            $version = $case->processed_message_id ? $case->version + 1 : $case->version;
+            $case->drafts()->whereIn('state', ['review', 'mail_draft'])->update(['state' => 'superseded', 'updated_at' => now()]);
+            $case->update(['version' => $version, 'processed_message_id' => $message->id, 'input_hash' => hash('sha256', $text), 'attempts' => $case->attempts + 1, 'last_error' => $error, 'state' => $error ? 'manager_decision' : 'in_progress', 'payload' => ['lines' => $lines, 'input_message_id' => $message->id], 'next_control_at' => now()->addDay()]);
+            $this->event($case, 'input:'.$case->id.':'.$message->id, 'input_prepared', ['message_id' => $message->id, 'version' => $version, 'error' => $error]);
+            if ($error) {
+                DB::table('crm_mail_threads')->where('id', $thread->id)->where('assigned_user_id', $case->assistant_id)->update(['follow_up_note' => 'Нужно решение менеджера по исходным данным', 'next_follow_up_at' => now()->addDay(), 'updated_at' => now()]);
+
+                return;
+            }
+            $groups = collect($lines)->where('stock_confirmed', false)->groupBy('supplier_id');
+            foreach ($groups as $supplierId => $rows) {
+                $rows = $rows->map(fn ($l) => array_replace($l, ['ordered_quantity' => $l['quantity'], 'quantity' => $l['needed_quantity'] ?? $l['quantity']]));
+                $list = $rows->map(fn ($l) => $l['requested_sku'].'; '.$l['quantity'].' '.($l['unit'] ?? 'шт.'))->implode("\n");
+                $this->draft($case, 'supplier:'.$supplierId, 'supplier_request', ['supplier_id' => (int) $supplierId, 'recipient' => $rows->first()['supplier_email'], 'subject' => 'Запрос по заявке №'.$thread->id.' [VA-'.$case->id.'-'.$version.']', 'body' => "Здравствуйте! Просим подтвердить наличие, количество, закупочную цену с валютой и НДС и ориентировочную дату поставки:\n".$list."\nУкажите по каждой позиции: артикул; количество; цена; валюта и НДС; дата; подтверждение наличия. Замены просим указывать отдельно.", 'requested_lines' => $rows->values()->all()]);
+            }
+            if ($groups->isNotEmpty()) {
+                $case->update(['state' => 'supplier_review']);
+            } else {
+                $this->customerDrafts($case, $thread, $lines);
+            }
+        }, 3);
+    }
+
+    private function supplierMessage(OfficeAssistantDraft $draft, CrmMailMessage $message): void
+    {
+        $current = $draft->officeCase;
+        if (! $current || ! $this->ownership->owned($current, $current->thread)) {
+            return;
+        }
+        if ($message->direction === 'outgoing') {
+            DB::transaction(function () use ($draft, $message) {
+                $case = OfficeAssistantCase::findOrFail($draft->case_id);
+                $thread = CrmMailThread::withTrashed()->lockForUpdate()->findOrFail($case->mail_thread_id);
+                $case = OfficeAssistantCase::lockForUpdate()->findOrFail($case->id);
+                $draft = OfficeAssistantDraft::lockForUpdate()->findOrFail($draft->id);
+                if (! $this->ownership->owned($case, $thread) || $draft->version !== $case->version || $draft->state !== 'mail_draft' || ! $message->message_id || ! $message->sent_at) {
+                    return;
+                }
+                $draft->update(['state' => 'sent']);
+                $case->update(['state' => 'waiting_supplier', 'next_control_at' => now()->addDay()]);
+                DB::table('crm_mail_threads')->where('id', $thread->id)->where('assigned_user_id', $case->assistant_id)->update(['follow_up_note' => 'Ждём поставщика', 'next_follow_up_at' => now()->addDay(), 'updated_at' => now()]);
+                $this->event($case, 'supplier-sent:'.$draft->id, 'supplier_request_sent', ['draft_id' => $draft->id, 'message_id' => $message->id], $message->sent_by_user_id);
+            });
+
+            return;
+        }
+        $request = $draft->payload;
+        $sent = CrmMailMessage::where('thread_id', $draft->mail_thread_id)->where('direction', 'outgoing')->whereNotNull('message_id')->latest('id')->first();
+        if (! $sent || strtolower(trim($message->from_email)) !== strtolower($request['recipient']) || trim((string) $message->in_reply_to, '<> ') !== trim($sent->message_id, '<> ')) {
+            return;
+        }
+        if ($draft->state === 'mail_draft') {
+            $this->supplierMessage($draft, $sent);
+        }
+        try {
+            $reply = $this->input->read($message);
+        } catch (\Throwable) {
+            $reply = '';
+        }
+        $confirmations = [];
+        $decisions = [];
+        if (preg_match('/замен|аналог|частич|нет в наличии/iu', $reply)) {
+            $decisions[] = ['sku' => 'Все позиции', 'reason' => 'partial_or_replacement_requires_review'];
+        }
+        foreach ($request['requested_lines'] as $line) {
+            // Conservative pilot: incomplete or nonstandard confirmations go to a manager.
+            $sku = preg_quote($line['requested_sku'], '/');
+            $pattern = '/^\s*'.$sku.'\s*;\s*(\d+(?:[.,]\d+)?)\s*;\s*(\d+(?:[.,]\d+)?)\s*;\s*BYN\s+с\s+НДС\s*;\s*(\d{4}-\d{2}-\d{2})\s*;\s*(?:есть|подтверждено|в наличии)\s*$/imu';
+            if (! preg_match($pattern, $reply, $m) || (float) str_replace(',', '.', $m[1]) !== (float) $line['quantity'] || (float) str_replace(',', '.', $m[2]) <= 0) {
+                $decisions[] = ['sku' => $line['requested_sku'], 'reason' => 'quantity_price_date_or_exact_product_unconfirmed'];
+
+                continue;
+            }
+            $date = \DateTimeImmutable::createFromFormat('!Y-m-d', $m[3]);
+            if (! $date || $date->format('Y-m-d') !== $m[3] || $m[3] < now()->toDateString()) {
+                $decisions[] = ['sku' => $line['requested_sku'], 'reason' => 'delivery_date_requires_review'];
+
+                continue;
+            }
+            $cost = (float) str_replace(',', '.', $m[2]);
+            $margin = ((float) $line['unit_price'] - $cost) / (float) $line['unit_price'] * 100;
+            if ($margin < (float) config('shop.order_management.minimum_margin_percent', 10)) {
+                $decisions[] = ['sku' => $line['requested_sku'], 'reason' => 'margin_requires_review'];
+
+                continue;
+            }
+            $confirmations[$line['product_id']] = ['quantity' => $line['quantity'], 'cost_byn_gross' => $cost, 'date' => $m[3], 'message_id' => $message->id];
+        }
+        DB::transaction(function () use ($draft, $message, $confirmations, $decisions) {
+            $case = OfficeAssistantCase::findOrFail($draft->case_id);
+            $thread = CrmMailThread::withTrashed()->lockForUpdate()->findOrFail($case->mail_thread_id);
+            $case = OfficeAssistantCase::lockForUpdate()->findOrFail($case->id);
+            $draft = OfficeAssistantDraft::lockForUpdate()->findOrFail($draft->id);
+            if (! $this->ownership->owned($case, $thread) || $draft->version !== $case->version || $draft->state !== 'sent') {
+                return;
+            }
+            if (DB::table('office_assistant_events')->where('event_key', 'supplier-reply:'.$message->id)->exists()) {
+                return;
+            }
+            $alreadyPrepared = $case->drafts()->whereIn('kind', ['invoice', 'customer_mail'])->where('version', $case->version)->exists();
+            if ($alreadyPrepared) {
+                $case->drafts()->whereIn('kind', ['invoice', 'customer_mail'])->where('version', $case->version)->update(['state' => 'superseded', 'updated_at' => now()]);
+                $decisions[] = ['sku' => 'Все позиции', 'reason' => 'supplier_confirmation_changed'];
+            }
+            $payload = $case->payload;
+            $payload['supplier_replies'][(string) $draft->id] = ['message_id' => $message->id, 'confirmations' => $confirmations, 'decisions' => $decisions];
+            $case->update(['payload' => $payload, 'state' => $decisions ? 'manager_decision' : 'waiting_supplier', 'last_error' => $decisions ? 'supplier_confirmation_requires_review' : null]);
+            $this->event($case, 'supplier-reply:'.$message->id, 'supplier_reply_prepared', ['message_id' => $message->id, 'draft_id' => $draft->id, 'decisions' => count($decisions)]);
+            $all = collect($payload['supplier_replies'])->flatMap(fn ($r) => array_keys($r['confirmations']))->map(fn ($id) => (int) $id);
+            $missing = collect($payload['lines'])->where('stock_confirmed', false)->reject(fn ($l) => $all->contains($l['product_id']));
+            if ($missing->isEmpty() && ! collect($payload['supplier_replies'])->contains(fn ($r) => count($r['decisions']) > 0)) {
+                $this->customerDrafts($case, $thread, $payload['lines']);
+            }
+        }, 3);
+    }
+
+    private function customerDrafts(OfficeAssistantCase $case, CrmMailThread $thread, array $lines): void
+    {
+        // A proposal, not an issued fiscal/accounting document. No number, reserve or workflow transition.
+        $public = array_map(fn ($l) => array_intersect_key($l, array_flip(['product_id', 'sku', 'name', 'unit', 'quantity', 'unit_price'])), $lines);
+        $total = round(array_sum(array_map(fn ($l) => $l['quantity'] * $l['unit_price'], $public)), 2);
+        $this->draft($case, 'invoice', 'invoice', ['title' => 'Черновик счёта — на проверку', 'issued' => false, 'number' => null, 'lines' => $public, 'currency' => 'BYN', 'total' => $total, 'required_review' => ['Продавец и реквизиты', 'Данные покупателя', 'НДС, доставка и условия оплаты', 'Актуальность наличия на момент выпуска']]);
+        $body = "Здравствуйте! Подготовили предложение по вашей заявке:\n".collect($public)->map(fn ($l) => $l['name'].' ['.$l['sku'].'] — '.$l['quantity'].' × '.number_format($l['unit_price'], 2, '.', '').' BYN')->implode("\n")."\nИтого за товары: ".number_format($total, 2, '.', '').' BYN. Условия оплаты и доставки уточнит менеджер.';
+        $this->draft($case, 'customer', 'customer_mail', ['recipient' => $thread->participant_email, 'subject' => 'По вашей заявке №'.$thread->id, 'body' => $body]);
+        $case->update(['state' => 'customer_review', 'last_error' => null]);
+        DB::table('crm_mail_threads')->where('id', $thread->id)->where('assigned_user_id', $case->assistant_id)->update(['follow_up_note' => 'Проверить счёт и письмо клиенту', 'next_follow_up_at' => now()->addDay(), 'updated_at' => now()]);
+    }
+
+    private function draft(OfficeAssistantCase $case, string $key, string $kind, array $payload): void
+    {
+        OfficeAssistantDraft::firstOrCreate(['case_id' => $case->id, 'version' => $case->version, 'key' => $key], ['kind' => $kind, 'payload' => $payload, 'state' => 'review']);
+    }
+
+    private function event(OfficeAssistantCase $case, string $key, string $type, array $evidence, ?int $actor = null): void
+    {
+        DB::table('office_assistant_events')->insertOrIgnore(['case_id' => $case->id, 'event_key' => $key, 'type' => $type, 'actor_id' => $actor ?? $case->assistant_id, 'evidence' => json_encode($evidence), 'created_at' => now(), 'updated_at' => now()]);
+    }
+
+    /** Review creates an ordinary CRM mail draft; this method never sends it. */
+    public function approveMailDraft(int $draftId, int $expectedVersion, User $actor): CrmMailThread
+    {
+        return DB::transaction(function () use ($draftId, $expectedVersion, $actor) {
+            $draft = OfficeAssistantDraft::findOrFail($draftId);
+            $case = OfficeAssistantCase::findOrFail($draft->case_id);
+            $source = CrmMailThread::withTrashed()->lockForUpdate()->findOrFail($case->mail_thread_id);
+            $case = OfficeAssistantCase::lockForUpdate()->findOrFail($case->id);
+            $draft = OfficeAssistantDraft::lockForUpdate()->findOrFail($draftId);
+            if (! $actor->is_active || ! $actor->isManager() || ! $source->mailbox?->isVisibleTo($actor) || ! $this->ownership->owned($case, $source)) {
+                throw new RuntimeException('Заявку уже ведёт другой сотрудник или процесс остановлен.');
+            }
+            if ($draft->version !== $expectedVersion || $case->version !== $expectedVersion || ! in_array($draft->state, ['review', 'mail_draft'], true) || ! in_array($draft->kind, ['supplier_request', 'customer_mail'], true)) {
+                throw new RuntimeException('Версия черновика изменилась. Обновите заявку.');
+            }
+            if ($draft->mail_thread_id) {
+                return CrmMailThread::findOrFail($draft->mail_thread_id);
+            }
+            $p = $draft->payload;
+            if (! filter_var($p['recipient'] ?? '', FILTER_VALIDATE_EMAIL)) {
+                throw new RuntimeException('Проверьте адресата.');
+            }
+            $thread = CrmMailThread::create(['mailbox_id' => $source->mailbox_id, 'assigned_user_id' => $case->assistant_id, 'source_thread_id' => $source->id, 'thread_key' => hash('sha256', 'office-draft:'.$draft->id), 'participant_email' => $p['recipient'], 'subject' => $p['subject'], 'status' => 'draft']);
+            CrmMailMessage::create(['thread_id' => $thread->id, 'mailbox_id' => $thread->mailbox_id, 'direction' => 'draft', 'from_email' => $source->mailbox->email, 'to' => [['email' => $p['recipient']]], 'subject' => $p['subject'], 'text_body' => $p['body'], 'sent_by_user_id' => $actor->id, 'metadata' => ['source' => 'office_assistant', 'case_id' => $case->id, 'draft_id' => $draft->id, 'version' => $expectedVersion]]);
+            $thread->updateQuietly(['messages_count' => 1, 'last_message_at' => now()]);
+            $draft->update(['state' => 'mail_draft', 'mail_thread_id' => $thread->id, 'approved_by' => $actor->id, 'approved_at' => now()]);
+            $this->event($case, 'reviewed:'.$draft->id, 'mail_draft_reviewed', ['draft_id' => $draft->id, 'version' => $expectedVersion], $actor->id);
+
+            return $thread;
+        }, 3);
+    }
+}

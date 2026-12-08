@@ -6,6 +6,7 @@ use App\Models\SupplierSync;
 use App\Services\B2bOrders\StaffSelectionReservation;
 use App\Services\Integrations\OneCBridge\OneCPostingReminder;
 use App\Services\Integrations\OneCBridge\OneCReadWindow;
+use App\Services\OfficeAssistant\AssistantOwnership;
 use App\Services\Orders\OrderDealControlNotifier;
 use App\Services\Orders\OrderStatusSmsNotifier;
 use App\Services\Orders\StaleOrderFollowUpReminder;
@@ -786,3 +787,10 @@ Schedule::command('onec:sync-items')
 
 // Poll only existing due claims; never create or accept a claim in the scheduler.
 Schedule::command('yandex:sync-shipments --limit=50')->everyFiveMinutes()->withoutOverlapping(10)->runInBackground();
+
+// Disabled by default; recovery is server-side and never depends on Telegram or an open browser.
+Schedule::command('crm:assistant-dispatch')->everyMinute()->withoutOverlapping(5);
+
+Schedule::command('queue:work --queue=office-assistant --stop-when-empty --max-time=50 --tries=3')
+    ->everyMinute()->withoutOverlapping(3)->runInBackground()
+    ->when(fn (): bool => config('office_assistant.enabled', false) && app(AssistantOwnership::class)->running());
