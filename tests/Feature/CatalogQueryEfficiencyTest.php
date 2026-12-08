@@ -2,9 +2,12 @@
 
 namespace Tests\Feature;
 
+use App\Models\Attribute;
+use App\Models\AttributeOption;
 use App\Models\Brand;
 use App\Models\Category;
 use App\Models\Product;
+use App\Models\ProductAttributeValue;
 use App\Support\Catalog\WaterHeaterCatalog;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Defer\DeferredCallbackCollection;
@@ -72,6 +75,39 @@ class CatalogQueryEfficiencyTest extends TestCase
         $product->update(['specs' => ['Объем бака, л' => '200 л']]);
         $this->travel(301)->seconds();
         $this->assertStringContainsString('200', json_encode($catalog->facts('electric', $ids)));
+        $this->travelBack();
+    }
+
+    public function test_catalog_reuses_counts_across_urls_and_keeps_brand_and_actual_totals_separate(): void
+    {
+        config(['shop.catalog_counts_cache_seconds' => 300, 'cache.stores.file.driver' => 'array']);
+        $root = $this->category('counts-cache-root');
+        $child = $this->category('counts-cache-child', $root);
+        $brand = Brand::create(['name' => 'Cache brand', 'slug' => 'counts-cache-brand']);
+        $other = Brand::create(['name' => 'Other brand', 'slug' => 'counts-cache-other']);
+        $attribute = Attribute::create(['category_id' => $child->id, 'name' => 'Цвет', 'type' => 'select', 'in_filter' => true]);
+        $option = AttributeOption::create(['attribute_id' => $attribute->id, 'name' => 'Белый']);
+        $addProduct = function (string $slug, Brand $brand) use ($child, $attribute, $option): void {
+            ProductAttributeValue::create([
+                'product_id' => $this->product($child, $slug, $brand)->id,
+                'attribute_id' => $attribute->id,
+                'option_id' => $option->id,
+            ]);
+        };
+        $addProduct('counts-cache-first', $brand);
+
+        $assertCounts = function (string $query, int $count, int $total) use ($root): void {
+            $response = $this->get('/'.$root->slug.$query)->assertOk();
+            $this->assertSame($count, $response->viewData('subcategories')->first()->products_count);
+            $this->assertSame($count, $response->viewData('filterAttributes')->first()->options->first()->products_count);
+            $this->assertSame($total, $response->viewData('totalCount'));
+        };
+        $assertCounts('', 1, 1);
+        $addProduct('counts-cache-second', $other);
+        $assertCounts('?sort=price_asc', 1, 2);
+        $assertCounts('?brand='.$other->id, 1, 1);
+        $this->travel(301)->seconds();
+        $assertCounts('', 2, 2);
         $this->travelBack();
     }
 

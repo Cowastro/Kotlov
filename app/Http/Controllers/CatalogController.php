@@ -31,6 +31,7 @@ use App\Support\Catalog\ThreadedFittingCatalog;
 use App\Support\Catalog\PumpCatalog;
 use Illuminate\Http\Request;
 use Illuminate\Support\Collection;
+use Illuminate\Support\Facades\Cache;
 
 class CatalogController extends Controller
 {
@@ -200,15 +201,22 @@ class CatalogController extends Controller
         $subcategoryIds = $subcategories->mapWithKeys(fn ($subcategory) => [
             $subcategory->id => $this->collectCategoryAndDescendantIds($subcategory->id),
         ]);
-        $subcategoryCounts = $subcategories->isEmpty() ? collect() : Product::query()
+        $countCategoryIds = $subcategoryIds->flatten()->unique()->sort()->values();
+        $subcategoryBrand = $isBoilerHub || $isWaterHeaterHub ? null : $selectedBrandId;
+        $subcategoryCountsQuery = fn () => Product::query()
             ->orderable()
-            ->whereIn('category_id', $subcategoryIds->flatten()->unique())
-            ->when($selectedBrandId && ! $isBoilerHub && ! $isWaterHeaterHub, fn ($query) => $query->where('brand_id', $selectedBrandId))
+            ->whereIn('category_id', $countCategoryIds)
+            ->when($subcategoryBrand, fn ($query) => $query->where('brand_id', $subcategoryBrand))
             ->select('category_id')
             ->selectRaw('count(*) as product_count')
             ->groupBy('category_id')
             ->toBase()
             ->pluck('product_count', 'category_id');
+        $subcategoryCounts = match (true) {
+            $countCategoryIds->isEmpty() => collect(),
+            (bool) $subcategoryBrand => $subcategoryCountsQuery(),
+            default => $this->rememberCatalogCounts('subcategories', [$countCategoryIds->all()], $subcategoryCountsQuery),
+        };
         $subcategories = $subcategories
             ->each(function ($subcategory) use ($subcategoryIds, $subcategoryCounts) {
                 $subcategory->products_count = $subcategoryIds[$subcategory->id]
@@ -389,8 +397,9 @@ class CatalogController extends Controller
 
         // Счётчики товаров по всем опциям одним групповым запросом —
         // раньше был отдельный COUNT на каждую опцию каждого фильтра (N+1)
-        $optionCounts = ProductAttributeValue::query()
-            ->whereIn('attribute_id', $rawAttributes->pluck('id'))
+        $attributeIds = $rawAttributes->pluck('id')->sort()->values();
+        $optionCountsQuery = fn () => ProductAttributeValue::query()
+            ->whereIn('attribute_id', $attributeIds)
             ->whereNotNull('option_id')
             ->whereHas('product', fn ($q) => $q
                 ->orderable()
@@ -401,7 +410,16 @@ class CatalogController extends Controller
             )
             ->groupBy('attribute_id', 'option_id')
             ->selectRaw('attribute_id, option_id, count(*) as cnt')
+            ->toBase()
             ->get();
+        $optionCounts = match (true) {
+            $attributeIds->isEmpty() => collect(),
+            $fireplaceSelectionIds !== null || (bool) $selectedBrandId || $specificationSearch !== '' => $optionCountsQuery(),
+            default => $this->rememberCatalogCounts('options', [
+                collect($activeCategoryIds)->sort()->values()->all(),
+                $attributeIds->all(),
+            ], $optionCountsQuery),
+        };
 
         $filterAttributes = $rawAttributes
             ->groupBy(fn ($attr) => $this->normalizeFilterName($attr->name))
@@ -1081,8 +1099,8 @@ class CatalogController extends Controller
                 ->sortBy(fn (Product $kit) => array_search($kit->sku, $kitSkus, true))
             : collect();
 
-        $totalCount = $query->count();
         $products = $query->paginate(24)->withQueryString()->fragment('catalog-products');
+        $totalCount = $products->total();
         if ($isMinskFireplaceCatalog && $products->onFirstPage() && ! $hasFeaturedFireplaces
             && ! request()->anyFilled(['sort', 'brand', 'subcategory', 'price_min', 'price_max', 'attr'])) {
             $pageProducts = $products->getCollection();
@@ -1901,6 +1919,19 @@ class CatalogController extends Controller
             'isRoomHeaterCatalog', 'roomArea', 'roomAreaInvalid',
             'isBoilerHub', 'boilerTypes', 'boilerCategories', 'selectedSubcategory', 'inStockOnly'
         ));
+    }
+
+    private function rememberCatalogCounts(string $type, array $ids, \Closure $calculate): Collection
+    {
+        $ttl = (int) config('shop.catalog_counts_cache_seconds');
+        if ($ttl <= 0) {
+            return $calculate();
+        }
+
+        // Use the file store so repeated catalog requests do not hit MySQL for these counts.
+        $key = 'catalog-counts:v1:'.$type.':'.hash('sha256', json_encode($ids, JSON_THROW_ON_ERROR));
+
+        return Cache::store('file')->remember($key, $ttl, $calculate);
     }
 
     private function heatFluidFaqItems(): Collection

@@ -1,6 +1,8 @@
 <?php
 
 return [
+    'catalog_counts_cache_seconds' => (int) env('SHOP_CATALOG_COUNTS_CACHE_SECONDS', 300),
+
     // Отдельный контакт оптового отдела. Он показывается только внутри
     // закрытого B2B-кабинета и не используется на розничной витрине.
     'b2b_contact' => [
