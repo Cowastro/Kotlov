@@ -2,6 +2,7 @@
 
 namespace App\Filament\Resources\InstallerApplications\Pages;
 
+use App\Filament\Resources\InstallerApplications\Actions\AcceptInstallerApplication;
 use App\Filament\Resources\InstallerApplications\InstallerApplicationResource;
 use Filament\Actions\EditAction;
 use Filament\Resources\Pages\ViewRecord;
@@ -12,6 +13,6 @@ class ViewInstallerApplication extends ViewRecord
 
     protected function getHeaderActions(): array
     {
-        return [EditAction::make()];
+        return [AcceptInstallerApplication::make(), AcceptInstallerApplication::openProfile(), EditAction::make()];
     }
 }
