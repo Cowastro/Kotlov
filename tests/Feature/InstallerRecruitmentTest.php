@@ -5,45 +5,13 @@ namespace Tests\Feature;
 use App\Http\Middleware\ProtectPublicForm;
 use App\Models\InstallerApplication;
 use App\Services\InstallerApplicationTelegramNotifier;
-use Illuminate\Database\Schema\Blueprint;
-use Illuminate\Foundation\Testing\DatabaseTransactions;
-use Illuminate\Support\Facades\DB;
-use Illuminate\Support\Facades\Schema;
+use Illuminate\Foundation\Testing\RefreshDatabase;
 use Mockery;
 use Tests\TestCase;
 
 class InstallerRecruitmentTest extends TestCase
 {
-    use DatabaseTransactions;
-
-    protected function setUp(): void
-    {
-        parent::setUp();
-
-        // Rebuild the table only on the in-memory sqlite run; MySQL keeps the migrated one.
-        if (DB::connection()->getDriverName() !== 'sqlite') {
-            return;
-        }
-
-        Schema::dropIfExists('installer_applications');
-        Schema::create('installer_applications', function (Blueprint $table) {
-            $table->id();
-            $table->string('contact_name');
-            $table->string('phone');
-            $table->string('email')->nullable();
-            $table->string('city')->nullable();
-            $table->string('company_name')->nullable();
-            $table->integer('experience_years')->nullable();
-            $table->json('specializations')->nullable();
-            $table->text('message')->nullable();
-            $table->string('source', 50)->nullable();
-            $table->unsignedBigInteger('telegram_message_id')->nullable();
-            $table->timestamp('telegram_notified_at')->nullable();
-            $table->string('status')->default('new');
-            $table->text('admin_notes')->nullable();
-            $table->timestamps();
-        });
-    }
+    use RefreshDatabase;
 
     public function test_installers_catalog_contains_quick_recruitment_form(): void
     {

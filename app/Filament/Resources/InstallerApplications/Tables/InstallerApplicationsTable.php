@@ -2,9 +2,8 @@
 
 namespace App\Filament\Resources\InstallerApplications\Tables;
 
-use App\Filament\Resources\InstallerProfiles\InstallerProfileResource;
+use App\Filament\Resources\InstallerApplications\Actions\AcceptInstallerApplication;
 use App\Models\InstallerApplication;
-use App\Services\InstallerApplicationConverter;
 use App\Services\InstallerApplicationTelegramNotifier;
 use App\Support\AdminPhoneLinks;
 use Filament\Actions\Action;
@@ -100,45 +99,14 @@ class InstallerApplicationsTable
                         $sent ? $notification->success() : $notification->danger();
                         $notification->send();
                     }),
-                Action::make('createInstallerProfile')
-                    ->label('Создать профиль')
-                    ->icon('heroicon-o-user-plus')
-                    ->color('success')
-                    ->requiresConfirmation()
-                    ->modalHeading('Создать профиль монтажника?')
-                    ->modalDescription('Данные будут перенесены в черновик профиля. Проверьте контакты, добавьте фото и портфолио, затем опубликуйте профиль вручную.')
-                    ->visible(fn ($record) => $record->status === 'approved' && ! $record->installer_profile_id)
-                    ->action(function ($record) {
-                        $profile = app(InstallerApplicationConverter::class)->convert($record, false);
-
-                        Notification::make()
-                            ->success()
-                            ->title('Черновик профиля создан')
-                            ->body('Теперь добавьте фотографию, описание и портфолио.')
-                            ->send();
-
-                        return redirect(InstallerProfileResource::getUrl('edit', ['record' => $profile]));
-                    }),
-                Action::make('openInstallerProfile')
-                    ->label('Профиль')
-                    ->icon('heroicon-o-identification')
-                    ->color('info')
-                    ->visible(fn ($record) => (bool) $record->installer_profile_id)
-                    ->url(fn ($record) => InstallerProfileResource::getUrl('edit', [
-                        'record' => $record->installer_profile_id,
-                    ])),
+                AcceptInstallerApplication::make(),
+                AcceptInstallerApplication::openProfile(),
                 Action::make('contacted')
                     ->label('Связались')
                     ->icon('heroicon-o-phone')
                     ->color('warning')
                     ->visible(fn ($record) => $record->status === 'new')
                     ->action(fn ($record) => $record->update(['status' => 'contacted'])),
-                Action::make('approved')
-                    ->label('Принять')
-                    ->icon('heroicon-o-check-circle')
-                    ->color('success')
-                    ->visible(fn ($record) => in_array($record->status, ['new', 'contacted']))
-                    ->action(fn ($record) => $record->update(['status' => 'approved'])),
                 EditAction::make(),
             ])
             ->toolbarActions([

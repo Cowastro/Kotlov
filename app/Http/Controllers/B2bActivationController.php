@@ -45,7 +45,9 @@ class B2bActivationController extends Controller
         Auth::login($user);
         $request->session()->regenerate();
 
-        return to_route('b2b.cabinet')->with('success', 'Пароль сохранён. Добро пожаловать в B2B-кабинет KOTLOV!');
+        $section = $request->query('section') === 'page' ? ['section' => 'page'] : [];
+
+        return to_route('b2b.cabinet', $section)->with('success', 'Пароль сохранён. Добро пожаловать в B2B-кабинет KOTLOV!');
     }
 
     private function linkIsCurrent(Request $request, User $user): bool
