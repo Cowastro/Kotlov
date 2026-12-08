@@ -8,6 +8,7 @@ use App\Models\InstallerProfile;
 use App\Models\User;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
+use Illuminate\Validation\ValidationException;
 
 class InstallerApplicationConverter
 {
@@ -38,10 +39,6 @@ class InstallerApplicationConverter
             }
 
             $user = $this->resolveUser($application);
-            $b2bClient = $this->b2bClients->registerApplication(
-                $user, array_filter($application->only(\App\Http\Middleware\CapturePartnerAttribution::FIELDS)),
-            );
-            $this->b2bClients->approve($b2bClient);
             $profile = $user->installerProfile;
 
             if (! $profile) {
@@ -52,6 +49,14 @@ class InstallerApplicationConverter
             } else {
                 $profile->fill($this->missingProfileData($profile, $application));
                 $profile->save();
+            }
+
+            $b2bClient = $user->b2bClient;
+            if ($b2bClient?->status !== 'approved') {
+                $b2bClient = $this->b2bClients->registerApplication(
+                    $user, array_filter($application->only(\App\Http\Middleware\CapturePartnerAttribution::FIELDS)),
+                );
+                $this->b2bClients->approve($b2bClient);
             }
 
             $application->update([
@@ -71,8 +76,14 @@ class InstallerApplicationConverter
             $user = User::query()->where('email', $application->email)->first();
         }
 
-        if (! $user && $application->phone) {
-            $user = User::query()->where('phone', $application->phone)->first();
+        if (! $user && $application->phone && User::query()->where('phone', $application->phone)->exists()) {
+            throw ValidationException::withMessages(['email' => 'Телефон уже есть в другом аккаунте. Проверьте e-mail для входа перед приёмом заявки.']);
+        }
+
+        if ($user && (! ($user->isClient() || $user->isInstaller()) || ! $user->is_active
+            || in_array($user->b2bClient?->status, ['paused', 'rejected'], true)
+            || ($user->b2bClient && $user->b2bClient->partner_type !== 'installer'))) {
+            throw ValidationException::withMessages(['email' => 'Этот e-mail связан с аккаунтом другого типа или с ограниченным доступом. Проверьте данные заявки.']);
         }
 
         $email = $application->email
@@ -115,7 +126,6 @@ class InstallerApplicationConverter
             'phone' => $application->phone,
             'email' => $application->email,
             'company_name' => $application->company_name,
-            'bio' => $application->message,
             'experience_years' => $experience,
             'city' => $application->city,
             'region' => $application->city === 'Минск' ? 'Минск' : null,

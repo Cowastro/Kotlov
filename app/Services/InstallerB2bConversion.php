@@ -107,15 +107,16 @@ class InstallerB2bConversion
     }
 
     /** Letter with a 14-day, one-time link to set a password; sent right away, not queued. */
-    public function invite(InstallerProfile $profile): void
+    public function invite(InstallerProfile $profile, bool $onboarding = false): void
     {
         $user = $profile->user()->firstOrFail();
         $url = URL::temporarySignedRoute('b2b.activate', now()->addDays(14), [
             'user' => $user->id,
             'v' => self::linkVersion($user),
+            ...($onboarding ? ['section' => 'page'] : []),
         ]);
 
-        Mail::mailer('transactional')->to($user->email)->send(new InstallerB2bInvitationMail($profile, $url));
+        Mail::mailer('transactional')->to($user->email)->send(new InstallerB2bInvitationMail($profile, $url, $onboarding));
         $profile->forceFill(['b2b_invited_at' => now()])->saveQuietly();
     }
 }

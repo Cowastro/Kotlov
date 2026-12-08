@@ -18,6 +18,7 @@ class InstallerB2bInvitationMail extends Mailable
     public function __construct(
         public readonly InstallerProfile $profile,
         public readonly string $activationUrl,
+        public readonly bool $onboarding = false,
     ) {}
 
     public function envelope(): Envelope
@@ -27,7 +28,10 @@ class InstallerB2bInvitationMail extends Mailable
                 (string) config('mail.transactional_from.address'),
                 (string) config('mail.transactional_from.name'),
             ),
-            subject: 'Для вас открыт B2B-кабинет KOTLOV — без новой регистрации',
+            replyTo: $this->onboarding ? [new Address((string) config('legal.commercial_documents.email'))] : [],
+            subject: $this->onboarding
+                ? 'Заявка принята — заполните профиль монтажника KOTLOV'
+                : 'Для вас открыт B2B-кабинет KOTLOV — без новой регистрации',
             using: [function (Email $message): void {
                 $logo = public_path('img/logo-black.png');
                 if (is_file($logo)) {
