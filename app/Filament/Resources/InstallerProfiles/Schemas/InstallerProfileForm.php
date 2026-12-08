@@ -69,10 +69,12 @@ class InstallerProfileForm
                         TextInput::make('phone')
                             ->label('Основной телефон')
                             ->tel()
+                            ->telRegex('/^\+?(?:[0-9]|\([0-9]+\))(?:[0-9\s.\/-]|\([0-9]+\))*$/D')
                             ->maxLength(30),
                         TextInput::make('additional_phone')
                             ->label('Дополнительный телефон')
                             ->tel()
+                            ->telRegex('/^\+?(?:[0-9]|\([0-9]+\))(?:[0-9\s.\/-]|\([0-9]+\))*$/D')
                             ->maxLength(30),
                         TextInput::make('email')
                             ->label('Email')
