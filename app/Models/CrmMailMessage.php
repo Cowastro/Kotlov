@@ -5,6 +5,8 @@ namespace App\Models;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\Relations\BelongsToMany;
+use Illuminate\Database\Query\Builder as QueryBuilder;
 
 class CrmMailMessage extends Model
 {
@@ -37,6 +39,29 @@ class CrmMailMessage extends Model
     public function sentBy(): BelongsTo
     {
         return $this->belongsTo(User::class, 'sent_by_user_id');
+    }
+
+    public function readers(): BelongsToMany
+    {
+        return $this->belongsToMany(User::class, 'crm_mail_message_reads', 'message_id', 'user_id')
+            ->withPivot('opened_at')
+            ->orderByPivot('opened_at');
+    }
+
+    public function scopeUnreadFor(Builder $query, ?int $userId): Builder
+    {
+        return $query->where('crm_mail_messages.direction', 'incoming')
+            ->where('crm_mail_messages.is_read', false)
+            ->when($userId !== null, fn (Builder $query): Builder => $query
+                ->whereNotExists(self::readReceiptQuery($userId)));
+    }
+
+    public static function readReceiptQuery(int $userId): QueryBuilder
+    {
+        return (new static)->getConnection()->table('crm_mail_message_reads')
+            ->selectRaw('1')
+            ->whereColumn('crm_mail_message_reads.message_id', 'crm_mail_messages.id')
+            ->where('crm_mail_message_reads.user_id', $userId);
     }
 
     public function isLatestInThread(): bool

@@ -93,9 +93,7 @@ class ListCrmMailThreads extends ListRecords
                 ->icon('heroicon-o-envelope')
                 ->modifyQueryUsing(fn (Builder $query): Builder => $query
                     ->whereNotIn('status', ['draft', 'spam', 'closed'])
-                    ->whereHas('messages', fn (Builder $messages): Builder => $messages
-                        ->where('direction', 'incoming')
-                        ->where('is_read', false)))
+                    ->whereHas('messages', fn (Builder $messages): Builder => $messages->unreadFor(auth()->id())))
                 ->badge($messageCounts['unread'] ?: null)
                 ->badgeColor('warning'),
             'incoming' => Tab::make('Входящие')
@@ -155,9 +153,11 @@ class ListCrmMailThreads extends ListRecords
     {
         $present = 'badge_thread.deleted_at IS NULL';
         $active = "$present AND badge_thread.status NOT IN ('draft', 'spam', 'closed')";
+        $readReceipt = auth()->id() !== null ? CrmMailMessage::readReceiptQuery(auth()->id()) : null;
         $conditions = [
             'inbox' => "$active AND EXISTS (SELECT 1 FROM crm_mail_messages AS incoming_mail WHERE incoming_mail.thread_id = badge_thread.id AND incoming_mail.direction = 'incoming')",
-            'unread' => "$active AND crm_mail_messages.direction = 'incoming' AND crm_mail_messages.is_read = 0",
+            'unread' => "$active AND crm_mail_messages.direction = 'incoming' AND crm_mail_messages.is_read = 0"
+                .($readReceipt ? ' AND NOT EXISTS ('.$readReceipt->toSql().')' : ''),
             'incoming' => "$active AND crm_mail_messages.direction = 'incoming'",
             'drafts' => "$present AND badge_thread.status = 'draft'",
             'sent' => "$active AND crm_mail_messages.direction = 'outgoing'",
@@ -169,7 +169,8 @@ class ListCrmMailThreads extends ListRecords
             ->join('crm_mail_threads as badge_thread', 'badge_thread.id', '=', 'crm_mail_messages.thread_id')
             ->when($mailboxId, fn (Builder $query): Builder => $query->where('crm_mail_messages.mailbox_id', $mailboxId));
         foreach ($conditions as $key => $condition) {
-            $query->selectRaw("COALESCE(SUM(CASE WHEN $condition THEN 1 ELSE 0 END), 0) AS `$key`");
+            $query->selectRaw("COALESCE(SUM(CASE WHEN $condition THEN 1 ELSE 0 END), 0) AS `$key`",
+                $key === 'unread' ? ($readReceipt?->getBindings() ?? []) : []);
         }
         $counts = $query->first();
 
@@ -214,15 +215,15 @@ class ListCrmMailThreads extends ListRecords
     public function mailboxSwitchOptions(): array
     {
         $mailboxes = CrmMailbox::query()
+            ->select(['id', 'name', 'email'])
             ->visibleTo(auth()->user())
             ->where('is_enabled', true)
             ->withCount(['messages as unread_count' => fn (Builder $query): Builder => $query
-                ->where('direction', 'incoming')
-                ->where('is_read', false)
+                ->unreadFor(auth()->id())
                 ->whereHas('thread', fn (Builder $threads): Builder => $threads->whereNotIn('status', ['draft', 'spam', 'closed']))])
             ->orderByRaw("CASE WHEN email = 'info@kotlov.by' THEN 0 WHEN email = 'order@kotlov.by' THEN 1 ELSE 2 END")
             ->orderBy('email')
-            ->get(['id', 'name', 'email']);
+            ->get();
 
         return $mailboxes->map(fn (CrmMailbox $mailbox): array => [
             'id' => (string) $mailbox->id,

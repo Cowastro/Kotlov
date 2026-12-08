@@ -43,6 +43,14 @@
                     <span>Копия: {{ $copies }}</span>
                 @endif
             </div>
+            @if ($isIncoming && isset($readers) && $readers->isNotEmpty())
+                <div class="crm-mail-recipients">
+                    <span>Открывали:</span>
+                    @foreach ($readers as $reader)
+                        <span>{{ $reader->name }} · {{ \Illuminate\Support\Carbon::parse($reader->pivot->opened_at)->timezone('Europe/Minsk')->format('d.m.Y H:i') }}</span>
+                    @endforeach
+                </div>
+            @endif
         </div>
         <div class="crm-mail-header-actions">
             <time class="crm-mail-date">{{ $date?->timezone('Europe/Minsk')->format('d.m.Y H:i') ?: '—' }}</time>

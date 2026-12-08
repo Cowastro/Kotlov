@@ -55,8 +55,9 @@ class SupplierReservationDesk
     {
         $requests = SupplierOrderRequest::query()->whereIn('id', $index->where('kind', 'request')->pluck('id'))
             ->with(['items', 'supplier:id,name', 'creator:id,name', 'order.dealByInbox',
-                'mailDraft' => fn ($q) => $q->visibleTo($user)])->get()->keyBy('id');
+                'mailDraft' => fn ($q) => $q->visibleTo($user)->withPersonalUnreadCount($user->id)])->get()->keyBy('id');
         $products = CrmMailThread::query()->visibleTo($user)->whereIn('id', $index->where('kind', 'product')->pluck('id'))
+            ->withPersonalUnreadCount($user->id)
             ->with(['product:id,name,sku', 'supplier:id,name', 'assignedUser:id,name', 'order.dealByInbox',
                 'messages' => fn ($q) => $q->select('id', 'thread_id', 'metadata')->where('metadata->source', 'supplier_product_reserve')->orderByDesc('id')])
             ->get()->keyBy('id');
@@ -90,7 +91,7 @@ class SupplierReservationDesk
                 'manager' => $request?->creator?->name ?? $thread?->assignedUser?->name ?? 'Не назначен',
                 'updated' => $request?->updated_at ?? $thread?->updated_at,
                 'control_at' => $thread?->next_follow_up_at, 'overdue' => $thread?->next_follow_up_at?->isPast() && in_array($entry->state, ['draft', 'waiting']),
-                'unread' => $thread?->unread_count ?? 0, 'note' => $request?->supplier_response_note ?? $thread?->manager_note,
+                'unread' => $thread?->personal_unread_count ?? 0, 'note' => $request?->supplier_response_note ?? $thread?->manager_note,
                 'next' => $closedMail ? 'Переписка закрыта, но подтверждение резерва не зафиксировано.' : match ($entry->state) {
                     'draft' => 'Проверьте состав и отправьте запрос поставщику.', 'waiting' => 'Получите подтверждение количества и срока у поставщика.',
                     'confirmed' => 'Резерв подтверждён. Уточните срок хранения и организуйте получение.',

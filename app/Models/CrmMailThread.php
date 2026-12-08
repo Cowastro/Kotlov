@@ -173,6 +173,41 @@ class CrmMailThread extends Model
         return $this->hasOne(CrmMailMessage::class, 'thread_id')->latestOfMany();
     }
 
+    public function scopeWithPersonalUnreadCount(Builder $query, ?int $userId): Builder
+    {
+        return $query->withCount(['messages as personal_unread_count' => fn (Builder $messages): Builder => $messages
+            ->unreadFor($userId)]);
+    }
+
+    /**
+     * @param  list<int>  $displayedMessageIds
+     *  @return list<int>
+     */
+    public function recordOpenedMessages(int $userId, array $displayedMessageIds): array
+    {
+        if ($displayedMessageIds === []) {
+            return [];
+        }
+
+        $messages = $this->messages()->reorder()
+            ->whereKey($displayedMessageIds)
+            ->where('direction', 'incoming')
+            ->whereNotExists(CrmMailMessage::readReceiptQuery($userId))
+            ->orderBy('id')
+            ->get(['id', 'is_read']);
+
+        $openedAt = now();
+        foreach ($messages->chunk(500) as $chunk) {
+            DB::table('crm_mail_message_reads')->insertOrIgnore($chunk->map(fn (CrmMailMessage $message): array => [
+                'message_id' => $message->id,
+                'user_id' => $userId,
+                'opened_at' => $openedAt,
+            ])->all());
+        }
+
+        return $messages->where('is_read', false)->values()->modelKeys();
+    }
+
     public function refreshMessageSummary(): void
     {
         $latestMessage = $this->messages()
@@ -356,13 +391,21 @@ class CrmMailThread extends Model
         ])->save();
     }
 
-    public function takeFor(int $userId): void
+    public function takeFor(int $userId, bool $recordClaim = false): void
     {
-        DB::transaction(function () use ($userId): void {
+        DB::transaction(function () use ($userId, $recordClaim): void {
             $this->forceFill([
                 'assigned_user_id' => $userId,
                 'status' => 'in_progress',
             ])->save();
+
+            if ($recordClaim) {
+                DB::table('crm_mail_thread_claims')->insert([
+                    'thread_id' => $this->id,
+                    'user_id' => $userId,
+                    'claimed_at' => now(),
+                ]);
+            }
 
             $this->counterparty()
                 ->whereNull('responsible_user_id')

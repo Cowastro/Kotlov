@@ -54,15 +54,13 @@ class ViewCrmMailThread extends ViewRecord
                 ->refreshRecipientFromSupplier($this->record);
         }
 
-        $this->initiallyUnreadMessageIds = $this->record->messages()
-            ->where('direction', 'incoming')
-            ->where('is_read', false)
-            ->pluck('id')
-            ->map(fn (mixed $id): int => (int) $id)
-            ->all();
-
-        $this->record->messages()->where('direction', 'incoming')->update(['is_read' => true]);
-        $this->record->forceFill(['unread_count' => 0])->save();
+        $this->initiallyUnreadMessageIds = $this->record->recordOpenedMessages(
+            (int) auth()->id(),
+            $this->record->messages->modelKeys(),
+        );
+        if (auth()->user()?->isAdmin()) {
+            $this->record->messages->load('readers');
+        }
 
         if ($this->record->status === 'draft'
             && $this->record->supplier_order_request_id
@@ -509,7 +507,7 @@ class ViewCrmMailThread extends ViewRecord
             return;
         }
 
-        $this->record->takeFor((int) auth()->id());
+        $this->record->takeFor((int) auth()->id(), recordClaim: true);
         $this->refreshThreadForDisplay();
         Notification::make()->success()->title('Переписка взята в работу')->send();
     }
@@ -541,9 +539,7 @@ class ViewCrmMailThread extends ViewRecord
             'handled_at' => now(),
             'next_follow_up_at' => null,
             'follow_up_note' => null,
-            'unread_count' => 0,
         ]);
-        $this->record->messages()->where('direction', 'incoming')->update(['is_read' => true]);
         $this->refreshThreadForDisplay();
         Notification::make()->success()->title('Переписка пропущена и закрыта')->send();
     }
@@ -555,7 +551,8 @@ class ViewCrmMailThread extends ViewRecord
             'messages' => fn ($query) => $query
                 ->reorder()
                 ->orderByDesc('received_at')
-                ->orderByDesc('id'),
+                ->orderByDesc('id')
+                ->when(auth()->user()?->isAdmin(), fn ($query) => $query->with('readers')),
         ]);
     }
 

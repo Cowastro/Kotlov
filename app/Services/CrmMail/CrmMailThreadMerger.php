@@ -29,6 +29,7 @@ class CrmMailThreadMerger
 
         return DB::transaction(function () use ($source, $target): CrmMailThread {
             $source->messages()->update(['thread_id' => $target->id]);
+            DB::table('crm_mail_thread_claims')->where('thread_id', $source->id)->update(['thread_id' => $target->id]);
             $source->commercialDocuments()->update(['crm_mail_thread_id' => $target->id]);
 
             $target->forceFill([

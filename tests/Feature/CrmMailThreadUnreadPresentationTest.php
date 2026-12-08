@@ -3,6 +3,7 @@
 namespace Tests\Feature;
 
 use App\Filament\Resources\CrmMailThreads\CrmMailThreadResource;
+use App\Filament\Resources\CrmMailThreads\Pages\ListCrmMailThreads;
 use App\Filament\Resources\CrmMailThreads\Pages\ViewCrmMailThread;
 use App\Models\CrmMailbox;
 use App\Models\CrmMailMessage;
@@ -32,7 +33,9 @@ class CrmMailThreadUnreadPresentationTest extends TestCase
 
     public function test_unread_messages_remain_visually_marked_during_the_first_open(): void
     {
-        $manager = User::factory()->create(['role' => 'manager', 'is_active' => true]);
+        $manager = User::factory()->create(['name' => 'Первый читатель', 'role' => 'manager', 'is_active' => true]);
+        $second = User::factory()->create(['name' => 'Второй читатель', 'role' => 'manager', 'is_active' => true]);
+        $admin = User::factory()->create(['role' => 'admin', 'is_active' => true]);
         [$mailbox, $thread] = $this->mailThread();
 
         $read = $this->message($mailbox, $thread, 'Ранее прочитано', now()->subHour(), true);
@@ -43,11 +46,35 @@ class CrmMailThreadUnreadPresentationTest extends TestCase
             ->test(ViewCrmMailThread::class, ['record' => $thread->getRouteKey()])
             ->assertSet('initiallyUnreadMessageIds', [$unread->id])
             ->assertSee('Не прочитано')
-            ->assertSee('is-unread', false);
+            ->assertSee('is-unread', false)
+            ->assertDontSee('История работы с письмом')
+            ->call('takeThread');
 
-        $this->assertTrue($unread->fresh()->is_read);
+        $this->assertFalse($unread->fresh()->is_read);
         $this->assertTrue($read->fresh()->is_read);
-        $this->assertSame(0, $thread->fresh()->unread_count);
+        $this->assertSame(0, ListCrmMailThreads::messageBadgeCounts($mailbox->id)['unread']);
+        $this->assertSame(0, (int) CrmMailThreadResource::getEloquentQuery()->findOrFail($thread->id)->personal_unread_count);
+        $this->assertSame($manager->id, $thread->fresh()->assigned_user_id);
+
+        $new = $this->message($mailbox, $thread, 'Ответ после просмотра', now()->addSecond());
+        $this->assertSame(1, ListCrmMailThreads::messageBadgeCounts($mailbox->id)['unread']);
+
+        $this->actingAs($second);
+        $this->assertSame(2, ListCrmMailThreads::messageBadgeCounts($mailbox->id)['unread']);
+        $this->assertSame(2, (int) CrmMailThreadResource::getEloquentQuery()->findOrFail($thread->id)->personal_unread_count);
+        Livewire::actingAs($second)
+            ->test(ViewCrmMailThread::class, ['record' => $thread->getRouteKey()])
+            ->assertSet('initiallyUnreadMessageIds', [$unread->id, $new->id])
+            ->assertDontSee('Открывали:');
+        Livewire::test(ViewCrmMailThread::class, ['record' => $thread->getRouteKey()])
+            ->assertSet('initiallyUnreadMessageIds', []);
+
+        Livewire::actingAs($admin)
+            ->test(ViewCrmMailThread::class, ['record' => $thread->getRouteKey()])
+            ->assertSee('Открывали:')
+            ->assertSee($manager->name)
+            ->assertSee($second->name)
+            ->assertSee($manager->name.' · Взял в работу');
     }
 
     public function test_forwarded_message_is_shown_above_older_messages_without_reloading_page(): void
