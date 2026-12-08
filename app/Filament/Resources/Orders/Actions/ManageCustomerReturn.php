@@ -7,6 +7,7 @@ use App\Models\Order;
 use App\Models\OrderReturn;
 use App\Services\Orders\CustomerOrderReturns;
 use App\Services\Orders\CustomerReturnAccess;
+use App\Services\Orders\CustomerReturnReceipt;
 use App\Services\Orders\CustomerReturnSms;
 use App\Services\Shipping\EvropochtaRecipient;
 use App\Services\Shipping\EvropochtaShipmentException;
@@ -122,7 +123,7 @@ class ManageCustomerReturn
     public static function mark(string $next, string $label, string $from): Action
     {
         $fields = match ($next) {
-            'received' => [Checkbox::make('receipt_confirmed')->label('Товар фактически принят магазином')->accepted()->required()],
+            'received' => self::receiptFields(),
             'refunded' => [
                 Checkbox::make('refund_confirmed')->label('Бухгалтерия подтвердила возврат денег покупателю')->accepted()->required(),
                 TextInput::make('refund_amount')->label('Возвращено, BYN')->numeric()->minValue(0.01)->step(0.01)->required(),
@@ -133,12 +134,49 @@ class ManageCustomerReturn
 
         return self::action('markCustomerReturn'.ucfirst($next), $label, $from)
             ->color(in_array($next, ['rejected', 'closed'], true) ? 'gray' : 'primary')
-            ->fillForm(fn (Order $record): array => ['return_id' => $record->latestCustomerReturn?->id])
+            ->fillForm(fn (Order $record): array => ['return_id' => $record->latestCustomerReturn?->id, 'refund_amount' => $record->latestCustomerReturn?->receipt_refund_amount])
             ->schema([Hidden::make('return_id')->required()->rule('integer'), ...$fields])
             ->action(function (Order $record, array $data, CustomerOrderReturns $returns) use ($next, $label): void {
                 $returns->resolve($record, (int) $data['return_id'], $next, $data, auth()->id());
                 self::refresh($record, $label);
             });
+    }
+
+    public static function receipt(): Action
+    {
+        return self::action('createCustomerReturnReceipt', 'Оформить акт приёма', 'received')
+            ->visible(fn (Order $record): bool => $record->latestCustomerReturn?->status === 'received'
+                && ! $record->latestCustomerReturn->receipt_path)
+            ->modalDescription('Для ранее принятого товара: сохраните акт перед отметкой о выплате. Дата фактического приёма останется прежней.')
+            ->fillForm(fn (Order $record): array => ['return_id' => $record->latestCustomerReturn?->id])
+            ->schema([Hidden::make('return_id')->required()->rule('integer'), ...self::receiptFields()])
+            ->action(function (Order $record, array $data, CustomerReturnReceipt $receipts): void {
+                $receipts->record($record, (int) $data['return_id'], $data, auth()->id(), receive: false);
+                self::refresh($record, 'Акт приёма сохранён');
+            });
+    }
+
+    public static function instructions(): Action
+    {
+        return Action::make('customerReturnInstructions')->label('Как оформить возврат')
+            ->icon('heroicon-o-book-open')
+            ->authorize(fn (Order $record): bool => OrderResource::canEdit($record))
+            ->modalHeading('Инструкция менеджеру: возврат товара')
+            ->modalContent(fn () => view('filament.resources.orders.customer-return-instructions'))
+            ->modalSubmitAction(false)->modalCancelActionLabel('Закрыть');
+    }
+
+    private static function receiptFields(): array
+    {
+        return [
+            Checkbox::make('receipt_confirmed')->label('Все товары из заявки фактически приняты и осмотрены')->accepted()->required(),
+            Textarea::make('receipt_notes')->label('Состояние, комплектность, серийные номера и основание суммы')
+                ->helperText('Укажите результат осмотра и расчёт суммы, включая согласованные расходы. Если количество отличается от заявки, сначала разберите расхождение.')
+                ->required()->maxLength(1500),
+            TextInput::make('receipt_refund_amount')->label('Согласовано к возврату, BYN')
+                ->helperText('Сохранится в акте. Ноль — если возврат денег не согласован. Кнопка не перечисляет деньги.')
+                ->numeric()->minValue(0)->step(0.01)->required(),
+        ];
     }
 
     private static function action(string $name, string $label, string $from): Action

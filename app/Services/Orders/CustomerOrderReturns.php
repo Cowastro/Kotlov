@@ -12,8 +12,8 @@ use App\Services\Shipping\EvropochtaShipmentException;
 use Filament\Actions\Action;
 use Filament\Notifications\Notification;
 use Illuminate\Database\Eloquent\Collection;
-use Illuminate\Support\Facades\DB;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
 use RuntimeException;
 
@@ -217,10 +217,15 @@ class CustomerOrderReturns
 
     public function resolve(Order $order, int $requestId, string $next, array $data, int $actor): void
     {
+        if ($next === 'received') {
+            app(CustomerReturnReceipt::class)->record($order, $requestId, $data, $actor);
+
+            return;
+        }
+
         DB::transaction(function () use ($order, $requestId, $next, $data, $actor): void {
             $order = Order::query()->lockForUpdate()->findOrFail($order->id);
             $request = $this->lockedRequest($order, $requestId, match ($next) {
-                'received' => 'ready',
                 'refunded', 'closed' => 'received',
                 'rejected' => 'requested',
             });
@@ -228,14 +233,12 @@ class CustomerOrderReturns
                 throw ValidationException::withMessages(['resolution' => 'Сначала получите результат предыдущего оформления в Европочте.']);
             }
 
-            if ($next === 'received') {
-                $request->update(['status' => $next, 'received_at' => now(), 'received_by' => $actor]);
-
-                return;
-            }
-
             $changes = ['status' => $next, 'closed_at' => now(), 'closed_by' => $actor, 'resolution' => $data['resolution'] ?? null];
             if ($next === 'refunded') {
+                app(CustomerReturnReceipt::class)->contents($order, $request);
+                if (round((float) ($data['refund_amount'] ?? 0), 2) !== round((float) $request->receipt_refund_amount, 2)) {
+                    throw ValidationException::withMessages(['refund_amount' => 'Сумма выплаты должна совпадать с суммой сохранённого акта.']);
+                }
                 $alreadyRefunded = (float) $order->customerReturns()->where('status', 'refunded')->sum('refund_amount');
                 $amount = round((float) $data['refund_amount'], 2);
                 if ($amount <= 0 || $amount > round((float) $order->total - $alreadyRefunded, 2)) {

@@ -170,6 +170,9 @@ Route::get('/admin/orders/{order}/evropochta-label/{format}', \App\Http\Controll
 Route::get('/admin/orders/{order}/returns/{return}/label', [AccountOrderController::class, 'returnLabel'])
     ->whereNumber(['order', 'return'])->middleware(['auth', 'throttle:12,1'])->name('admin.orders.returns.label');
 
+Route::get('/admin/orders/{order}/returns/{return}/receipt', \App\Http\Controllers\CustomerReturnReceiptController::class)
+    ->whereNumber(['order', 'return'])->middleware(['auth', 'throttle:12,1'])->name('admin.orders.returns.receipt');
+
 // Внутренние релизы: список для сотрудников, релиз — по ссылке на 48 часов без входа.
 Route::get('/admin/releases', [ReleaseNotesController::class, 'index'])
     ->name('admin.releases.index');

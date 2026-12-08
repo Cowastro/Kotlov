@@ -11,9 +11,12 @@ use Filament\Actions\Testing\TestAction;
 use Filament\Facades\Filament;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\Client\Request;
+use Illuminate\Mail\Message;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Mail;
+use Illuminate\Support\Facades\Storage;
 use Livewire\Livewire;
+use Symfony\Component\Mime\Email;
 use Tests\TestCase;
 
 class CustomerOrderReturnTest extends TestCase
@@ -26,6 +29,7 @@ class CustomerOrderReturnTest extends TestCase
 
     public function test_customer_to_manager_return_workflow_keeps_the_outgoing_shipment_and_payment_intact(): void
     {
+        Storage::fake('local');
         config(['services.evropochta.token' => 'fake-token', 'services.evropochta.checkout_origin' => 612]);
         Http::preventStrayRequests();
         Http::fake([
@@ -83,7 +87,7 @@ class CustomerOrderReturnTest extends TestCase
 
         $page = Livewire::actingAs($manager)->test(ViewOrder::class, ['record' => $order->id]);
         $page->callAction(TestAction::make('markCustomerReturnReceived')->schemaComponent('customerReturnActions', 'infolist'),
-            ['receipt_confirmed' => true])->assertHasNoActionErrors();
+            ['receipt_confirmed' => true, 'receipt_notes' => 'Комплект полный, без следов использования. Возврат одной позиции по цене заказа.', 'receipt_refund_amount' => 75])->assertHasNoActionErrors();
         $page->callAction(TestAction::make('markCustomerReturnRefunded')->schemaComponent('customerReturnActions', 'infolist'),
             ['refund_confirmed' => true, 'refund_amount' => 75, 'refund_reference' => 'TEST-PAYOUT-1'])
             ->assertHasNoActionErrors();
@@ -177,7 +181,7 @@ class CustomerOrderReturnTest extends TestCase
         Mail::shouldReceive('raw')->once()->withArgs(function (string $body, callable $configure) use (&$link): bool {
             preg_match('~https?://\S+~', $body, $matches);
             $link = $matches[0] ?? null;
-            $message = new \Illuminate\Mail\Message(new \Symfony\Component\Mime\Email);
+            $message = new Message(new Email);
             $configure($message);
 
             return $message->getSymfonyMessage()->getTo()[0]->getAddress() === 'return@example.test';

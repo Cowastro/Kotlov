@@ -220,11 +220,13 @@ class OrderInfolist
                                 ->visible(fn (Order $record): bool => $record->latestCustomerReturn !== null)
                                 ->view('filament.resources.orders.customer-returns'),
                             Actions::make([
+                                ManageCustomerReturn::instructions(),
                                 ManageCustomerReturn::shareLink(),
                                 ManageCustomerReturn::sendLink(),
                                 ManageCustomerReturn::issueLabel(),
                                 ManageCustomerReturn::mark('rejected', 'Отклонить заявку', 'requested'),
                                 ManageCustomerReturn::mark('received', 'Подтвердить приём товара', 'ready'),
+                                ManageCustomerReturn::receipt(),
                                 ManageCustomerReturn::bankDetails(),
                                 ManageCustomerReturn::mark('refunded', 'Отметить выплату', 'received'),
                                 ManageCustomerReturn::mark('closed', 'Закрыть без выплаты', 'received'),
