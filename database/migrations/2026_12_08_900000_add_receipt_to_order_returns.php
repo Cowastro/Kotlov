@@ -9,6 +9,7 @@ return new class extends Migration
     public function up(): void
     {
         Schema::table('order_returns', function (Blueprint $table): void {
+            $table->json('receipt_seller')->nullable();
             $table->string('receipt_path')->nullable();
             $table->string('receipt_sha256', 64)->nullable();
             $table->decimal('receipt_refund_amount', 12, 2)->nullable();
@@ -21,7 +22,7 @@ return new class extends Migration
     {
         Schema::table('order_returns', function (Blueprint $table): void {
             $table->dropConstrainedForeignId('receipt_created_by');
-            $table->dropColumn(['receipt_path', 'receipt_sha256', 'receipt_refund_amount', 'receipt_created_at']);
+            $table->dropColumn(['receipt_path', 'receipt_sha256', 'receipt_refund_amount', 'receipt_created_at', 'receipt_seller']);
         });
     }
 };

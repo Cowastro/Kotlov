@@ -3,6 +3,7 @@
 namespace Tests\Feature;
 
 use App\Filament\Resources\Orders\Pages\ViewOrder;
+use App\Models\OneCOrderProfile;
 use App\Models\Order;
 use App\Models\User;
 use App\Services\Orders\CustomerReturnAccess;
@@ -246,7 +247,11 @@ class CustomerOrderReturnTest extends TestCase
             'delivery_type' => 'evropochta', 'payment_type' => 'evropochta_cod', 'payment_status' => 'paid',
             'subtotal' => 150, 'total' => 158, 'delivery_price' => 8,
         ]);
-        $order->forceFill(['evropochta_tracking_number' => 'BY000000000011'])->save();
+        $profile = OneCOrderProfile::query()->create([
+            'name' => 'Тестовая розница', 'document' => 'customer', 'customer_mode' => 'retail',
+            'header' => ['Организация_Key' => '6e310ed3-97e4-11e9-b722-1c1b0d1de7c2'],
+        ]);
+        $order->forceFill(['evropochta_tracking_number' => 'BY000000000011', 'onec_profile_id' => $profile->id])->save();
         $order->items()->create(['product_name' => 'Датчик', 'price' => 75, 'quantity' => 2, 'total' => 150]);
 
         return [$order, $customer];

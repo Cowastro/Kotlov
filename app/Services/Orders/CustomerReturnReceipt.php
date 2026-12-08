@@ -39,9 +39,10 @@ class CustomerReturnReceipt
                 }
                 $staff = User::query()->findOrFail($actor);
                 app(OrderManagerAccess::class)->assertCanManage($order, $staff);
+                $seller = app(CustomerReturnSeller::class)->resolve($order);
                 $at = now();
                 $pdf = $this->pdf([
-                    'seller' => config('legal.seller'), 'order' => $order, 'return' => $return,
+                    'seller' => $seller, 'order' => $order, 'return' => $return,
                     'notes' => $data['receipt_notes'], 'amount' => $amount,
                     'receivedAt' => $receive ? $at : $return->received_at,
                     'receivedBy' => $receive ? $staff->name : User::find($return->received_by)?->name,
@@ -53,7 +54,7 @@ class CustomerReturnReceipt
                 }
                 $changes = [
                     'receipt_path' => $path, 'receipt_sha256' => hash('sha256', $pdf),
-                    'receipt_refund_amount' => $amount, 'receipt_created_at' => $at, 'receipt_created_by' => $actor,
+                    'receipt_refund_amount' => $amount, 'receipt_seller' => $seller, 'receipt_created_at' => $at, 'receipt_created_by' => $actor,
                 ];
                 if ($receive) {
                     $changes += ['status' => 'received', 'received_at' => $at, 'received_by' => $actor];

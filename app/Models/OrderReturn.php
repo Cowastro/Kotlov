@@ -21,7 +21,7 @@ class OrderReturn extends Model
         'status', 'items', 'reason', 'refund_bank_details', 'branch_id', 'branch_label', 'tracking_number', 'label_signature', 'shop_pays_shipping',
         'approved_at', 'approved_by', 'received_at', 'received_by', 'refund_amount', 'refund_reference',
         'closed_at', 'closed_by', 'resolution',
-        'receipt_path', 'receipt_sha256', 'receipt_refund_amount', 'receipt_created_at', 'receipt_created_by',
+        'receipt_path', 'receipt_sha256', 'receipt_refund_amount', 'receipt_created_at', 'receipt_created_by', 'receipt_seller',
     ];
 
     protected $hidden = ['label_signature', 'refund_reference', 'refund_bank_details', 'receipt_path', 'receipt_sha256'];
@@ -29,6 +29,7 @@ class OrderReturn extends Model
     protected $casts = [
         'items' => 'array',
         'receipt_refund_amount' => 'decimal:2',
+        'receipt_seller' => 'array',
         'receipt_created_at' => 'datetime',
         'refund_bank_details' => 'encrypted:array',
         'shop_pays_shipping' => 'boolean',

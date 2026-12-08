@@ -14,6 +14,7 @@
                 @endif
             @endif
             @if ($returnRequest->receipt_path)
+                <p>Продавец по акту: {{ $returnRequest->receipt_seller['short_name'] ?? 'не указан' }} · УНП {{ $returnRequest->receipt_seller['unp'] ?? '—' }}.</p>
                 <p>Акт ВТ-{{ $returnRequest->id }} сохранён {{ $returnRequest->receipt_created_at?->format('d.m.Y H:i') }}.
                     Согласовано к возврату {{ number_format((float) $returnRequest->receipt_refund_amount, 2, ',', ' ') }} BYN.</p>
                 <a class="text-primary-500 underline" href="{{ route('admin.orders.returns.receipt', [$getRecord(), $returnRequest]) }}">Скачать акт приёма товара (PDF)</a>

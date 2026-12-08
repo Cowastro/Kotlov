@@ -2,6 +2,8 @@
 
 namespace Tests\Feature;
 
+use App\Models\OneCAgentTask;
+use App\Models\OneCOrderProfile;
 use App\Models\Order;
 use App\Models\User;
 use App\Services\Orders\CustomerOrderReturns;
@@ -35,6 +37,7 @@ class CustomerReturnReceiptTest extends TestCase
         $this->assertStringStartsWith('%PDF-', $pdf);
         $this->assertSame('received', $return->status);
         $this->assertSame('75.00', $return->receipt_refund_amount);
+        $this->assertSame('193265863', $return->receipt_seller['unp']);
         $this->assertSame(hash('sha256', $pdf), $return->receipt_sha256);
         $this->assertArrayNotHasKey('receipt_path', $return->toArray());
         $order->update(['customer_name' => 'Изменено после приёма']);
@@ -166,6 +169,52 @@ class CustomerReturnReceiptTest extends TestCase
         }
     }
 
+    public function test_successful_sale_task_determines_seller_even_if_current_profile_changed(): void
+    {
+        [$order, $return, $manager] = $this->fixture();
+        OneCAgentTask::query()->create([
+            'type' => 'onec_order', 'title' => 'Тестовая задача продажи', 'subject_type' => $order->getMorphClass(), 'subject_id' => $order->id,
+            'status' => 'done', 'payload' => ['body' => ['Организация_Key' => '6e310ed3-97e4-11e9-b722-1c1b0d1de7c2']],
+        ]);
+        OneCOrderProfile::findOrFail($order->onec_profile_id)->update([
+            'header' => ['Организация_Key' => 'c5322188-0f48-11e9-bad6-1c1b0d1de7c2'],
+        ]);
+        app(CustomerReturnReceipt::class)->record($order, $return->id, $this->data(), $manager->id);
+        $return->refresh();
+        $this->assertSame('193265863', $return->receipt_seller['unp']);
+        $this->assertStringStartsWith('task:', $return->receipt_seller['source']);
+        $before = $return->receipt_seller;
+        OneCOrderProfile::findOrFail($order->onec_profile_id)->delete();
+        $this->assertSame($before, $return->fresh()->receipt_seller);
+    }
+
+    public function test_sanbusinessgroup_sale_keeps_its_own_seller(): void
+    {
+        [$order, $return, $manager] = $this->fixture();
+        OneCOrderProfile::findOrFail($order->onec_profile_id)->update([
+            'header' => ['Организация_Key' => 'c5322188-0f48-11e9-bad6-1c1b0d1de7c2'],
+        ]);
+        app(CustomerReturnReceipt::class)->record($order, $return->id, $this->data(), $manager->id);
+        $this->assertSame('191355768', $return->fresh()->receipt_seller['unp']);
+    }
+
+    public function test_unknown_seller_blocks_receipt_instead_of_substituting_common_requisites(): void
+    {
+        [$order, $return, $manager] = $this->fixture();
+        OneCAgentTask::query()->create([
+            'type' => 'onec_order', 'title' => 'Тестовая задача продажи', 'subject_type' => $order->getMorphClass(), 'subject_id' => $order->id,
+            'status' => 'done', 'payload' => ['body' => ['Организация_Key' => '11111111-1111-1111-1111-111111111111']],
+        ]);
+        $this->expectException(ValidationException::class);
+        try {
+            app(CustomerReturnReceipt::class)->record($order, $return->id, $this->data(), $manager->id);
+        } finally {
+            $this->assertSame('ready', $return->fresh()->status);
+            $this->assertNull($return->receipt_path);
+            $this->assertSame([], Storage::disk('local')->allFiles('order-return-documents'));
+        }
+    }
+
     private function data(): array
     {
         return ['receipt_confirmed' => true, 'receipt_notes' => 'Полный комплект, без повреждений. Одна позиция по цене заказа.', 'receipt_refund_amount' => 75];
@@ -180,6 +229,11 @@ class CustomerReturnReceiptTest extends TestCase
             'delivery_type' => 'evropochta', 'payment_type' => 'evropochta_cod', 'payment_status' => 'paid',
             'subtotal' => 75, 'total' => 75, 'delivery_price' => 0, 'manager_id' => $manager->id,
         ]);
+        $profile = OneCOrderProfile::query()->create([
+            'name' => 'Тестовая розница', 'document' => 'customer', 'customer_mode' => 'retail',
+            'header' => ['Организация_Key' => '6e310ed3-97e4-11e9-b722-1c1b0d1de7c2'],
+        ]);
+        $order->forceFill(['onec_profile_id' => $profile->id])->saveQuietly();
         $return = $order->customerReturns()->create([
             'status' => 'ready', 'items' => [['id' => 1, 'name' => 'Тестовый датчик', 'quantity' => 1]],
             'reason' => 'Не подошёл', 'tracking_number' => 'BY'.str_pad((string) $order->id, 12, '0', STR_PAD_LEFT),

@@ -8,6 +8,7 @@ use App\Models\OrderReturn;
 use App\Services\Orders\CustomerOrderReturns;
 use App\Services\Orders\CustomerReturnAccess;
 use App\Services\Orders\CustomerReturnReceipt;
+use App\Services\Orders\CustomerReturnSeller;
 use App\Services\Orders\CustomerReturnSms;
 use App\Services\Shipping\EvropochtaRecipient;
 use App\Services\Shipping\EvropochtaShipmentException;
@@ -134,6 +135,11 @@ class ManageCustomerReturn
 
         return self::action('markCustomerReturn'.ucfirst($next), $label, $from)
             ->color(in_array($next, ['rejected', 'closed'], true) ? 'gray' : 'primary')
+            ->modalDescription(fn (Order $record): ?string => match ($next) {
+                'received' => app(CustomerReturnSeller::class)->description($record),
+                'refunded' => 'Продавец по сохранённому акту: '.($record->latestCustomerReturn?->receipt_seller['short_name'] ?? 'акт ещё не оформлен').'. Бухгалтерия сверяет плательщика с исходной оплатой.',
+                default => null,
+            })
             ->fillForm(fn (Order $record): array => ['return_id' => $record->latestCustomerReturn?->id, 'refund_amount' => $record->latestCustomerReturn?->receipt_refund_amount])
             ->schema([Hidden::make('return_id')->required()->rule('integer'), ...$fields])
             ->action(function (Order $record, array $data, CustomerOrderReturns $returns) use ($next, $label): void {
@@ -147,7 +153,7 @@ class ManageCustomerReturn
         return self::action('createCustomerReturnReceipt', 'Оформить акт приёма', 'received')
             ->visible(fn (Order $record): bool => $record->latestCustomerReturn?->status === 'received'
                 && ! $record->latestCustomerReturn->receipt_path)
-            ->modalDescription('Для ранее принятого товара: сохраните акт перед отметкой о выплате. Дата фактического приёма останется прежней.')
+            ->modalDescription(fn (Order $record): string => app(CustomerReturnSeller::class)->description($record).' Для ранее принятого товара дата фактического приёма останется прежней.')
             ->fillForm(fn (Order $record): array => ['return_id' => $record->latestCustomerReturn?->id])
             ->schema([Hidden::make('return_id')->required()->rule('integer'), ...self::receiptFields()])
             ->action(function (Order $record, array $data, CustomerReturnReceipt $receipts): void {
