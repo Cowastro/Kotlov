@@ -89,8 +89,7 @@ class CrmMailThreadResource extends Resource
     {
         $count = CrmMailMessage::query()
             ->visibleTo(auth()->user())
-            ->where('direction', 'incoming')
-            ->where('is_read', false)
+            ->unreadFor(auth()->id())
             ->whereHas('thread', fn (Builder $query): Builder => $query
                 ->whereNotIn('status', ['draft', 'spam', 'closed']))
             ->count();
@@ -113,7 +112,7 @@ class CrmMailThreadResource extends Resource
                 ->orderByDesc('id'),
             'latestMessage', 'commercialDocuments', 'supplierOrderRequest.order',
             'supplierOrderRequest.supplier.crmCounterparty', 'product', 'supplier',
-        ])->visibleTo(auth()->user());
+        ])->visibleTo(auth()->user())->withPersonalUnreadCount(auth()->id());
     }
 
     public static function getRecordRouteBindingEloquentQuery(): Builder
@@ -242,6 +241,12 @@ class CrmMailThreadResource extends Resource
                         : null)
                     ->placeholder('Не зафиксирован'),
             ]),
+            Section::make('История работы с письмом')
+                ->visible(fn (): bool => auth()->user()?->isAdmin() === true)
+                ->schema([
+                    ViewEntry::make('work_history')->hiddenLabel()
+                        ->view('filament.crm-mail.work-history'),
+                ]),
             Section::make('Переписка')
                 ->extraAttributes(['class' => 'crm-mail-conversation'])
                 ->description('Входящие и ответы сотрудников собраны в одной цепочке.')
@@ -259,6 +264,7 @@ class CrmMailThreadResource extends Resource
                                     'originalHtml' => $preview->originalHtml($record),
                                     'wasUnread' => $livewire instanceof ViewCrmMailThread
                                         && in_array((int) $record->id, $livewire->initiallyUnreadMessageIds, true),
+                                    'readers' => auth()->user()?->isAdmin() ? $record->readers : collect(),
                                     'isLatestMessage' => $livewire instanceof ViewCrmMailThread
                                         && (int) $livewire->getRecord()->messages->first()?->id === (int) $record->id,
                                     'canTakeThread' => $livewire instanceof ViewCrmMailThread
@@ -291,23 +297,23 @@ class CrmMailThreadResource extends Resource
                     ->description(fn (CrmMailThread $record): string => static::mailReadLabel($record))
                     ->icon(fn (CrmMailThread $record): string => static::mailReadIcon($record))
                     ->color(fn (CrmMailThread $record): string => static::mailReadColor($record))
-                    ->weight(fn (CrmMailThread $record): string => $record->unread_count > 0 ? 'bold' : 'medium')
+                    ->weight(fn (CrmMailThread $record): string => static::unreadCount($record) > 0 ? 'bold' : 'medium')
                     ->width('8.5rem')
                     ->grow(false)
                     ->sortable(),
                 TextColumn::make('participant_name')
                     ->label('Отправитель')
-                    ->weight(fn (CrmMailThread $record): string => $record->unread_count > 0 ? 'bold' : 'medium')
+                    ->weight(fn (CrmMailThread $record): string => static::unreadCount($record) > 0 ? 'bold' : 'medium')
                     ->limit(30)
                     ->tooltip(fn (CrmMailThread $record): ?string => $record->participant_name)
                     ->description(fn (CrmMailThread $record): string => $record->participant_email)
                     ->width('11.5rem')
                     ->grow(false),
                 TextColumn::make('subject')->label('Последняя тема')->limit(80)->wrap()
-                    ->weight(fn (CrmMailThread $record): string => $record->unread_count > 0 ? 'bold' : 'medium')
+                    ->weight(fn (CrmMailThread $record): string => static::unreadCount($record) > 0 ? 'bold' : 'medium')
                     ->description(fn (CrmMailThread $record): HtmlString => new HtmlString(
-                        ($record->unread_count > 0
-                            ? '<span class="crm-mail-unread-label">Не прочитано · '.(int) $record->unread_count.'</span> · '
+                        (static::unreadCount($record) > 0
+                            ? '<span class="crm-mail-unread-label">Не прочитано · '.static::unreadCount($record).'</span> · '
                             : '').(int) $record->messages_count.' писем'
                     ))
                     ->icon(fn (CrmMailThread $record): ?string => filled($record->manager_note)
@@ -631,7 +637,7 @@ class CrmMailThreadResource extends Resource
                         ->visible(fn (CrmMailThread $record): bool => ! $record->trashed()
                             && $record->status !== 'draft'
                             && ($record->assigned_user_id !== auth()->id() || $record->status === 'new'))
-                        ->action(fn (CrmMailThread $record) => $record->takeFor((int) auth()->id())),
+                        ->action(fn (CrmMailThread $record) => $record->takeFor((int) auth()->id(), recordClaim: true)),
                     Action::make('mark_potential_deal')
                         ->label('В потенциальные сделки')
                         ->icon('heroicon-o-currency-dollar')
@@ -913,6 +919,11 @@ class CrmMailThreadResource extends Resource
             : null;
     }
 
+    private static function unreadCount(CrmMailThread $record): int
+    {
+        return (int) ($record->personal_unread_count ?? $record->unread_count);
+    }
+
     public static function mailReadLabel(CrmMailThread $record): string
     {
         $direction = match ($record->latestMessage?->direction) {
@@ -922,10 +933,10 @@ class CrmMailThreadResource extends Resource
             default => null,
         };
 
-        if ($record->unread_count > 0) {
+        if ($count = static::unreadCount($record)) {
             return $direction
-                ? $direction.' · непрочитано: '.$record->unread_count
-                : 'Непрочитано: '.$record->unread_count;
+                ? $direction.' · непрочитано: '.$count
+                : 'Непрочитано: '.$count;
         }
 
         if ($direction) {
@@ -941,7 +952,7 @@ class CrmMailThreadResource extends Resource
 
     public static function mailReadIcon(CrmMailThread $record): string
     {
-        if ($record->unread_count > 0) {
+        if (static::unreadCount($record) > 0) {
             return 'heroicon-o-envelope';
         }
 
@@ -952,7 +963,7 @@ class CrmMailThreadResource extends Resource
 
     public static function mailReadColor(CrmMailThread $record): string
     {
-        if ($record->unread_count > 0) {
+        if (static::unreadCount($record) > 0) {
             return 'warning';
         }
 
@@ -965,7 +976,7 @@ class CrmMailThreadResource extends Resource
 
     public static function mailRowClasses(CrmMailThread $record): string
     {
-        if ($record->unread_count > 0) {
+        if (static::unreadCount($record) > 0) {
             return 'crm-mail-row-unread bg-warning-50 dark:bg-warning-950/40';
         }
 
