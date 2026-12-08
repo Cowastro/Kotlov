@@ -84,27 +84,103 @@ final class AssistantWorkflow
         return $case;
     }
 
-    private function prepare(int $caseId, CrmMailMessage $message): void
+    /** Explicit single-card operation. Normal queue deliveries still skip processed input. */
+    public function reanalyseDescription(int $threadId, int $expectedVersion, int $expectedMessageId, User $actor): OfficeAssistantCase
+    {
+        $eventKey = 'manual-description:'.$threadId.':'.$expectedVersion.':'.$expectedMessageId;
+        [$case, $message] = DB::transaction(function () use ($threadId, $expectedVersion, $expectedMessageId, $actor, $eventKey) {
+            $thread = CrmMailThread::withTrashed()->lockForUpdate()->find($threadId);
+            $case = OfficeAssistantCase::where('mail_thread_id', $threadId)->lockForUpdate()->first();
+            if (! $thread || ! $case || ! $this->reanalysisAccess($case, $thread, $actor->fresh())) {
+                throw new RuntimeException('Повторный разбор недоступен: проверьте доступ, владельца, состояние заявки и паузу пилота.');
+            }
+            // A replay of this exact human operation returns its result without touching ownership or drafts.
+            if (DB::table('office_assistant_events')->where('event_key', $eventKey)->exists()) {
+                return [$case, null];
+            }
+            if (! $this->manualReviewAvailable($case) || (int) $case->version !== $expectedVersion || (int) $case->processed_message_id !== $expectedMessageId) {
+                throw new RuntimeException('Карточка изменилась или уже есть подготовленные документы. Обновите заявку.');
+            }
+            $latest = $thread->messages()->where('direction', 'incoming')->reorder()->latest('id')->value('id');
+            if ((int) $latest !== $expectedMessageId) {
+                throw new RuntimeException('Появилось новое письмо. Обновите карточку перед повторным разбором.');
+            }
+
+            return [$case, CrmMailMessage::where('thread_id', $threadId)->where('direction', 'incoming')->findOrFail($expectedMessageId)];
+        }, 3);
+        if ($message) {
+            $this->prepare($case->id, $message, ['version' => $expectedVersion, 'actor_id' => $actor->id, 'event_key' => $eventKey]);
+            if (! DB::table('office_assistant_events')->where('event_key', $eventKey)->exists()) {
+                throw new RuntimeException('Карточка изменилась во время разбора. Результат не сохранён. Обновите заявку.');
+            }
+        }
+
+        return $case->fresh();
+    }
+
+    public function canReanalyseDescription(CrmMailThread $thread, User $actor): bool
+    {
+        $case = OfficeAssistantCase::where('mail_thread_id', $thread->id)->first();
+
+        return $case && $this->reanalysisAccess($case, $thread, $actor) && $this->manualReviewAvailable($case);
+    }
+
+    private function reanalysisAccess(OfficeAssistantCase $case, CrmMailThread $thread, ?User $actor): bool
+    {
+        return $actor?->is_active && $actor->isManager() && $thread->mailbox?->isVisibleTo($actor)
+            && $this->ownership->owned($case, $thread)
+            && ! $thread->order_id && ! $thread->supplier_order_request_id && ! $thread->commercialDocuments()->exists()
+            && User::whereKey($case->assistant_id)->where('service_key', AssistantOwnership::SERVICE_KEY)->where('is_active', false)->where('role', 'client')->exists();
+    }
+
+    private function manualReviewAvailable(OfficeAssistantCase $case): bool
+    {
+        return $case->state === 'manager_decision' && $case->processed_message_id
+            && ! $case->drafts()->where(fn ($q) => $q->where('state', '!=', 'superseded')->orWhereNotNull('mail_thread_id')->orWhereNotNull('approved_at'))->exists();
+    }
+
+    private function mayPrepare(OfficeAssistantCase $case, CrmMailThread $thread, CrmMailMessage $message, ?array $manual): bool
+    {
+        if (! $this->ownership->owned($case, $thread)) {
+            return false;
+        }
+        if (! $manual) {
+            return ($case->processed_message_id ?? 0) < $message->id;
+        }
+
+        return $this->reanalysisAccess($case, $thread, User::find($manual['actor_id'])) && $this->manualReviewAvailable($case)
+            && (int) $case->version === $manual['version'] && (int) $case->processed_message_id === $message->id;
+    }
+
+    private function prepare(int $caseId, CrmMailMessage $message, ?array $manual = null): void
     {
         $case = OfficeAssistantCase::find($caseId);
-        if (! $case || ! $this->ownership->owned($case, $case->thread) || ($case->processed_message_id ?? 0) >= $message->id) {
+        if (! $case || ! $this->mayPrepare($case, $case->thread, $message, $manual)) {
             return;
         }
+        $description = null;
+        $text = '';
         try {
-            $text = $this->input->read($message);
-            $lines = $this->catalog->lines($text);
+            $sources = $this->input->sources($message);
+            $description = app(AssistantDescriptionRequest::class)->analyse($sources);
+            $goods = array_filter($sources['attachments'], fn ($file, $index) => $description['documents'][$index]['role'] !== 'buyer_details', ARRAY_FILTER_USE_BOTH);
+            $text = implode("\n", [$sources['body'], ...array_column($goods, 'text')]);
+            $lines = $manual ? [] : $this->catalog->lines($text);
             $error = null;
         } catch (\Throwable $e) {
-            $text = '';
             $lines = [];
             $error = $e instanceof RuntimeException && preg_match('/^[a-z_]+$/D', $e->getMessage()) ? $e->getMessage() : 'analysis_requires_review';
         }
-        DB::transaction(function () use ($caseId, $message, $text, $lines, $error) {
+        $descriptive = $description && ($manual || in_array($error, ['line_format_requires_review', 'exact_sku_and_quantity_required'], true));
+        if ($descriptive) {
+            $error = $description['issues'] ? 'description_requires_review' : null;
+        }
+        DB::transaction(function () use ($caseId, $message, $text, $lines, $error, $description, $descriptive, $manual) {
             // Every write, including drafts, is gated by fresh ownership under lock.
             $case = OfficeAssistantCase::findOrFail($caseId);
             $thread = CrmMailThread::withTrashed()->lockForUpdate()->findOrFail($case->mail_thread_id);
             $case = OfficeAssistantCase::lockForUpdate()->findOrFail($caseId);
-            if (! $this->ownership->owned($case, $thread) || ($case->processed_message_id ?? 0) >= $message->id) {
+            if (! $this->mayPrepare($case, $thread, $message, $manual)) {
                 return;
             }
             $latest = $thread->messages()->where('direction', 'incoming')->reorder()->latest('id')->value('id');
@@ -113,10 +189,20 @@ final class AssistantWorkflow
             }
             $version = $case->processed_message_id ? $case->version + 1 : $case->version;
             $case->drafts()->whereIn('state', ['review', 'mail_draft'])->update(['state' => 'superseded', 'updated_at' => now()]);
-            $case->update(['version' => $version, 'processed_message_id' => $message->id, 'input_hash' => hash('sha256', $text), 'attempts' => $case->attempts + 1, 'last_error' => $error, 'state' => $error ? 'manager_decision' : 'in_progress', 'payload' => ['lines' => $lines, 'input_message_id' => $message->id], 'next_control_at' => now()->addDay()]);
+            $case->update(['version' => $version, 'processed_message_id' => $message->id, 'input_hash' => hash('sha256', $text), 'attempts' => $case->attempts + 1, 'last_error' => $error, 'state' => $error ? 'manager_decision' : 'in_progress', 'payload' => ['lines' => $lines, 'input_message_id' => $message->id, 'documents' => $description['documents'] ?? [], 'review_questions' => $descriptive ? $description['issues'] : []], 'next_control_at' => now()->addDay()]);
             $this->event($case, 'input:'.$case->id.':'.$message->id, 'input_prepared', ['message_id' => $message->id, 'version' => $version, 'error' => $error]);
+            if ($manual) {
+                $this->event($case, $manual['event_key'], 'manual_description_reanalysis', ['message_id' => $message->id, 'previous_version' => $manual['version'], 'version' => $version, 'error' => $error], $manual['actor_id']);
+            }
             if ($error) {
                 DB::table('crm_mail_threads')->where('id', $thread->id)->where('assigned_user_id', $case->assistant_id)->update(['follow_up_note' => 'Нужно решение менеджера по исходным данным', 'next_follow_up_at' => now()->addDay(), 'updated_at' => now()]);
+
+                return;
+            }
+            if ($descriptive) {
+                $this->draft($case, 'supplier:description', 'supplier_request', app(AssistantDescriptionRequest::class)->draft($description['request'], $thread->id, $case->id, $version));
+                $case->update(['state' => 'supplier_review']);
+                DB::table('crm_mail_threads')->where('id', $thread->id)->where('assigned_user_id', $case->assistant_id)->update(['follow_up_note' => 'Проверить внутренний запрос по описанию и выбрать поставщика', 'next_follow_up_at' => now()->addDay(), 'updated_at' => now()]);
 
                 return;
             }
@@ -169,6 +255,19 @@ final class AssistantWorkflow
             $reply = $this->input->read($message);
         } catch (\Throwable) {
             $reply = '';
+        }
+        if (($request['mode'] ?? null) === 'description_only') {
+            // Product selection and suitability require an explicit manager decision, never an invoice.
+            DB::transaction(function () use ($draft) {
+                $case = OfficeAssistantCase::findOrFail($draft->case_id);
+                $thread = CrmMailThread::withTrashed()->lockForUpdate()->findOrFail($case->mail_thread_id);
+                $case = OfficeAssistantCase::lockForUpdate()->findOrFail($case->id);
+                if ($this->ownership->owned($case, $thread) && $draft->version === $case->version) {
+                    $case->update(['state' => 'manager_decision', 'last_error' => 'description_product_confirmation_required']);
+                }
+            });
+
+            return;
         }
         $confirmations = [];
         $decisions = [];

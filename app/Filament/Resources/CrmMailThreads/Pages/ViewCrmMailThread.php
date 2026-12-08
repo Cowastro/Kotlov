@@ -85,6 +85,7 @@ class ViewCrmMailThread extends ViewRecord
     {
         return [
             OfficeAssistantActions::start(),
+            OfficeAssistantActions::reanalyse(),
             OfficeAssistantActions::review(),
             Action::make('reservationDesk')->label('К резервам')->icon('heroicon-o-archive-box')->color('gray')
                 ->url(fn (): string => SupplierReservations::getUrl())

@@ -25,6 +25,8 @@ class OfficeAssistantCase extends Model
     public function reviewReason(): string
     {
         return match ($this->last_error) {
+            'description_requires_review' => 'Уточните исходные данные по вопросам ниже. Запрос поставщику не подготовлен.',
+            'description_product_confirmation_required' => 'Менеджеру нужно проверить предложенную модель, артикул и пригодность для условий клиента. Счёт автоматически не готовится.',
             'sku_missing_or_ambiguous' => 'Артикул не найден или связан с несколькими товарами. Нужна проверка точной модели.',
             'exact_sku_and_quantity_required','line_format_requires_review' => 'Не удалось однозначно определить артикул и количество каждой позиции. Количество 1 не подставляется.',
             'approved_supplier_required','supplier_recipient_requires_review' => 'Нужно проверить поставщика и точный адрес запроса.',

@@ -12,14 +12,23 @@ final class AssistantInput
 {
     public function read(CrmMailMessage $message): string
     {
-        $parts = [mb_substr($message->text_body ?: strip_tags((string) $message->html_body), 0, 40000)];
+        $sources = $this->sources($message);
+
+        return implode("\n", [$sources['body'], ...array_column($sources['attachments'], 'text')]);
+    }
+
+    /** Keep source boundaries: buyer details must never become supplier requirements. */
+    public function sources(CrmMailMessage $message): array
+    {
+        $body = mb_substr($message->text_body ?: strip_tags((string) $message->html_body), 0, 40000);
+        $attachments = [];
         $files = array_values($message->metadata['attachments'] ?? []);
         if (count($files) > 5) {
             throw new RuntimeException('attachments_limit');
         }
         foreach ($files as $file) {
             $path = (string) ($file['path'] ?? '');
-            if (! preg_match('~^crm-mail-attachments/[a-zA-Z0-9_./-]+$~D', $path) || str_contains($path, '..')) {
+            if (! preg_match('~^crm-mail-attachments/[\pL\pN\pM _()./-]+$~uD', $path) || str_contains($path, '..')) {
                 throw new RuntimeException('attachment_path_invalid');
             }
             $disk = Storage::disk('local');
@@ -30,7 +39,7 @@ final class AssistantInput
             }
             $ext = strtolower(pathinfo((string) ($file['name'] ?? $path), PATHINFO_EXTENSION));
             if ($ext === 'docx') {
-                $parts[] = $this->docx($absolute);
+                $content = $this->docx($absolute);
             } elseif ($ext === 'pdf') {
                 $process = new Process(['pdftotext', '-f', '1', '-l', '20', '-layout', $absolute, '-']);
                 $bytes = 0;
@@ -44,19 +53,20 @@ final class AssistantInput
                 if (! $process->isSuccessful() || trim($process->getOutput()) === '') {
                     throw new RuntimeException('pdf_text_requires_review');
                 }
-                $parts[] = mb_substr($process->getOutput(), 0, 40000);
+                $content = mb_substr($process->getOutput(), 0, 40000);
             } elseif (in_array($ext, ['txt', 'csv'], true)) {
-                $parts[] = mb_substr(file_get_contents($absolute), 0, 40000);
+                $content = mb_substr(file_get_contents($absolute), 0, 40000);
             } else {
                 throw new RuntimeException('attachment_format_requires_review');
             }
+            $attachments[] = ['name' => (string) ($file['name'] ?? basename($path)), 'text' => $content];
         }
-        $text = implode("\n", $parts);
+        $text = implode("\n", [$body, ...array_column($attachments, 'text')]);
         if (mb_strlen($text) > 80000) {
             throw new RuntimeException('input_text_limit');
         }
 
-        return $text;
+        return ['body' => $body, 'attachments' => $attachments];
     }
 
     private function docx(string $path): string

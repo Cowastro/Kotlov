@@ -11,6 +11,14 @@
     @if($case->last_error)
         <p>{{ $case->reviewReason() }}</p>
     @endif
+    @foreach(($case->payload['review_questions'] ?? []) as $question)
+        <p>{{ $question }}</p>
+    @endforeach
+    @foreach(($case->payload['documents'] ?? []) as $document)
+        @if($document['role'] === 'buyer_details')
+            <p>{{ $document['name'] }} — реквизиты покупателя. Остаются в CRM, поставщику не передаются.</p>
+        @endif
+    @endforeach
     @foreach(($case->payload['supplier_replies'] ?? []) as $reply)
         @foreach(($reply['decisions'] ?? []) as $decision)
             <p>{{ $decision['sku'] }}: требуется решение по товару, количеству, цене, сроку или марже.</p>
@@ -18,9 +26,7 @@
     @endforeach
     <p>Письма и счёт сначала проходят проверку. Предложение счёта не выпущено и не резервирует номер документа.</p>
     @foreach($case->drafts()->where('version',$case->version)->whereIn('state',['review','mail_draft','sent'])->get() as $draft)
-        @if($draft->kind === 'invoice')
-            @include('filament.infolists.virtual-assistant-draft', ['draft'=>$draft])
-        @endif
+        @include('filament.infolists.virtual-assistant-draft', ['draft'=>$draft])
         @if($draft->mail_thread_id)
             <a class="font-medium underline" href="{{ url('/admin/crm-mail-threads/'.$draft->mail_thread_id) }}">Открыть почтовый черновик №{{ $draft->id }}</a>
         @endif

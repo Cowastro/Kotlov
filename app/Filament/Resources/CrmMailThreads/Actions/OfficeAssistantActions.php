@@ -16,6 +16,7 @@ use Filament\Notifications\Notification;
 use Filament\Schemas\Components\Utilities\Get;
 use Filament\Schemas\Components\Utilities\Set;
 use Illuminate\Support\HtmlString;
+use RuntimeException;
 
 final class OfficeAssistantActions
 {
@@ -33,6 +34,32 @@ final class OfficeAssistantActions
             ->action(function (CrmMailThread $record): void {
                 $case = app(AssistantWorkflow::class)->start($record->id, auth()->user());
                 Notification::make()->title($case ? 'Заявка передана ассистенту' : 'Заявка пропущена: проверьте владельца и настройки')->body($case ? 'Разбор выполняется в CRM. Отправка писем потребует проверки.' : null)->send();
+            });
+    }
+
+    public static function reanalyse(): Action
+    {
+        return Action::make('reanalyseVirtualAssistant')->label('Повторно разобрать описание')->icon('heroicon-o-arrow-path')
+            ->visible(fn (CrmMailThread $record): bool => auth()->user() && app(AssistantWorkflow::class)->canReanalyseDescription($record, auth()->user()))
+            ->modalHeading('Повторный разбор только этой карточки')
+            ->modalDescription('Подготовим только внутренний запрос поставщику на проверку. Ответственный сохранится. Писем, СМС, счетов и резервов не будет; общая очередь не запускается.')
+            ->fillForm(function (CrmMailThread $record): array {
+                $case = OfficeAssistantCase::where('mail_thread_id', $record->id)->firstOrFail();
+
+                return ['version' => $case->version, 'message_id' => $case->processed_message_id];
+            })
+            ->schema([Hidden::make('version')->required(), Hidden::make('message_id')->required()])
+            ->modalSubmitActionLabel('Разобрать эту карточку')
+            ->action(function (CrmMailThread $record, array $data): void {
+                try {
+                    $case = app(AssistantWorkflow::class)->reanalyseDescription($record->id, (int) $data['version'], (int) $data['message_id'], auth()->user());
+                } catch (RuntimeException $e) {
+                    Notification::make()->warning()->title('Повторный разбор не выполнен')->body($e->getMessage())->send();
+
+                    return;
+                }
+                $record->refresh();
+                Notification::make()->title($case->state === 'supplier_review' ? 'Внутренний запрос готов к проверке' : 'Проверьте уточнения в карточке')->body('Ничего не отправлено. Ответственный не изменён.')->send();
             });
     }
 

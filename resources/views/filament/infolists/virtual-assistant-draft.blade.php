@@ -11,7 +11,11 @@
     <p>Товары: {{ number_format($p['total'], 2, ',', ' ') }} BYN</p>
     <p>До выпуска проверьте: {{ implode('; ', $p['required_review']) }}.</p>
 @else
-    <p><strong>Кому:</strong> {{ $p['recipient'] }}</p>
+    @if(($p['mode'] ?? null) === 'description_only')
+        <strong>Внутренний запрос по описанию — на проверку</strong>
+        <p>Артикул, поставщик, цена и наличие не подтверждены. Реквизиты покупателя и вложения не передаются.</p>
+    @endif
+    <p><strong>Кому:</strong> {{ $p['recipient'] ?: 'Не выбран — подтвердите поставщика и получателя' }}</p>
     <p><strong>Тема:</strong> {{ $p['subject'] }}</p>
     <p class="whitespace-pre-wrap">{{ $p['body'] }}</p>
 @endif
