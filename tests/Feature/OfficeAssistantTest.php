@@ -722,4 +722,193 @@ class OfficeAssistantTest extends TestCase
             $this->assertNotEmpty($result['issues'], $quantity);
         }
     }
+
+    private function processedManualCase(?string $body = null, array $metadata = []): array
+    {
+        $t = $this->thread($this->assistant->id, 'in_progress');
+        $m = $this->message($t, $body ?? $this->poliplexBody(), ['metadata' => $metadata]);
+        $case = OfficeAssistantCase::create(['mail_thread_id' => $t->id, 'assistant_id' => $this->assistant->id, 'previous_owner_id' => $this->former->id, 'state' => 'manager_decision', 'version' => 1, 'attempts' => 1, 'processed_message_id' => $m->id, 'input_hash' => hash('sha256', 'old-analysis'), 'last_error' => 'attachment_path_invalid', 'claimed_at' => now()->subHour()]);
+        DB::table('office_assistant_events')->insert(['case_id' => $case->id, 'event_key' => 'input:'.$case->id.':'.$m->id, 'type' => 'input_prepared', 'actor_id' => $case->assistant_id, 'evidence' => json_encode(['message_id' => $m->id, 'version' => 1, 'error' => 'attachment_path_invalid']), 'created_at' => now()->subHour(), 'updated_at' => now()->subHour()]);
+
+        return [$t->refresh(), $m, $case->refresh()];
+    }
+
+    public function test_explicit_reanalysis_of_processed_poliplex_produces_one_unaddressed_internal_draft_only(): void
+    {
+        Storage::fake('local');
+        $file = $this->descriptionAttachment("ООО Полиплекс\nЮр. Адрес: Тестовый адрес\nУНП 123456789\nБИК TESTBY00");
+        [$t, $m, $case] = $this->processedManualCase(metadata: ['attachments' => [$file]]);
+        $untouched = $this->thread();
+        $untouchedBefore = $untouched->fresh()->getRawOriginal();
+        $workflow = app(AssistantWorkflow::class);
+        $workflow->message($m->id); // Ordinary redelivery must keep its old skip guard.
+        $this->assertDatabaseCount('office_assistant_drafts', 0);
+        Queue::fake();
+        $workflow->reanalyseDescription($t->id, 1, $m->id, $this->manager);
+        $case->refresh();
+        $draft = OfficeAssistantDraft::sole();
+        $this->assertSame('supplier_review', $case->state);
+        $this->assertSame(2, $case->version);
+        $this->assertSame(2, $case->attempts);
+        $this->assertSame($this->assistant->id, $t->fresh()->assigned_user_id);
+        $this->assertSame('in_progress', $t->fresh()->status);
+        $this->assertSame('review', $draft->state);
+        $this->assertSame('supplier_request', $draft->kind);
+        $this->assertNull($draft->mail_thread_id);
+        $this->assertNull($draft->payload['recipient']);
+        $this->assertNull($draft->payload['supplier_id']);
+        $this->assertEquals(12, $draft->payload['requested_description']['quantity']);
+        foreach (['DN50', 'PN16', 'строго PTFE', 'двойного действия', 'насыщенный пар (до +155 °C)', 'подтвердить пригодность'] as $required) {
+            $this->assertStringContainsString($required, $draft->payload['body']);
+        }
+        $this->assertStringNotContainsString('123456789', $draft->payload['body']);
+        $this->assertSame('buyer_details', $case->payload['documents'][0]['role']);
+        $before = $case->getRawOriginal();
+        $workflow->reanalyseDescription($t->id, 1, $m->id, $this->manager);
+        $workflow->reanalyseDescription($t->id, 1, $m->id, $this->manager);
+        $workflow->message($m->id);
+        $this->assertSame($before, $case->fresh()->getRawOriginal());
+        $this->assertSame($untouchedBefore, $untouched->fresh()->getRawOriginal());
+        $this->assertDatabaseCount('office_assistant_cases', 1);
+        $this->assertDatabaseCount('office_assistant_drafts', 1);
+        $event = DB::table('office_assistant_events')->where('type', 'manual_description_reanalysis')->sole();
+        $this->assertSame($this->manager->id, (int) $event->actor_id);
+        $this->assertSame(1, json_decode($event->evidence, true)['previous_version']);
+        $this->assertSame(0, CrmMailMessage::whereIn('direction', ['outgoing', 'draft'])->count());
+        $this->assertDatabaseCount('orders', 0);
+        $this->assertDatabaseCount('commercial_documents', 0);
+        $this->assertDatabaseCount('order_items', 0);
+        Queue::assertNothingPushed();
+        Mail::assertNothingSent();
+        Notification::assertNothingSent();
+        Http::assertNothingSent();
+    }
+
+    public function test_reanalysis_does_not_turn_an_exact_sku_into_an_invoice_or_query_catalogue(): void
+    {
+        [$t, $m, $case] = $this->processedManualCase('SKU-001;2');
+        $catalog = \Mockery::mock(AssistantCatalog::class);
+        $catalog->shouldNotReceive('lines');
+        $this->app->instance(AssistantCatalog::class, $catalog);
+        Queue::fake();
+        $workflow = app(AssistantWorkflow::class);
+        $workflow->reanalyseDescription($t->id, 1, $m->id, $this->manager);
+        $this->assertSame('manager_decision', $case->fresh()->state);
+        $this->assertSame('description_requires_review', $case->fresh()->last_error);
+        $before = $case->fresh()->getRawOriginal();
+        $workflow->reanalyseDescription($t->id, 1, $m->id, $this->manager);
+        $this->assertSame($before, $case->fresh()->getRawOriginal());
+        $this->assertDatabaseCount('office_assistant_drafts', 0);
+        $this->assertDatabaseCount('commercial_documents', 0);
+        Queue::assertNothingPushed();
+        Http::assertNothingSent();
+    }
+
+    public function test_reanalysis_rejects_stale_version_or_message_without_erasing_processed_marker(): void
+    {
+        [$t, $m, $case] = $this->processedManualCase();
+        $workflow = app(AssistantWorkflow::class);
+        foreach ([[2, $m->id], [1, $m->id + 99]] as [$version, $message]) {
+            $before = $case->fresh()->getRawOriginal();
+            try {
+                $workflow->reanalyseDescription($t->id, $version, $message, $this->manager);
+                $this->fail('Stale action must be rejected');
+            } catch (\RuntimeException $e) {
+                $this->assertStringContainsString('Обновите заявку', $e->getMessage());
+            }
+            $this->assertSame($before, $case->fresh()->getRawOriginal());
+        }
+        $this->message($t, str_replace('12 штук', '14 штук', $this->poliplexBody()));
+        $this->expectExceptionMessage('Появилось новое письмо');
+        $workflow->reanalyseDescription($t->id, 1, $m->id, $this->manager);
+    }
+
+    public function test_reanalysis_cannot_take_unassigned_former_other_closed_paused_or_prepared_cards(): void
+    {
+        foreach (['unassigned', 'former', 'other', 'closed', 'won', 'paused', 'other_mailbox', 'not_manual', 'prepared', 'inactive_actor', 'client_actor'] as $scenario) {
+            DB::table('office_assistant_controls')->where('id', 1)->update(['paused' => false]);
+            [$t, $m, $case] = $this->processedManualCase();
+            $actor = $this->manager;
+            if (in_array($scenario, ['unassigned', 'former', 'other'])) {
+                $t->updateQuietly(['assigned_user_id' => match ($scenario) {
+                    'unassigned' => null, 'former' => $this->former->id, default => $this->manager->id
+                }]);
+            } elseif ($scenario === 'closed') {
+                $t->updateQuietly(['status' => 'closed']);
+            } elseif ($scenario === 'won') {
+                $t->updateQuietly(['sales_stage' => 'won']);
+            } elseif ($scenario === 'paused') {
+                DB::table('office_assistant_controls')->where('id', 1)->update(['paused' => true]);
+            } elseif ($scenario === 'other_mailbox') {
+                config(['office_assistant.mailbox_ids' => []]);
+            } elseif ($scenario === 'not_manual') {
+                $case->update(['state' => 'supplier_review']);
+            } elseif ($scenario === 'prepared') {
+                OfficeAssistantDraft::create(['case_id' => $case->id, 'version' => 1, 'key' => 'prepared', 'kind' => 'supplier_request', 'state' => 'review', 'payload' => ['recipient' => 'supplier@example.test']]);
+            } elseif ($scenario === 'inactive_actor') {
+                // The caller's stale in-memory actor still says active: service must re-read it.
+                DB::table('users')->where('id', $actor->id)->update(['is_active' => false]);
+            } elseif ($scenario === 'client_actor') {
+                $actor = User::factory()->create(['is_active' => true, 'role' => 'client']);
+            }
+            $before = $case->fresh()->getRawOriginal();
+            $owner = $t->fresh()->assigned_user_id;
+            try {
+                app(AssistantWorkflow::class)->reanalyseDescription($t->id, 1, $m->id, $actor);
+                $this->fail('Scope bypass: '.$scenario);
+            } catch (\RuntimeException) {
+                $this->assertSame($before, $case->fresh()->getRawOriginal());
+                $this->assertSame($owner, $t->fresh()->assigned_user_id);
+            }
+            config(['office_assistant.mailbox_ids' => [$this->box->id]]);
+            DB::table('users')->where('id', $this->manager->id)->update(['is_active' => true]);
+        }
+        $this->assertSame(0, DB::table('office_assistant_events')->where('type', 'manual_description_reanalysis')->count());
+        $this->assertSame(1, OfficeAssistantDraft::count()); // Only the deliberately pre-existing internal draft.
+        Mail::assertNothingSent();
+        Http::assertNothingSent();
+    }
+
+    public function test_reanalysis_discards_result_if_owner_pause_or_latest_input_changes_after_snapshot(): void
+    {
+        foreach (['owner', 'pause', 'new_message'] as $change) {
+            DB::table('office_assistant_controls')->where('id', 1)->update(['paused' => false]);
+            [$t, $m, $case] = $this->processedManualCase();
+            $race = (object) ['armed' => true];
+            DB::listen(function ($query) use ($race, $change, $t) {
+                if (! $race->armed || ! str_starts_with(strtolower($query->sql), 'select * ') || ! str_contains($query->sql, 'crm_mail_messages')) {
+                    return;
+                }
+                $race->armed = false;
+                if ($change === 'owner') {
+                    DB::table('crm_mail_threads')->where('id', $t->id)->update(['assigned_user_id' => $this->manager->id]);
+                } elseif ($change === 'pause') {
+                    DB::table('office_assistant_controls')->where('id', 1)->update(['paused' => true]);
+                } else {
+                    $this->message($t, str_replace('12 штук', '14 штук', $this->poliplexBody()));
+                }
+            });
+            $before = $case->getRawOriginal();
+            try {
+                app(AssistantWorkflow::class)->reanalyseDescription($t->id, 1, $m->id, $this->manager);
+                $this->fail('Changed snapshot must not be saved: '.$change);
+            } catch (\RuntimeException $e) {
+                $this->assertStringContainsString('Результат не сохранён', $e->getMessage());
+            }
+            $this->assertSame($before, $case->fresh()->getRawOriginal());
+        }
+        $this->assertDatabaseCount('office_assistant_drafts', 0);
+        $this->assertSame(0, DB::table('office_assistant_events')->where('type', 'manual_description_reanalysis')->count());
+        Mail::assertNothingSent();
+        Http::assertNothingSent();
+    }
+
+    public function test_reanalysis_button_is_only_on_owned_manual_card_and_hides_after_preparation(): void
+    {
+        [$t, $m] = $this->processedManualCase();
+        $this->actingAs($this->manager);
+        $this->get('/admin/crm-mail-threads/'.$t->id)->assertOk()->assertSee('Повторно разобрать описание');
+        app(AssistantWorkflow::class)->reanalyseDescription($t->id, 1, $m->id, $this->manager);
+        $this->get('/admin/crm-mail-threads/'.$t->id)->assertOk()->assertDontSee('Повторно разобрать описание');
+    }
 }
