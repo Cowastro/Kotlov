@@ -8,7 +8,6 @@ use App\Services\Telephony\PhoneNumber;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Validator;
 use Illuminate\Validation\Rule;
-use Illuminate\Validation\ValidationException;
 
 class YandexShipmentPayload
 {
@@ -41,6 +40,7 @@ class YandexShipmentPayload
             'packages.*.quantity' => ['required', 'integer', 'between:1,50'], 'packages.*.cost_value' => ['required', 'numeric', 'min:0', 'max:9999999'],
             'notify_client' => ['required', 'boolean'], 'pickup_at' => ['nullable', 'date', 'after:now'],
         ])->validate();
+        YandexDeliveryTariffs::validate($d);
         $point = YandexDeliverySettings::PICKUP_POINTS[$d['pickup_point']];
         $destination = ['fullname' => trim($d['destination'])];
         if (filled($d['longitude'] ?? null) && filled($d['latitude'] ?? null)) {
@@ -57,10 +57,6 @@ class YandexShipmentPayload
         }
         $items = [];
         foreach ($d['packages'] as $i => $package) {
-            if ($d['tariff'] === 'courier' && ($package['length'] > 80 || $package['width'] > 50 || $package['height'] > 50)
-                || $d['tariff'] === 'express' && ($package['length'] > 100 || $package['width'] > 60 || $package['height'] > 50)) {
-                throw ValidationException::withMessages(['packages' => 'Для такого груза выберите грузовой тариф и проверьте габариты.']);
-            }
             $items[] = ['extra_id' => 'parcel-'.($i + 1), 'title' => $package['title'], 'quantity' => (int) $package['quantity'], 'weight' => (float) $package['weight'],
                 'size' => ['length' => $package['length'] / 100, 'width' => $package['width'] / 100, 'height' => $package['height'] / 100],
                 'cost_value' => number_format((float) $package['cost_value'], 2, '.', ''), 'cost_currency' => 'BYN', 'pickup_point' => 1, 'dropoff_point' => 2];
@@ -98,6 +94,42 @@ class YandexShipmentPayload
             'packages' => array_map(fn ($i) => ['title' => $i['title'], 'quantity' => $i['quantity'], 'weight' => $i['weight'], 'cost_value' => $i['cost_value'],
                 'length' => $i['size']['length'] * 100, 'width' => $i['size']['width'] * 100, 'height' => $i['size']['height'] * 100], $p['items']),
         ]);
+    }
+
+    /** Pricing request deliberately excludes contacts, goods value and all claim controls. */
+    public function calculatorRequest(array $input): array
+    {
+        $data = Validator::make($input, [
+            'pickup_point' => ['required', Rule::in(['warehouse', 'office'])],
+            'destination' => ['required', 'string', 'min:8', 'max:500'],
+            'tariff' => ['required', Rule::in(['courier', 'express', 'cargo'])],
+            'cargo_type' => ['required_if:tariff,cargo', Rule::in(['van', 'lcv_m', 'lcv_l'])],
+            'cargo_loaders' => ['nullable', 'integer', 'between:0,2'],
+            'packages' => ['required', 'array', 'min:1', 'max:30'],
+            'packages.*.weight' => ['required', 'numeric', 'min:0.01', 'max:1400'],
+            'packages.*.length' => ['required', 'numeric', 'min:1', 'max:380'],
+            'packages.*.width' => ['required', 'numeric', 'min:1', 'max:180'],
+            'packages.*.height' => ['required', 'numeric', 'min:1', 'max:180'],
+            'packages.*.quantity' => ['required', 'integer', 'between:1,50'],
+        ])->validate();
+        YandexDeliveryTariffs::validate($data);
+        $point = YandexDeliverySettings::PICKUP_POINTS[$data['pickup_point']];
+        $requirements = ['taxi_class' => $data['tariff']];
+        if ($data['tariff'] === 'cargo') {
+            $requirements += ['cargo_type' => $data['cargo_type'], 'cargo_loaders' => (int) ($data['cargo_loaders'] ?? 0)];
+        }
+        $body = [
+            'items' => array_map(fn ($p) => ['quantity' => (int) $p['quantity'], 'weight' => (float) $p['weight'],
+                'size' => ['length' => $p['length'] / 100, 'width' => $p['width'] / 100, 'height' => $p['height'] / 100],
+                'pickup_point' => 1, 'dropoff_point' => 2], $data['packages']),
+            'route_points' => [
+                ['id' => 1, 'fullname' => $point['address'], 'coordinates' => self::COORDINATES[$data['pickup_point']]],
+                ['id' => 2, 'fullname' => trim($data['destination'])],
+            ],
+            'requirements' => $requirements, 'skip_door_to_door' => false,
+        ];
+
+        return ['input' => $data, 'body' => $body];
     }
 
     public function quoteBody(array $body): array

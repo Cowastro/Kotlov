@@ -155,6 +155,9 @@ class YandexShipmentWorkflow
             if ($shipment->version !== $expectedVersion || $shipment->price === null || $this->money($expectedPrice) !== $shipment->price || $shipment->currency !== 'BYN') {
                 $this->fail('Стоимость или версия заявки изменилась. Проверьте новое предложение и подтвердите вызов заново.');
             }
+            if ($shipment->details['not_fit_in_car'] ?? false) {
+                $this->fail('Яндекс сообщил, что груз не помещается в выбранный автомобиль. Измените тариф или кузов и дождитесь новой оценки.');
+            }
             if ($shipment->pending_payload) {
                 $this->fail('Результат редактирования ещё не подтверждён. Откройте изменения и получите результат до вызова курьера.');
             }
@@ -374,6 +377,7 @@ class YandexShipmentWorkflow
             throw new YandexDeliveryException('invalid_response', true);
         }
         $details = $shipment->details ?? [];
+        $details['not_fit_in_car'] = collect(is_array($data['warnings'] ?? null) ? $data['warnings'] : [])->contains(fn ($warning) => is_array($warning) && ($warning['code'] ?? null) === 'not_fit_in_car');
         if (isset($data['performer_info'])) {
             $details['courier'] = array_intersect_key((array) $data['performer_info'], array_flip(['courier_name', 'car_model', 'car_number', 'car_color']));
         }

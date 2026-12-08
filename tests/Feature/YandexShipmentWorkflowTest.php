@@ -508,6 +508,67 @@ class YandexShipmentWorkflowTest extends TestCase
         $this->assertSame('shipped', $order->status);
     }
 
+    public function test_tariff_help_updates_for_the_selected_cargo_size_and_counts_all_parcels(): void
+    {
+        [$order, $actor] = $this->order();
+        $input = $this->input($order);
+        $input['tariff'] = 'cargo';
+        $input['cargo_type'] = 'lcv_m';
+        $input['packages'][0]['quantity'] = 3;
+        $input['packages'][0]['weight'] = 12;
+        Livewire::actingAs($actor)->test(CreateYandexShipment::class)->fillForm($input)
+            ->assertSee('Курьер может быть пешим')->assertSee('5,07')->assertSee('36,00')
+            ->assertSee('700 кг')->assertSee('Грузовой');
+        Http::assertNothingSent();
+    }
+
+    public function test_oversized_or_overweight_total_is_rejected_before_any_provider_request(): void
+    {
+        [$order, $actor] = $this->order();
+        $base = $this->input($order);
+        $cases = [];
+        $overweight = $base;
+        $overweight['packages'][0]['weight'] = 8;
+        $overweight['packages'][0]['quantity'] = 3;
+        $cases[] = $overweight;
+        $oversized = $base;
+        $oversized['tariff'] = 'cargo';
+        $oversized['packages'][0]['width'] = 97;
+        $cases[] = $oversized;
+        $tooMuchVolume = $base;
+        $tooMuchVolume['packages'][0] = ['title' => 'Parcels', 'quantity' => 2, 'weight' => 1, 'length' => 100, 'width' => 60, 'height' => 50, 'cost_value' => 1];
+        $cases[] = $tooMuchVolume;
+        foreach ($cases as $input) {
+            try {
+                app(YandexShipmentWorkflow::class)->quote($order, $input, $actor);
+                $this->fail('Invalid cargo must be rejected before the API');
+            } catch (ValidationException $error) {
+                $this->assertArrayHasKey('packages', $error->errors());
+            }
+        }
+        $this->assertSame(0, YandexShipment::count());
+        Http::assertNothingSent();
+    }
+
+    public function test_yandex_fit_warning_blocks_courier_even_if_status_is_ready_for_approval(): void
+    {
+        [$order, $actor] = $this->order();
+        $this->fakeQuotes();
+        $w = app(YandexShipmentWorkflow::class);
+        $s = $w->quote($order, $this->input($order), $actor);
+        $s->update(['claim_id' => self::CLAIM, 'status' => 'estimating']);
+        Http::fake([self::API.'claims/info*' => Http::response(array_replace($this->info('ready_for_approval'), ['warnings' => [['code' => 'not_fit_in_car']]]))]);
+        try {
+            $w->accept($s, $actor, 1, '12.36');
+            $this->fail('Cannot dispatch cargo that does not fit');
+        } catch (ValidationException $error) {
+            $this->assertStringContainsString('не помещается', $error->validator->errors()->first());
+        }
+        $this->assertTrue($s->fresh()->details['not_fit_in_car']);
+        Livewire::actingAs($actor)->test(ViewYandexShipment::class, ['record' => $s->id])->assertSee('Груз не помещается')->assertActionDisabled('acceptClaim');
+        Http::assertNotSent(fn ($r) => str_contains($r->url(), '/claims/accept'));
+    }
+
     private function order(): array
     {
         $actor = User::factory()->create(['role' => 'manager', 'is_active' => true]);
