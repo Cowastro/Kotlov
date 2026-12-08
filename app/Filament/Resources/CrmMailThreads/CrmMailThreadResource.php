@@ -169,7 +169,7 @@ class CrmMailThreadResource extends Resource
                                 ->url(fn (CrmMailThread $record): string => self::getUrl('view', ['record' => $record])),
                         ]),
                 ]),
-            Section::make('Лид')->columns(4)->schema([
+            Section::make('Лид')->columnSpanFull()->columns(['default' => 1, 'sm' => 2, 'xl' => 4])->schema([
                 TextEntry::make('participant_name')->label('Имя')->placeholder('Не указано')->weight('bold'),
                 TextEntry::make('participant_email')
                     ->label('Email')
@@ -244,6 +244,7 @@ class CrmMailThreadResource extends Resource
                     ->placeholder('Не зафиксирован'),
             ]),
             Section::make('История работы с письмом')
+                ->columnSpanFull()->collapsible()->collapsed()
                 ->visible(fn (): bool => auth()->user()?->isAdmin() === true)
                 ->schema([
                     ViewEntry::make('work_history')->hiddenLabel()
@@ -286,6 +287,7 @@ class CrmMailThreadResource extends Resource
     public static function table(Table $table): Table
     {
         return $table
+            ->stackedOnMobile()
             ->poll('60s')
             ->searchable()
             ->searchPlaceholder('Email, отправитель, тема, текст, № заказа или КП')
@@ -304,6 +306,7 @@ class CrmMailThreadResource extends Resource
                     ->grow(false)
                     ->sortable(),
                 TextColumn::make('participant_name')
+                    ->extraCellAttributes(['class' => 'crm-mail-sender-cell'])
                     ->label('Отправитель')
                     ->weight(fn (CrmMailThread $record): string => static::unreadCount($record) > 0 ? 'bold' : 'medium')
                     ->limit(30)
@@ -312,6 +315,7 @@ class CrmMailThreadResource extends Resource
                     ->width('11.5rem')
                     ->grow(false),
                 TextColumn::make('subject')->label('Последняя тема')->limit(80)->wrap()
+                    ->extraCellAttributes(['class' => 'crm-mail-subject-cell'])
                     ->weight(fn (CrmMailThread $record): string => static::unreadCount($record) > 0 ? 'bold' : 'medium')
                     ->description(fn (CrmMailThread $record): HtmlString => new HtmlString(
                         (static::unreadCount($record) > 0
@@ -326,6 +330,7 @@ class CrmMailThreadResource extends Resource
                     ->width('18rem')
                     ->grow(),
                 TextColumn::make('counterparty.name')->label('CRM')->placeholder('Новый лид')
+                    ->extraCellAttributes(['class' => 'crm-mail-client-cell'])
                     ->description(fn (CrmMailThread $record): ?string => $record->contact?->full_name)
                     ->tooltip(fn (CrmMailThread $record): string => app(CrmMailClientContext::class)->historySummary($record))
                     ->url(fn (CrmMailThread $record): ?string => $record->counterparty
@@ -336,6 +341,7 @@ class CrmMailThreadResource extends Resource
                     ->width('8.5rem')
                     ->grow(false),
                 TextColumn::make('assignedUser.name')->label('Ответственный')->default('Не назначен')
+                    ->extraCellAttributes(['class' => 'crm-mail-owner-cell'])
                     ->action(fn (CrmMailThread $record, ListCrmMailThreads $livewire) => $livewire->mountAction(
                         'assign_responsible', [], context: ['table' => true, 'recordKey' => (string) $record->getKey()],
                     ))
@@ -365,6 +371,7 @@ class CrmMailThreadResource extends Resource
                         ->orderByRaw('CASE WHEN crm_mail_threads.assigned_user_id IS NULL THEN 1 ELSE 0 END')
                         ->orderBy(User::query()->select('name')->whereColumn('users.id', 'crm_mail_threads.assigned_user_id'), $direction)),
                 TextColumn::make('priority')->label('Приоритет')->badge()
+                    ->extraCellAttributes(['class' => 'crm-mail-priority-cell'])
                     ->formatStateUsing(fn (string $state): string => CrmMailThread::PRIORITIES[$state] ?? $state)
                     ->color(fn (string $state): string => match ($state) {
                         'urgent' => 'danger', 'high' => 'warning', 'low' => 'gray', default => 'info',
@@ -372,6 +379,7 @@ class CrmMailThreadResource extends Resource
                     ->width('5.5rem')
                     ->grow(false),
                 TextColumn::make('status')->label('Состояние')->badge()->sortable()
+                    ->extraCellAttributes(['class' => 'crm-mail-status-cell'])
                     ->formatStateUsing(fn (string $state): string => CrmMailThread::STATUSES[$state] ?? $state)
                     ->description(fn (CrmMailThread $record): ?string => $record->hasDueFollowUp()
                         ? 'Пора связаться · '.$record->next_follow_up_at->timezone('Europe/Minsk')->format('d.m H:i')
@@ -380,6 +388,7 @@ class CrmMailThreadResource extends Resource
                     ->width('6.5rem')
                     ->grow(false),
                 TextColumn::make('client_sales_stage')->label('Сделка')->badge()
+                    ->extraCellAttributes(['class' => 'crm-mail-stage-cell'])
                     ->state(fn (CrmMailThread $record): ?string => static::effectiveSalesStage($record))
                     ->placeholder('—')
                     ->formatStateUsing(fn (?string $state): string => CrmMailThread::SALES_STAGES[$state] ?? (string) $state)
@@ -434,8 +443,8 @@ class CrmMailThreadResource extends Resource
                 SelectFilter::make('product_id')->label('Товар')
                     ->relationship('product', 'name')
                     ->searchable(['name', 'sku']),
-            ], layout: FiltersLayout::AboveContent)
-            ->filtersFormColumns(['md' => 3, 'xl' => 6])
+            ], layout: FiltersLayout::AboveContentCollapsible)
+            ->filtersFormColumns(['md' => 3, '2xl' => 6])
             ->deferFilters(false)
             ->emptyStateHeading(fn (ListCrmMailThreads $livewire): string => filled($livewire->getTableSearch())
                 ? 'По запросу ничего не найдено'
@@ -447,8 +456,8 @@ class CrmMailThreadResource extends Resource
                     ->action(fn (ListCrmMailThreads $livewire) => $livewire->selectMailTab('all')),
             ])
             ->recordActions([
-                OfficeAssistantActions::start(),
-                OfficeAssistantActions::review(),
+                OfficeAssistantActions::start()->iconButton()->tooltip('Виртуальный ассистент'),
+                OfficeAssistantActions::review()->iconButton()->tooltip('Проверить подготовленное'),
                 ViewAction::make()->label('Открыть')
                     ->iconButton()
                     ->tooltip('Открыть письмо')

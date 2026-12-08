@@ -40,9 +40,9 @@ use Filament\Tables\Filters\SelectFilter;
 use Filament\Tables\Filters\TrashedFilter;
 use Filament\Tables\Table;
 use Illuminate\Database\Eloquent\Builder;
-use Illuminate\Support\HtmlString;
 use Illuminate\Database\Eloquent\SoftDeletingScope;
 use Illuminate\Support\Collection;
+use Illuminate\Support\HtmlString;
 
 class CrmCounterpartyResource extends Resource
 {
@@ -273,7 +273,7 @@ class CrmCounterpartyResource extends Resource
     {
         $table->modifyQueryUsing(fn (Builder $query): Builder => $query->with(['contactPoints', 'responsibleUser']));
 
-        return $table->columns([
+        return $table->stackedOnMobile()->columns([
             TextColumn::make('name')->label('Контрагент')->searchable()->sortable()->weight('bold')
                 ->description(fn (CrmCounterparty $record): ?string => $record->legal_name)
                 ->width('22rem')
