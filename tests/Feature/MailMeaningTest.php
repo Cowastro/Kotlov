@@ -103,6 +103,7 @@ class MailMeaningTest extends TestCase
             ["Выставьте счёт на 3 штуки\n----- Forwarded message -----\nПредлагаем котлы по акции", 'customer_request'],
             ["Предлагаем котлы по акции\n> Выставьте счёт на 3 штуки", 'marketing'],
             ['Предлагаем котлы по акции', 'marketing'],
+            ["Please issue an invoice for 3 items\n> Earn certifications. Unsubscribe.", 'customer_request'],
             ['Нужны 3 котла, посчитайте с доставкой в Гродно', 'customer_request'],
         ];
         foreach ($cases as [$body,$expected]) {
@@ -112,6 +113,55 @@ class MailMeaningTest extends TestCase
         $this->assertSame('marketing', app(MailMeaning::class)->inspect($this->incoming('', ['html_body' => $html]))['category']);
         $this->assertDatabaseCount('office_assistant_cases', 0);
         $this->assertDatabaseCount('commercial_documents', 0);
+    }
+
+    public function test_fresh_english_campaign_cannot_claim_a_thread_or_prepare_a_reply(): void
+    {
+        $m = $this->incoming('PM Certification News. View this email as Webpage. Earn Project Management Certifications with Your Existing Credentials and Diplomas. Unsubscribe.');
+        $a = app(MailMeaning::class)->record($m);
+        app(AssistantWorkflow::class)->message($m->id);
+        $this->assertSame('marketing', $a->category);
+        $this->assertFalse($a->reply_required);
+        $this->assertFalse($a->action_required);
+        $this->assertNull($a->payload['reply_draft']);
+        $this->assertNull($m->thread->fresh()->assigned_user_id);
+        $this->assertDatabaseCount('office_assistant_cases', 0);
+        $this->assertDatabaseCount('office_assistant_drafts', 0);
+    }
+
+    public function test_new_client_reply_above_old_quotes_remains_visible_to_existing_manager(): void
+    {
+        $old = $this->incoming('Нужны 2 муфты, посчитайте.');
+        $old->thread->update(['assigned_user_id' => $this->manager->id, 'status' => 'waiting_customer']);
+        $old->update(['received_at' => now()->subDays(3)]);
+        $m = CrmMailMessage::create(['thread_id' => $old->thread_id, 'mailbox_id' => $this->box->id, 'direction' => 'incoming', 'from_email' => $old->from_email, 'received_at' => now(), 'html_body' => '<p>Здравствуйте. Прошу дать КП на 3 муфты с доставкой в Гродно.</p><blockquote><p>Предлагаем котлы по акции</p><blockquote>Нужны 2 муфты, посчитайте.</blockquote></blockquote>']);
+        $a = app(MailMeaning::class)->record($m);
+        app(AssistantWorkflow::class)->message($m->id);
+        $this->assertSame('customer_request', $a->category);
+        $this->assertTrue($a->reply_required);
+        $this->assertTrue($a->action_required);
+        $this->assertStringContainsString('3 муфты', $a->payload['new_text']);
+        $this->assertStringNotContainsString('2 муфты', $a->payload['new_text']);
+        $this->assertContains($old->id, $a->payload['history_message_ids']);
+        $this->assertSame($this->manager->id, $m->thread->fresh()->assigned_user_id);
+        $this->assertDatabaseCount('office_assistant_cases', 0);
+        $this->assertDatabaseCount('office_assistant_drafts', 0);
+        $view = view('filament.infolists.mail-meaning', ['getRecord' => fn () => $m->thread])->render();
+        $this->assertStringContainsString('Запрос клиента', $view);
+        $this->assertStringContainsString('3 муфты', $view);
+    }
+
+    public function test_bank_details_notice_is_a_document_for_verification_even_with_campaign_footer(): void
+    {
+        $a = app(MailMeaning::class)->record($this->incoming('С 1 декабря изменились реквизиты компании. При расчетах используйте новые реквизиты. Наша продукция. Чтобы отписаться от этой рассылки, перейдите по ссылке.'));
+        $this->assertSame('document', $a->category);
+        $this->assertTrue($a->action_required);
+        $this->assertFalse($a->reply_required);
+        $this->assertNull($a->payload['reply_draft']);
+        $this->assertDatabaseCount('office_assistant_cases', 0);
+        $request = app(MailMeaning::class)->inspect($this->incoming('Пришлите новые реквизиты для оплаты, пожалуйста.'));
+        $this->assertTrue($request['reply_required']);
+        $this->assertNotSame('marketing', $request['category']);
     }
 
     public function test_poliplex_technical_return_spring_word_is_not_a_goods_return(): void

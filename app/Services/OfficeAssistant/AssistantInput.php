@@ -21,7 +21,7 @@ final class AssistantInput
     /** Keep source boundaries: buyer details must never become supplier requirements. */
     public function sources(CrmMailMessage $message): array
     {
-        $body = config('mail_intent.enabled') ? app(CurrentMailText::class)->extract($message)['new_text'] : mb_substr($message->text_body ?: strip_tags((string) $message->html_body), 0, 40000);
+        $body = (config('mail_intent.enabled') || app(AssistantPilotScope::class)->active()) ? app(CurrentMailText::class)->extract($message)['new_text'] : mb_substr($message->text_body ?: strip_tags((string) $message->html_body), 0, 40000);
         $attachments = [];
         $files = array_values($message->metadata['attachments'] ?? []);
         if (count($files) > 5) {
@@ -55,7 +55,7 @@ final class AssistantInput
                     throw new RuntimeException('pdf_text_requires_review');
                 }
                 $content = mb_substr($process->getOutput(), 0, 40000);
-            } elseif (config('mail_intent.enabled') && in_array($ext, ['xls', 'xlsx'], true)) {
+            } elseif ((config('mail_intent.enabled') || app(AssistantPilotScope::class)->active()) && in_array($ext, ['xls', 'xlsx'], true)) {
                 $table = app(SafeMailWorkbook::class)->read($absolute);
                 $content = mb_substr(implode("\n", array_map(fn ($cells) => implode(';', array_map(fn ($v) => is_scalar($v) ? (string) $v : '', $cells)), $table['rows'])), 0, 40000);
             } elseif (in_array($ext, ['txt', 'csv'], true)) {

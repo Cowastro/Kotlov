@@ -15,6 +15,9 @@ final class AssistantDraftGuard
 {
     public function assertSendable(CrmMailThread $mail, CrmMailMessage $message, User $actor): void
     {
+        if (app(AssistantPilotScope::class)->active()) {
+            throw new RuntimeException('Пилот: отправка запрещена.');
+        }
         if ($message->metadata['assessment_id'] ?? null) {
             app(MeaningReplyReview::class)->assertSendable($message, $actor);
         }
@@ -22,6 +25,9 @@ final class AssistantDraftGuard
             return;
         }
         $draft = OfficeAssistantDraft::where('mail_thread_id', $mail->id)->first();
+        if ($draft && ($draft->payload['pilot_entry_id'] ?? null)) {
+            throw new RuntimeException('Пилот: отправка запрещена.');
+        }
         if (! $draft) {
             return;
         }

@@ -25,7 +25,7 @@ final class AssistantOwnership
 
     public function enabledFor(CrmMailThread $thread): bool
     {
-        return $this->running() && $this->allowedMailbox($thread);
+        return ($this->running() || app(AssistantPilotScope::class)->thread($thread->id)) && $this->allowedMailbox($thread);
     }
 
     public function allowedMailbox(CrmMailThread $thread): bool
@@ -47,7 +47,7 @@ final class AssistantOwnership
 
     public function claim(int $threadId): ?OfficeAssistantCase
     {
-        if (! $this->running()) {
+        if (! $this->running() && ! app(AssistantPilotScope::class)->thread($threadId)) {
             return null;
         }
 
@@ -68,9 +68,9 @@ final class AssistantOwnership
             if ($owner && (int) $owner !== $assistant->id && (! $former || (int) $owner !== $former)) {
                 return null;
             }
-            if (config('mail_intent.enabled')) {
+            if (config('mail_intent.enabled') || app(AssistantPilotScope::class)->active()) {
                 $latest = $thread->messages()->where('direction', 'incoming')->reorder()->orderByDesc('received_at')->orderByDesc('id')->first();
-                if (! $latest || ($latest->metadata['closed_prior_to_ingest'] ?? false) || app(MailMeaning::class)->inspect($latest)['category'] !== 'customer_request') {
+                if (! $latest || (app(AssistantPilotScope::class)->active() && ! app(AssistantPilotScope::class)->message($latest->id)) || ($latest->metadata['closed_prior_to_ingest'] ?? false) || app(MailMeaning::class)->inspect($latest)['category'] !== 'customer_request') {
                     return null;
                 }
             }
@@ -94,7 +94,7 @@ final class AssistantOwnership
                 $case = OfficeAssistantCase::create(['mail_thread_id' => $thread->id, 'assistant_id' => $assistant->id, 'previous_owner_id' => $owner, 'claimed_at' => now(), 'state' => 'new']);
             }
             DB::table('office_assistant_events')->insert(['case_id' => $case->id, 'event_key' => 'claimed:'.$case->id.':'.$case->version, 'type' => 'claimed', 'actor_id' => $assistant->id, 'evidence' => json_encode(['previous_owner_id' => $owner, 'mail_thread_id' => $thread->id]), 'created_at' => now(), 'updated_at' => now()]);
-            if ((int) $owner !== $assistant->id) {
+            if ((int) $owner !== $assistant->id && ! app(AssistantPilotScope::class)->active()) {
                 NotifyAssistantClaimed::dispatch($case->id)->onQueue('office-assistant')->afterCommit();
             }
 

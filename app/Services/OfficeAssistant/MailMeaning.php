@@ -77,7 +77,8 @@ final class MailMeaning
         };
         // Priority is the NEW request, not the quoted campaign or its subject.
         $buy = (bool) preg_match('/(?:выстав\pL*|пришл\pL*|сдела\pL*|подготов\pL*|посчита\pL*|рассчита\pL*|нужн\pL*|заказыва\pL*|требу\pL*|купить|прошу|просим|SKU[-_ :]|\bDN\s*\d+).*(?:сч[её]т|предложени|\d|кот[её]л|насос|затвор|товар|доставк)/isu', $new);
-        $marketing = (bool) preg_match('/(?:предлагаем|акци[яию]|распродажа|скидк|рассылк|отписаться|специальное предложение)/iu', $new);
+        $buy = $buy || (bool) preg_match('/(?:please\s+)?(?:send|issue|prepare|provide)\s+(?:(?:us|me)\s+)?(?:(?:a|an)\s+)?(?:quote|quotation|invoice)\b|\bwe\s+need\s+\d/iu', $new);
+        $marketing = (bool) preg_match('/(?:предлагаем|акци[яию]|распродажа|скидк|рассылк|отписаться|специальное предложение|unsubscribe|opt[ -]?out|view this (?:email|message) as (?:a )?webpage)/iu', $new);
         $cooperation = (bool) preg_match('/(?:сотрудничеств|стать\s+(?:дилер|партн[её]р)|дилерск\pL*\s+(?:сеть|услов)|поставляем|производим|производитель|оптов\pL*\s+постав)/iu', $new);
         foreach (['cancellation' => '/(?:отмен\pL*\s+(?:заказ|резерв)|снять\s+резерв)/iu', 'complaint' => '/(?<!\pL)(?:рекламаци\pL*|возврат(?:а|у|ом|е)?|брак(?:а|ом|ованный)?|претензи\pL*)(?!\pL)/iu'] as $kind => $regex) {
             if (preg_match($regex, $new)) {
@@ -85,7 +86,7 @@ final class MailMeaning
             }
         }
         $documentText = $new."\n".$attachmentText;
-        if (preg_match('/(?:сч[её]т\s*(?:№|номер)|направляем\s+сч[её]т|высылаем\s+сч[её]т|товарная\s+накладная|акт\s+сверки)/iu', $documentText)) {
+        if (preg_match('/(?:сч[её]т\s*(?:№|номер)|направляем\s+сч[её]т|высылаем\s+сч[её]т|товарная\s+накладная|акт\s+сверки|изменил\pL*\s+(?:банковск\pL*\s+)?реквизит|используйте.{0,80}нов\pL*\s+реквизит)/iu', $documentText)) {
             $add('document', 'new_text_or_attachment', $documentText);
         }
         if ($buy && ! array_intersect($intents, ['cancellation', 'complaint'])) {
@@ -180,12 +181,18 @@ final class MailMeaning
         return ['category' => $category, 'sender' => trim(($message->from_name ?? '').' '.$message->from_email), 'assortment' => $assortment, 'known_conditions' => $knownConditions, 'intents' => $intents, 'summary' => $labels[$category], 'workstream' => in_array($category, ['supplier_price', 'cooperation', 'supplier_reply'], true) ? 'purchasing' : ($category === 'customer_request' ? 'sales' : ($category === 'unclear' ? 'review' : (in_array($category, ['document', 'cancellation', 'complaint'], true) ? 'documents' : 'mail'))), 'evidence' => $evidence, 'history_message_ids' => array_column($history, 'id'), 'attachment_evidence' => $facts, 'new_text' => $new, 'quoted_text_present' => $parts['quoted_text_present'], 'next_step' => $steps[$category], 'question' => $question, 'reply_required' => $reply, 'action_required' => $action, 'issues' => $errors, 'price_preview' => $price, 'reply_draft' => $draft, 'supplier_id' => $supplier?->id, 'related_thread_id' => $linked?->officeCase?->mail_thread_id ?? $parent?->thread_id, 'reply_thread_id' => $category === 'supplier_reply' ? ($linked?->mail_thread_id ?? $parent?->thread_id) : null, 'workflow_reference' => ['order_id' => $message->thread?->order_id ?? $parent?->thread?->order_id, 'supplier_order_request_id' => $message->thread?->supplier_order_request_id ?? $parent?->thread?->supplier_order_request_id], 'prepared_by' => 'ai_order_manager'];
     }
 
-    public function record(CrmMailMessage $message, ?array $result = null): CrmMailAssessment
+    public function record(CrmMailMessage $message, ?array $result = null, bool $previewOnly = false): CrmMailAssessment
     {
         $result ??= $this->inspect($message);
+        if ($previewOnly) {
+            $result['pilot_entry_id'] = app(AssistantPilotScope::class)->entryId();
+        }
         $hash = hash('sha256', json_encode([$message->text_body, $message->html_body, $message->metadata], JSON_UNESCAPED_UNICODE));
         $assessment = CrmMailAssessment::firstOrCreate(['message_id' => $message->id], ['thread_id' => $message->thread_id, 'input_hash' => $hash, 'category' => $result['category'], 'workstream' => $result['workstream'], 'action_required' => $result['action_required'], 'reply_required' => $result['reply_required'], 'payload' => $result]);
-        if ($assessment->wasRecentlyCreated && config('mail_intent.enabled') && config('mail_intent.automatic_price_updates') && $result['price_preview']) {
+        if ($previewOnly && ($entry = app(AssistantPilotScope::class)->entryId()) && ($assessment->payload['pilot_entry_id'] ?? null) !== $entry) {
+            $assessment->update(['payload' => array_replace($assessment->payload, ['pilot_entry_id' => $entry])]);
+        }
+        if (! $previewOnly && $assessment->wasRecentlyCreated && config('mail_intent.enabled') && config('mail_intent.automatic_price_updates') && $result['price_preview']) {
             $profile = SupplierMailProfile::where('supplier_id', $result['supplier_id'])->first();
             if ($profile?->automatic_updates && $profile->approved_by && $result['price_preview']['state'] === 'preview') {
                 try {

@@ -17,7 +17,8 @@ final class AssistantWorkflow
 
     public function message(int $messageId): void
     {
-        if (! $this->ownership->running()) {
+        $pilot = app(AssistantPilotScope::class);
+        if (($pilot->active() && ! $pilot->message($messageId)) || (! $this->ownership->running() && ! $pilot->message($messageId))) {
             return;
         }
         // Only identifiers are read before mailbox/ownership policy. Personal bodies never enter the assistant.
@@ -29,11 +30,11 @@ final class AssistantWorkflow
         if (! $source || ! $this->ownership->enabledFor($source)) {
             return;
         }
-        if (config('mail_intent.enabled') && $header->direction === 'incoming') {
+        if ((config('mail_intent.enabled') || $pilot->active()) && $header->direction === 'incoming') {
             if (! $this->ownership->isOpen($source)) {
                 return;
             }
-            $assessment = app(MailMeaning::class)->record(CrmMailMessage::findOrFail($messageId));
+            $assessment = app(MailMeaning::class)->record(CrmMailMessage::findOrFail($messageId), previewOnly: $pilot->active());
             if (! in_array($assessment->category, ['customer_request', 'supplier_reply'], true)) {
                 return;
             }
@@ -353,6 +354,9 @@ final class AssistantWorkflow
 
     private function draft(OfficeAssistantCase $case, string $key, string $kind, array $payload): void
     {
+        if ($entry = app(AssistantPilotScope::class)->entryId()) {
+            $payload['pilot_entry_id'] = $entry;
+        }
         OfficeAssistantDraft::firstOrCreate(['case_id' => $case->id, 'version' => $case->version, 'key' => $key], ['kind' => $kind, 'payload' => $payload, 'state' => 'review']);
     }
 
@@ -366,6 +370,9 @@ final class AssistantWorkflow
     {
         return DB::transaction(function () use ($draftId, $expectedVersion, $actor, $signAsSelf) {
             $draft = OfficeAssistantDraft::findOrFail($draftId);
+            if ($draft->payload['pilot_entry_id'] ?? null) {
+                throw new RuntimeException('Пилот: только внутренний черновик, отправка и выпуск запрещены.');
+            }
             $case = OfficeAssistantCase::findOrFail($draft->case_id);
             $source = CrmMailThread::withTrashed()->lockForUpdate()->findOrFail($case->mail_thread_id);
             $case = OfficeAssistantCase::lockForUpdate()->findOrFail($case->id);
