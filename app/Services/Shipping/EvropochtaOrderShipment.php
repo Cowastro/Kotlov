@@ -5,6 +5,7 @@ namespace App\Services\Shipping;
 use App\Jobs\SendEvropochtaTrackingSms;
 use App\Models\Order;
 use App\Models\OrderItem;
+use App\Models\YandexShipment;
 use App\Services\Orders\EvropochtaTrackingSmsJournal;
 use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Support\Facades\DB;
@@ -130,6 +131,10 @@ final class EvropochtaOrderShipment
 
     public function unavailableReason(Order $order): ?string
     {
+        if (YandexShipment::where('active_order_id', $order->id)->where(fn ($q) => $q->whereNotNull('claim_id')->orWhereIn('status', ['creating', 'create_uncertain']))->exists()) {
+            return 'У заказа есть активная заявка Яндекс Доставки. Сначала подтвердите её отмену.';
+        }
+
         if ($order->status !== 'processing' && blank($order->evropochta_tracking_number)) {
             return 'Сначала подтвердите заказ и передайте его в исполнение.';
         }

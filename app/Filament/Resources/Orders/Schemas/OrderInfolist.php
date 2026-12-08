@@ -11,6 +11,7 @@ use App\Filament\Resources\Orders\Actions\ManageCustomerReturn;
 use App\Filament\Resources\Orders\OrderResource;
 use App\Filament\Resources\Products\Actions\ProductOneCItemAction;
 use App\Filament\Resources\VamExpress\VamExpressShipmentResource;
+use App\Filament\Resources\YandexShipments\YandexShipmentResource;
 use App\Livewire\EvropochtaOrderStatus;
 use App\Models\FinshopApplication;
 use App\Models\IntegrationIssue;
@@ -750,6 +751,17 @@ class OrderInfolist
                                 ->visible(fn (Order $record): bool => $record->delivery_type === 'evropochta'
                                     && filled($record->evropochta_tracking_number)),
                         ]),
+
+                    Section::make('Яндекс Доставка')->icon('heroicon-o-truck')->compact()->schema([
+                        TextEntry::make('yandex_delivery_status')->label('Статус')->state(fn (Order $record): string => $record->latestYandexShipment?->label() ?? 'Доставка ещё не оформлена'),
+                        Actions::make([
+                            Action::make('openYandexDelivery')->label(fn (Order $record): string => $record->latestYandexShipment ? 'Открыть заявку Яндекс Доставки' : 'Рассчитать Яндекс Доставку')
+                                ->authorize(fn (Order $record): bool => OrderResource::canEdit($record))
+                                ->url(fn (Order $record): string => $record->latestYandexShipment
+                                    ? YandexShipmentResource::getUrl('view', ['record' => $record->latestYandexShipment])
+                                    : YandexShipmentResource::getUrl('create', ['order' => $record->id])),
+                        ]),
+                    ])->visible(fn (Order $record): bool => $record->latestYandexShipment !== null || (! $record->is_internal && ! $record->archived_at && ! in_array($record->status, ['cancelled', 'delivered', 'completed'], true) && OrderResource::canEdit($record))),
 
                     Section::make('Клиент')
                         ->icon('heroicon-o-user')

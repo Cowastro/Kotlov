@@ -6,6 +6,7 @@ use App\Filament\Resources\Orders\OrderResource;
 use App\Models\Order;
 use App\Models\User;
 use App\Models\VamExpressShipment;
+use App\Models\YandexShipment;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
 
@@ -24,6 +25,9 @@ class VamExpressOrderDelivery
             }
             if ($locked->archived_at || in_array($locked->status, ['cancelled', 'delivered'], true)) {
                 throw ValidationException::withMessages(['shipment_id' => 'Заказ закрыт. Изменение доставки недоступно.']);
+            }
+            if (YandexShipment::where('active_order_id', $locked->id)->where(fn ($q) => $q->whereNotNull('claim_id')->orWhereIn('status', ['creating', 'create_uncertain']))->exists()) {
+                throw ValidationException::withMessages(['shipment_id' => 'У заказа есть активная заявка Яндекс Доставки. Сначала подтвердите её отмену.']);
             }
             if ($locked->delivery_type === 'evropochta' && filled($locked->evropochta_tracking_number)) {
                 throw ValidationException::withMessages(['shipment_id' => 'У заказа есть отправление Европочты. Сначала разберите его отмену, чтобы не создать две доставки.']);

@@ -18,6 +18,8 @@ class YandexDelivery extends Page
 
     protected static ?string $title = 'Яндекс Доставка';
 
+    protected static ?string $navigationLabel = 'Подключение Яндекс Доставки';
+
     protected static ?string $slug = 'yandex-delivery';
 
     protected string $view = 'filament.pages.yandex-delivery';
@@ -54,7 +56,7 @@ class YandexDelivery extends Page
         return [
             Action::make('connection')->label('Настройки подключения')->icon('heroicon-o-key')
                 ->authorize(fn (): bool => static::canAccess())
-                ->modalDescription('Токен хранится зашифрованным и не отображается повторно. Пока доступны только проверка подключения и чтение тарифов.')
+                ->modalDescription('Токен хранится зашифрованным и не отображается повторно. Расчёт и оформление доставки доступны в разделе «Заявки Яндекс Доставки».')
                 ->modalSubmitActionLabel('Сохранить')
                 ->fillForm(function (): array {
                     abort_unless(static::canAccess(), 403);

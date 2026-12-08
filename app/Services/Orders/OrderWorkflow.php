@@ -2,6 +2,7 @@
 
 namespace App\Services\Orders;
 
+use App\Models\IntegrationSource;
 use App\Models\Order;
 use App\Models\User;
 use App\Services\Integrations\OneCBridge\OneCOrderStages;
@@ -78,11 +79,15 @@ class OrderWorkflow
 
     public function blocker(Order $order): ?string
     {
+        if ($order->delivery_type === 'yandex' && $order->latestYandexShipment?->claim_id && in_array($order->status, ['processing', 'shipped'], true)) {
+            return 'Передача курьеру и получение обновляются по Яндекс Доставке. Откройте заявку и проверьте её статус.';
+        }
+
         if ($reason = app(OrderProcurement::class)->blocker($order)) {
             return $reason;
         }
         if ($order->status === 'processing' && blank($order->onec_order_guid) && ! $order->is_internal
-            && \App\Models\IntegrationSource::where('code', 'onec')->where('is_active', true)->exists()) {
+            && IntegrationSource::where('code', 'onec')->where('is_active', true)->exists()) {
             return app(OrderDeliveryPreparation::class)->blocker($order)
                 ?: 'Доставка согласована. Сначала оформите заказ в 1С; фактическая отгрузка будет отдельным этапом.';
         }
