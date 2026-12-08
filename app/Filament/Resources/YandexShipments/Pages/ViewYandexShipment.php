@@ -23,13 +23,14 @@ class ViewYandexShipment extends ViewRecord
 
     public function getTitle(): string
     {
-        return 'Яндекс Доставка · '.$this->record->order->number;
+        return ($this->record->claim_id ? 'Заявка Яндекс Доставки · ' : 'Расчёт Яндекс Доставки · ').$this->record->order->number;
     }
 
     public function infolist(Schema $schema): Schema
     {
         return $schema->components([
             Section::make('Доставка')->columns(2)->schema([
+                TextEntry::make('next_step')->label('Что дальше')->state(fn () => $this->nextStep())->columnSpanFull(),
                 TextEntry::make('order.number')->label('Заказ')->url(fn () => OrderResource::getUrl('view', ['record' => $this->record->order])),
                 TextEntry::make('status')->label('Этап')->formatStateUsing(fn () => $this->record->label())->badge(),
                 TextEntry::make('quote_price')->label('Предварительный расчёт')->money('BYN')->placeholder('—'),
@@ -92,6 +93,37 @@ class ViewYandexShipment extends ViewRecord
             $this->action('closeDraft', 'Закрыть расчёт')->color('gray')->requiresConfirmation()->visible(fn () => $this->record->editable())
                 ->action(fn (Action $action) => $this->run($action, fn ($w) => $w->closeDraft($this->record, auth()->user()))),
         ];
+    }
+
+    private function nextStep(): string
+    {
+        if (! $this->record->claim_id) {
+            if ($this->record->status === 'closed') {
+                return 'Расчёт закрыт. Для новой доставки откройте быстрый расчёт или расчёт по заказу.';
+            }
+            if (in_array($this->record->status, ['creating', 'create_uncertain'], true)) {
+                return 'Результат создания ещё не подтверждён. Нажмите «Уточнить результат создания» — повторную заявку оформлять не нужно.';
+            }
+            if (in_array($this->record->status, ['draft', 'create_rejected'], true)) {
+                return 'Нужно уточнить параметры. Откройте «Изменить расчёт» и получите стоимость заново.';
+            }
+            if ($this->record->quoted_at?->lt(now()->subMinutes(10))) {
+                return 'Цена устарела. Нажмите «Изменить расчёт» и пересчитайте стоимость перед оформлением.';
+            }
+
+            return $this->record->order->payment_status !== 'paid'
+                ? 'Это только расчёт. Для оформления сначала подтвердите оплату товара в заказе, затем подготовьте его к передаче.'
+                : 'Это расчёт, доставка ещё не оформлена. Проверьте маршрут, контакты и груз. Когда товар собран, нажмите «Создать заявку без вызова курьера».';
+        }
+        if ($this->record->terminal()) {
+            return 'Заявка закрыта. Итоговый этап и стоимость указаны ниже.';
+        }
+
+        return match ($this->record->status) {
+            'ready_for_approval' => 'Заявка создана. Проверьте окончательную цену и подтвердите вызов курьера отдельной кнопкой.',
+            'new', 'estimating' => 'Заявка создана. Яндекс уточняет стоимость — обновите статус перед вызовом курьера.',
+            default => 'Следите за текущим этапом доставки. Телефон и код передачи появятся при готовности курьера.',
+        };
     }
 
     private function action(string $name, string $label): Action

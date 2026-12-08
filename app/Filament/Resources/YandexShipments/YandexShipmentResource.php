@@ -138,7 +138,8 @@ class YandexShipmentResource extends Resource
     public static function table(Table $table): Table
     {
         return $table->columns([
-            TextColumn::make('id')->label('Заявка')->sortable(), TextColumn::make('order.number')->label('Заказ')->searchable(),
+            TextColumn::make('id')->label('Запись')->sortable(), TextColumn::make('order.number')->label('Заказ')->searchable(),
+            TextColumn::make('kind')->label('Тип')->state(fn (YandexShipment $record) => $record->claim_id ? 'Заявка' : 'Расчёт')->badge(),
             TextColumn::make('status')->label('Этап')->formatStateUsing(fn ($state) => YandexShipment::LABELS[$state] ?? 'Уточняется')->badge(),
             TextColumn::make('quote_price')->label('Предварительно')->money('BYN'), TextColumn::make('price')->label('Предложение Яндекса')->money('BYN'),
             TextColumn::make('last_checked_at')->label('Проверено')->dateTime('d.m H:i', 'Europe/Minsk'),

@@ -16,6 +16,11 @@ class EditYandexShipment extends EditRecord
 {
     protected static string $resource = YandexShipmentResource::class;
 
+    public function getTitle(): string
+    {
+        return $this->record->claim_id ? 'Изменить заявку Яндекс Доставки' : 'Изменить расчёт доставки';
+    }
+
     protected function mutateFormDataBeforeFill(array $data): array
     {
         return app(YandexShipmentPayload::class)->formValues($this->record);

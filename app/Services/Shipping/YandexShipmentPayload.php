@@ -96,6 +96,42 @@ class YandexShipmentPayload
         ]);
     }
 
+    /** Pricing request deliberately excludes contacts, goods value and all claim controls. */
+    public function calculatorRequest(array $input): array
+    {
+        $data = Validator::make($input, [
+            'pickup_point' => ['required', Rule::in(['warehouse', 'office'])],
+            'destination' => ['required', 'string', 'min:8', 'max:500'],
+            'tariff' => ['required', Rule::in(['courier', 'express', 'cargo'])],
+            'cargo_type' => ['required_if:tariff,cargo', Rule::in(['van', 'lcv_m', 'lcv_l'])],
+            'cargo_loaders' => ['nullable', 'integer', 'between:0,2'],
+            'packages' => ['required', 'array', 'min:1', 'max:30'],
+            'packages.*.weight' => ['required', 'numeric', 'min:0.01', 'max:1400'],
+            'packages.*.length' => ['required', 'numeric', 'min:1', 'max:380'],
+            'packages.*.width' => ['required', 'numeric', 'min:1', 'max:180'],
+            'packages.*.height' => ['required', 'numeric', 'min:1', 'max:180'],
+            'packages.*.quantity' => ['required', 'integer', 'between:1,50'],
+        ])->validate();
+        YandexDeliveryTariffs::validate($data);
+        $point = YandexDeliverySettings::PICKUP_POINTS[$data['pickup_point']];
+        $requirements = ['taxi_class' => $data['tariff']];
+        if ($data['tariff'] === 'cargo') {
+            $requirements += ['cargo_type' => $data['cargo_type'], 'cargo_loaders' => (int) ($data['cargo_loaders'] ?? 0)];
+        }
+        $body = [
+            'items' => array_map(fn ($p) => ['quantity' => (int) $p['quantity'], 'weight' => (float) $p['weight'],
+                'size' => ['length' => $p['length'] / 100, 'width' => $p['width'] / 100, 'height' => $p['height'] / 100],
+                'pickup_point' => 1, 'dropoff_point' => 2], $data['packages']),
+            'route_points' => [
+                ['id' => 1, 'fullname' => $point['address'], 'coordinates' => self::COORDINATES[$data['pickup_point']]],
+                ['id' => 2, 'fullname' => trim($data['destination'])],
+            ],
+            'requirements' => $requirements, 'skip_door_to_door' => false,
+        ];
+
+        return ['input' => $data, 'body' => $body];
+    }
+
     public function quoteBody(array $body): array
     {
         return ['items' => array_map(fn ($item) => array_intersect_key($item, array_flip(['size', 'weight', 'quantity', 'pickup_point', 'dropoff_point'])), $body['items']),

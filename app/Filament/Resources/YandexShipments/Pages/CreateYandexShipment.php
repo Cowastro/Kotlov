@@ -20,6 +20,16 @@ class CreateYandexShipment extends CreateRecord
 
     protected static bool $canCreateAnother = false;
 
+    public function getTitle(): string
+    {
+        return 'Расчёт доставки по заказу';
+    }
+
+    public function getBreadcrumb(): string
+    {
+        return 'Расчёт по заказу';
+    }
+
     public function mount(): void
     {
         parent::mount();
