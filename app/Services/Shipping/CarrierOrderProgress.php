@@ -81,7 +81,7 @@ class CarrierOrderProgress
             if ($provider === 'evropochta' && ($order->delivery_type !== 'evropochta' || $order->evropochta_tracking_number !== $reference)) {
                 return;
             }
-            if ($provider === 'vam' && ($order->delivery_type === 'evropochta' || VamExpressShipment::where('order_id', $id)->count() !== 1 || ! VamExpressShipment::where('order_id', $id)->where('remote_id', $reference)->exists())) {
+            if ($provider === 'vam' && (in_array($order->delivery_type, ['evropochta', 'yandex'], true) || VamExpressShipment::where('order_id', $id)->count() !== 1 || ! VamExpressShipment::where('order_id', $id)->where('remote_id', $reference)->exists())) {
                 return;
             }
             if ($provider === 'yandex' && ($order->delivery_type !== 'yandex' || YandexShipment::where('order_id', $id)->latest('id')->value('claim_id') !== $reference)) {

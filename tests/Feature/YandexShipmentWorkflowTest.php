@@ -7,8 +7,10 @@ use App\Filament\Resources\YandexShipments\Pages\ViewYandexShipment;
 use App\Filament\Resources\YandexShipments\YandexShipmentResource;
 use App\Models\Order;
 use App\Models\User;
+use App\Models\VamExpressShipment;
 use App\Models\YandexShipment;
 use App\Services\Integrations\OneCBridge\OneCOrderStages;
+use App\Services\Shipping\CarrierOrderProgress;
 use App\Services\Shipping\EvropochtaOrderShipment;
 use App\Services\Shipping\VamExpressOrderDelivery;
 use App\Services\Shipping\YandexDeliveryException;
@@ -477,6 +479,33 @@ class YandexShipmentWorkflowTest extends TestCase
         } catch (ValidationException) {
         }
         Http::assertNotSent(fn ($r) => str_contains($r->url(), '/claims/cancel'));
+    }
+
+    public function test_cancelled_vam_shipment_allows_yandex_but_cannot_overwrite_its_progress(): void
+    {
+        [$order, $actor] = $this->order();
+        $vam = VamExpressShipment::create(['remote_id' => str_repeat('b', 32), 'display_id' => 'TEST-VAM', 'city' => 'Минск', 'cargo' => 'Test', 'carrier_status' => 'Отменена']);
+        $vam->forceFill(['order_id' => $order->id])->save();
+        Http::fake(function ($r) {
+            if (str_contains($r->url(), 'check-price')) {
+                return Http::response(['price' => '12.36', 'currency_rules' => ['code' => 'BYN']]);
+            }
+            if (str_contains($r->url(), '/create?')) {
+                return Http::response(['id' => self::CLAIM, 'version' => 1, 'status' => 'estimating']);
+            }
+
+            return Http::response($this->info('pickuped'));
+        });
+        $w = app(YandexShipmentWorkflow::class);
+        $s = $w->quote($order, $this->input($order), $actor);
+        $s = $w->create($s, $actor, true);
+        $w->refresh($s, $actor, true);
+        $vam->update(['carrier_status' => 'Обработана']);
+        app(CarrierOrderProgress::class)->vam($vam, now());
+        $order->refresh();
+        $this->assertSame('yandex', $order->carrier_provider);
+        $this->assertSame('transit', $order->carrier_stage);
+        $this->assertSame('shipped', $order->status);
     }
 
     private function order(): array
