@@ -127,7 +127,7 @@ final class AssistantDescriptionRequest
     {
         return [
             'mode' => 'description_only', 'supplier_id' => null, 'recipient' => null,
-            'subject' => 'Запрос по заявке №'.$threadId.' [VA-'.$caseId.'-'.$version.']',
+            'subject' => 'Запрос цены и наличия',
             'body' => "Здравствуйте! Просим подготовить предложение:\n".$request['name'].' — '.$request['quantity']." шт.\nТехнические требования:\n".$request['requirements']."\n\nПросим сообщить цену, валюту и НДС, наличие, доступное количество и срок поставки. Просим письменно подтвердить пригодность предложенного товара для всех указанных условий эксплуатации и соответствие каждому требованию. Укажите точную модель и артикул предлагаемого товара. Любые отклонения и замены укажите отдельно; они требуют согласования.",
             'requested_description' => array_intersect_key($request, array_flip(['name', 'quantity', 'requirements'])),
             'requested_lines' => [],

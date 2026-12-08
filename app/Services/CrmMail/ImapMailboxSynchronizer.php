@@ -5,6 +5,7 @@ namespace App\Services\CrmMail;
 use App\Models\CrmMailbox;
 use App\Models\CrmMailMessage;
 use App\Models\CrmMailThread;
+use App\Services\OfficeAssistant\MailMeaning;
 use Carbon\Carbon;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
@@ -119,6 +120,13 @@ class ImapMailboxSynchronizer
                 $hasSpamHeaders = ! $isBlockedDomain && ! $isBlockedSender && ! $inReplyTo
                     && $this->hasSpamHeaders((string) @imap_fetchheader($imap, $messageNumber), $fromEmail);
 
+                $meaning = null;
+                if (config('mail_intent.enabled') && ! $mailbox->isPersonal() && ! $mailbox->isServiceMailbox() && ! $isBlockedDomain && ! $isBlockedSender) {
+                    $previous = $this->threadResolver->resolve($mailbox, $fromEmail, null, $inReplyTo, $subject, $header->references ?? null);
+                    $candidate = new CrmMailMessage(['thread_id' => $previous?->id, 'mailbox_id' => $mailbox->id, 'direction' => 'incoming', 'from_email' => $fromEmail, 'subject' => $subject, 'text_body' => $bodies['text'], 'html_body' => $bodies['html'], 'received_at' => $this->parseDate($header->date ?? null, $header->udate ?? null), 'in_reply_to' => $inReplyTo, 'metadata' => ['attachments' => $attachments]]);
+                    $meaning = app(MailMeaning::class)->inspect($candidate);
+                    $meaning['source_was_closed'] = $previous && $previous->status === 'closed';
+                }
                 if ($isBlockedDomain) {
                     $counterparty = $contact = null;
                 } elseif ($isBlockedSender) {
@@ -134,7 +142,7 @@ class ImapMailboxSynchronizer
                     [$counterparty, $contact] = $this->leadMatcher->resolve(
                         $fromEmail,
                         $fromName,
-                        $mailbox->create_leads && ! $hasSpamHeaders,
+                        $mailbox->create_leads && ! $hasSpamHeaders && (! $meaning || $meaning['category'] === 'customer_request'),
                     );
                 }
                 $isAutomaticSpam = $isBlockedDomain || ($hasSpamHeaders && ! $counterparty && ! $contact);
@@ -142,7 +150,7 @@ class ImapMailboxSynchronizer
 
                 $message = DB::transaction(function () use (
                     $mailbox, $uid, $header, $fromEmail, $fromName, $subject, $messageId,
-                    $inReplyTo, $bodies, $attachments, $counterparty, $contact, $isSpam, $isAutomaticSpam
+                    $inReplyTo, $bodies, $attachments, $counterparty, $contact, $isSpam, $isAutomaticSpam, $meaning
                 ): CrmMailMessage {
                     // Serialize persistence for one mailbox and repeat the identity
                     // check under the lock. This closes the race between two manual or
@@ -166,6 +174,13 @@ class ImapMailboxSynchronizer
                         $subject,
                         $header->references ?? null,
                     );
+
+                    if (($meaning['category'] ?? null) === 'supplier_reply' && ($meaning['reply_thread_id'] ?? null)) {
+                        $linkedReply = CrmMailThread::whereKey($meaning['reply_thread_id'])->where('mailbox_id', $mailbox->id)->whereHas('mailbox', fn ($q) => $q->where('is_enabled', true)->whereDoesntHave('users'))->first();
+                        if ($linkedReply) {
+                            $thread = $linkedReply;
+                        }
+                    }
 
                     $previousClientThread = $thread || $isAutomaticSpam ? null : $this->threadResolver->latestForClient(
                         $mailbox,
@@ -192,7 +207,7 @@ class ImapMailboxSynchronizer
                                 'participant_name' => $fromName,
                                 'participant_email' => $fromEmail,
                                 'assigned_user_id' => $previousClientThread?->assigned_user_id,
-                                'sales_stage' => $isSpam ? null : 'new_inquiry',
+                                'sales_stage' => $isSpam || ($meaning && $meaning['category'] !== 'customer_request') ? null : 'new_inquiry',
                                 'manager_note' => $ambiguousSubject
                                     ? 'Письмо с общей темой нескольких запросов. Связь с конкретным письмом не определена: проверьте, к какой закупке оно относится.'
                                     : null,
@@ -230,6 +245,7 @@ class ImapMailboxSynchronizer
                             'size' => $header->Size ?? null,
                             'attachments' => $attachments,
                             'attachments_scanned_at' => now()->toIso8601String(),
+                            'closed_prior_to_ingest' => (bool) ($meaning['source_was_closed'] ?? false),
                         ],
                     ]);
 
@@ -244,16 +260,20 @@ class ImapMailboxSynchronizer
                         'last_message_at' => $receivedAt,
                         'status' => $isSpam
                             ? 'spam'
-                            : ($wasTrashed || in_array($thread->status, ['closed', 'waiting_customer'], true)
-                                ? 'waiting_manager'
-                                : $thread->status),
+                            : (($meaning && ! in_array($meaning['category'], ['customer_request', 'supplier_reply'], true))
+                                ? $thread->status
+                                : ($wasTrashed || in_array($thread->status, ['closed', 'waiting_customer'], true) ? 'waiting_manager' : $thread->status)),
                     ])->save();
 
-                    if (! $isSpam) {
+                    if (! $isSpam && (! $meaning || in_array($meaning['category'], ['customer_request', 'supplier_reply'], true))) {
                         $thread->markCustomerReplied();
                     }
 
                     $counterparty?->forceFill(['last_contact_at' => $receivedAt])->save();
+
+                    if ($meaning) {
+                        app(MailMeaning::class)->record($message, $meaning);
+                    }
 
                     return $message;
                 });

@@ -73,6 +73,11 @@ class CrmMailThread extends Model
         'deleted_at' => 'datetime',
     ];
 
+    public function mailAssessments(): HasMany
+    {
+        return $this->hasMany(CrmMailAssessment::class, 'thread_id');
+    }
+
     protected static function booted(): void
     {
         static::forceDeleting(function (CrmMailThread $thread): void {
@@ -181,7 +186,7 @@ class CrmMailThread extends Model
 
     /**
      * @param  list<int>  $displayedMessageIds
-     *  @return list<int>
+     * @return list<int>
      */
     public function recordOpenedMessages(int $userId, array $displayedMessageIds): array
     {

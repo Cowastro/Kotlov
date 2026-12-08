@@ -6,6 +6,7 @@ use App\Models\CommercialDocument;
 use App\Models\CrmMailbox;
 use App\Models\CrmMailMessage;
 use App\Models\CrmMailThread;
+use App\Models\OfficeAssistantDraft;
 use App\Models\OrderAccountingRequest;
 use App\Models\User;
 use App\Services\CommercialDocuments\CommercialDocumentPortal;
@@ -139,6 +140,14 @@ class CrmMailSender
             throw new RuntimeException('Текст почтового черновика не найден.');
         }
         app(AssistantDraftGuard::class)->assertSendable($thread, $draft, $user);
+        $department = null;
+        if (($draft->metadata['source'] ?? null) === 'office_assistant') {
+            $m = $draft->metadata;
+            if (($m['sign_as_self'] ?? false) && (int) ($m['approved_by'] ?? 0) !== (int) $user->id) {
+                throw new RuntimeException('Подпись сотрудника требует его собственного утверждения.');
+            }
+            $department = ($m['sign_as_self'] ?? false) ? null : ($m['signature_name'] ?? (OfficeAssistantDraft::where('mail_thread_id', $thread->id)->value('kind') === 'supplier_request' ? 'Отдел закупок KOTLOV.BY' : 'Отдел продаж KOTLOV.BY'));
+        }
 
         $previousMessage = $thread->messages()
             ->reorder()
@@ -161,8 +170,8 @@ class CrmMailSender
         }
         $messageId = Str::uuid().'@'.parse_url(config('app.url'), PHP_URL_HOST);
         $body = trim((string) $draft->text_body);
-        $htmlBody = $this->brandedHtml($body, $user);
-        $plainBody = $this->brandedText($body, $user);
+        $htmlBody = $this->brandedHtml($body, $user, $department);
+        $plainBody = $this->brandedText($body, $user, $department);
         $recipients = $this->messageAddresses($draft->to);
         $cc = $this->messageAddresses($draft->cc);
         if ($recipients === []) {
@@ -586,32 +595,32 @@ class CrmMailSender
         }
     }
 
-    public function brandedHtml(string $body, User $user): string
+    public function brandedHtml(string $body, User $user, ?string $department = null): string
     {
         preg_match('/Открыть предложение онлайн:\s*(https?:\/\/\S+)/u', $body, $portalMatch);
 
         return view('emails.crm.kotlov-reply', [
             'body' => $body,
             'portalUrl' => $portalMatch[1] ?? null,
-            'managerName' => $user->crmSignatureName(),
-            'managerJobTitle' => $user->job_title,
-            'managerPhone' => $user->phone,
+            'managerName' => $department ?? $user->crmSignatureName(),
+            'managerJobTitle' => $department ? null : $user->job_title,
+            'managerPhone' => $department ? null : $user->phone,
             'company' => config('legal.commercial_documents'),
         ])->render();
     }
 
-    public function brandedText(string $body, User $user): string
+    public function brandedText(string $body, User $user, ?string $department = null): string
     {
         $company = config('legal.commercial_documents', []);
         $phones = implode(', ', $company['phones'] ?? []);
 
-        $managerDetails = array_filter([
+        $managerDetails = $department ? [] : array_filter([
             $user->job_title,
             $user->phone,
         ]);
 
         return trim($body)."\n\n"
-            .'С уважением, '.$user->crmSignatureName()."\n"
+            .'С уважением, '.($department ?? $user->crmSignatureName())."\n"
             .($managerDetails ? implode("\n", $managerDetails)."\n" : '')
             .'Команда KOTLOV.BY'."\n"
             .'Общие телефоны: '.$phones."\n"

@@ -794,3 +794,7 @@ Schedule::command('crm:assistant-dispatch')->everyMinute()->withoutOverlapping(5
 Schedule::command('queue:work --queue=office-assistant --stop-when-empty --max-time=50 --tries=3')
     ->everyMinute()->withoutOverlapping(3)->runInBackground()
     ->when(fn (): bool => config('office_assistant.enabled', false) && app(AssistantOwnership::class)->running());
+
+// Mail-intent pilot is off by default. Monitoring does not dispatch or reanalyse the backlog.
+Schedule::command('crm:mail-price-watch --notify')->hourly()->withoutOverlapping(10)
+    ->when(fn (): bool => config('mail_intent.enabled') && config('mail_intent.price_alerts_enabled'));
