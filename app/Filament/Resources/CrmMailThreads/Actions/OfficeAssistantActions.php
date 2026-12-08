@@ -1,0 +1,71 @@
+<?php
+
+namespace App\Filament\Resources\CrmMailThreads\Actions;
+
+use App\Models\CrmMailThread;
+use App\Models\OfficeAssistantCase;
+use App\Models\OfficeAssistantDraft;
+use App\Models\User;
+use App\Services\OfficeAssistant\AssistantOwnership;
+use App\Services\OfficeAssistant\AssistantWorkflow;
+use Filament\Actions\Action;
+use Filament\Forms\Components\Hidden;
+use Filament\Forms\Components\Placeholder;
+use Filament\Forms\Components\Select;
+use Filament\Notifications\Notification;
+use Filament\Schemas\Components\Utilities\Get;
+use Filament\Schemas\Components\Utilities\Set;
+use Illuminate\Support\HtmlString;
+
+final class OfficeAssistantActions
+{
+    public static function start(): Action
+    {
+        return Action::make('startVirtualAssistant')->label('Виртуальный ассистент')->icon('heroicon-o-sparkles')
+            ->visible(function (CrmMailThread $record): bool {
+                if (! config('office_assistant.enabled') || ! app(AssistantOwnership::class)->isOpen($record)) {
+                    return false;
+                }
+                $assistant = User::where('service_key', AssistantOwnership::SERVICE_KEY)->value('id');
+
+                return ! $record->assigned_user_id || (int) $record->assigned_user_id === (int) $assistant || ((int) config('office_assistant.former_manager_id') > 0 && (int) $record->assigned_user_id === (int) config('office_assistant.former_manager_id'));
+            })
+            ->action(function (CrmMailThread $record): void {
+                $case = app(AssistantWorkflow::class)->start($record->id, auth()->user());
+                Notification::make()->title($case ? 'Заявка передана ассистенту' : 'Заявка пропущена: проверьте владельца и настройки')->body($case ? 'Разбор выполняется в CRM. Отправка писем потребует проверки.' : null)->send();
+            });
+    }
+
+    public static function review(): Action
+    {
+        return Action::make('reviewVirtualAssistant')->label('Проверить подготовленное')->icon('heroicon-o-document-check')
+            ->visible(fn (CrmMailThread $record): bool => config('office_assistant.enabled') && OfficeAssistantCase::where('mail_thread_id', $record->id)->exists())
+            ->modalHeading('Проверка черновика — без отправки')->modalWidth('4xl')
+            ->schema([
+                Select::make('draft_id')->label('Черновик')->options(fn (CrmMailThread $record) => OfficeAssistantDraft::whereHas('officeCase', fn ($q) => $q->where('mail_thread_id', $record->id))->where('state', 'review')->whereIn('kind', ['supplier_request', 'customer_mail'])->get()->mapWithKeys(fn ($d) => [$d->id => match ($d->kind) {
+                    'supplier_request' => 'Запрос поставщику','invoice' => 'Черновик счёта',default => 'Письмо клиенту'
+                }.' №'.$d->id]))->live()->required()
+                    ->afterStateUpdated(fn ($state, Set $set) => $set('version', OfficeAssistantDraft::find($state)?->version)),
+                Hidden::make('version')->required(),
+                Placeholder::make('preview')->label('Адресат и содержание')->content(function (Get $get, CrmMailThread $record): string|HtmlString {
+                    $draft = OfficeAssistantDraft::whereHas('officeCase', fn ($q) => $q->where('mail_thread_id', $record->id))->find($get('draft_id'));
+                    if (! $draft) {
+                        return 'Выберите черновик.';
+                    }
+
+                    return new HtmlString(view('filament.infolists.virtual-assistant-draft', ['draft' => $draft])->render());
+                }),
+            ])
+            ->modalSubmitActionLabel('Подтвердить почтовый черновик в CRM')
+            ->action(function (array $data, CrmMailThread $record): void {
+                $draft = OfficeAssistantDraft::whereHas('officeCase', fn ($q) => $q->where('mail_thread_id', $record->id))->findOrFail($data['draft_id']);
+                if ($draft->kind === 'invoice') {
+                    Notification::make()->warning()->title('Это предложение счёта для проверки')->body('Проверьте продавца, реквизиты, НДС и доставку. Выпуск документа выполняется штатным действием CRM.')->send();
+
+                    return;
+                }
+                $mail = app(AssistantWorkflow::class)->approveMailDraft($draft->id, (int) $data['version'], auth()->user());
+                Notification::make()->success()->title('Почтовый черновик готов')->body('Письмо не отправлено. Отправка — отдельным действием в карточке черновика.')->actions([Action::make('openDraft')->label('Открыть черновик')->url(url('/admin/crm-mail-threads/'.$mail->id))])->send();
+            });
+    }
+}

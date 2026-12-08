@@ -9,9 +9,11 @@ use App\Models\CrmMailThread;
 use App\Models\OrderAccountingRequest;
 use App\Models\User;
 use App\Services\CommercialDocuments\CommercialDocumentPortal;
+use App\Services\OfficeAssistant\AssistantDraftGuard;
+use App\Services\Orders\OrderManagerAccess;
 use App\Services\Orders\SupplierOrderRequestWorkflow;
-use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
 use RuntimeException;
@@ -50,7 +52,7 @@ class CrmMailSender
         if (! $user?->is_active) {
             throw new RuntimeException('Аккаунт менеджера отключён.');
         }
-        $access = app(\App\Services\Orders\OrderManagerAccess::class);
+        $access = app(OrderManagerAccess::class);
         if ($order = $access->orderFor($thread)) {
             $access->assertReserveRequestAllowed($order, $user);
         }
@@ -121,8 +123,8 @@ class CrmMailSender
 
     private function deliverDraft(CrmMailThread $thread, User $user, bool $supplierServiceMail): CrmMailMessage
     {
-        if ($order = app(\App\Services\Orders\OrderManagerAccess::class)->orderFor($thread)) {
-            app(\App\Services\Orders\OrderManagerAccess::class)->assertCanManage($order, $user);
+        if ($order = app(OrderManagerAccess::class)->orderFor($thread)) {
+            app(OrderManagerAccess::class)->assertCanManage($order, $user);
         }
         $thread->loadMissing(['mailbox', 'messages']);
 
@@ -136,6 +138,8 @@ class CrmMailSender
         if (! $draft) {
             throw new RuntimeException('Текст почтового черновика не найден.');
         }
+        app(AssistantDraftGuard::class)->assertSendable($thread, $draft, $user);
+
         $previousMessage = $thread->messages()
             ->reorder()
             ->where('id', '!=', $draft->id)

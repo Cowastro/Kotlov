@@ -6,6 +6,7 @@ use App\Filament\Resources\CommercialDocuments\CommercialDocumentResource;
 use App\Filament\Resources\CrmCounterparties\CrmCounterpartyResource;
 use App\Filament\Resources\CrmMailThreads\Actions\AssignMailThreadAction;
 use App\Filament\Resources\CrmMailThreads\Actions\ManageMailThreadNotesAction;
+use App\Filament\Resources\CrmMailThreads\Actions\OfficeAssistantActions;
 use App\Filament\Resources\CrmMailThreads\Pages\EditCrmMailThread;
 use App\Filament\Resources\CrmMailThreads\Pages\ListCrmMailThreads;
 use App\Filament\Resources\CrmMailThreads\Pages\ViewCrmMailThread;
@@ -152,6 +153,7 @@ class CrmMailThreadResource extends Resource
     public static function infolist(Schema $schema): Schema
     {
         return $schema->components([
+            ViewEntry::make('virtual_assistant')->hiddenLabel()->view('filament.infolists.virtual-assistant')->columnSpanFull()->visible(fn (): bool => config('office_assistant.enabled')),
             Section::make('Связанные запросы')
                 ->visible(fn (CrmMailThread $record): bool => $record->source_thread_id !== null || $record->splitRequests()->exists())
                 ->schema([
@@ -445,6 +447,8 @@ class CrmMailThreadResource extends Resource
                     ->action(fn (ListCrmMailThreads $livewire) => $livewire->selectMailTab('all')),
             ])
             ->recordActions([
+                OfficeAssistantActions::start(),
+                OfficeAssistantActions::review(),
                 ViewAction::make()->label('Открыть')
                     ->iconButton()
                     ->tooltip('Открыть письмо')
