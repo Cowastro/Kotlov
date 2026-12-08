@@ -15,6 +15,7 @@ use App\Models\OneCItem;
 use App\Models\Product;
 use App\Models\User;
 use App\Services\OfficeAssistant\AssistantCatalog;
+use App\Services\OfficeAssistant\AssistantDescriptionRequest;
 use App\Services\OfficeAssistant\AssistantDraftGuard;
 use App\Services\OfficeAssistant\AssistantInput;
 use App\Services\OfficeAssistant\AssistantOwnership;
@@ -701,5 +702,24 @@ class OfficeAssistantTest extends TestCase
         Queue::assertPushed(NotifyAssistantClaimed::class, 1);
         Mail::assertNothingSent();
         Http::assertNothingSent();
+    }
+
+    public function test_cyrillic_product_before_quantity_is_not_damaged_by_unicode_punctuation(): void
+    {
+        $t = $this->thread();
+        app(AssistantWorkflow::class)->message($this->message($t, "Затвор — 12 шт.\nТребования: DN50 PN16, седло строго PTFE, пар до +155 °C.")->id);
+        $request = OfficeAssistantDraft::sole()->payload['requested_description'];
+        $this->assertSame('Затвор', $request['name']);
+        $this->assertEquals(12, $request['quantity']);
+        $this->assertStringContainsString('строго PTFE', $request['requirements']);
+    }
+
+    public function test_negative_fractional_and_ranged_quantities_are_not_turned_into_positive_counts(): void
+    {
+        $parser = new AssistantDescriptionRequest;
+        foreach (['-12', '−12', '.5', '10-12', '10–12', '10—12', 'от 10 до 12', '10 или 12', 'около 12', 'не менее 12', '0', '1,5'] as $quantity) {
+            $result = $parser->analyse(['body' => 'Просим предложение на '.$quantity.' шт: Затвор. Требования: DN50 PN16, строго PTFE.', 'attachments' => []]);
+            $this->assertNotEmpty($result['issues'], $quantity);
+        }
     }
 }

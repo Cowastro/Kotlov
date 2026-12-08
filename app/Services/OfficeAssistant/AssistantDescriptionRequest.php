@@ -15,7 +15,7 @@ final class AssistantDescriptionRequest
             $details = preg_match('/УНП\s*[:№]?\s*\d{9}\b/iu', $text)
                 && preg_match('/(?:р\s*\/\s*с|IBAN|расч[её]тный\s+сч[её]т|БИК|банк)/iu', $text)
                 && preg_match('/(?:юр\S*\s*адрес|юридическ|почтовый\s+адрес|директор)/iu', $text);
-            $hasGoods = preg_match('/\b(?:DN|Ду|PN)\s*\d+|\d+\s*(?:штук|шт\b)|технические\s+характеристики|материал\s+седл|количеств|артикул|спецификаци|перечень\s+товар/iu', $text);
+            $hasGoods = preg_match('/\b(?:DN|Ду|PN)\s*\d+|\d+\s*(?:штук[аи]?|шт\.?)(?![\pL])|технические\s+характеристики|материал\s+седл|количеств|артикул|спецификаци|перечень\s+товар/iu', $text);
             $role = $details && ! $hasGoods ? 'buyer_details' : ($details ? 'mixed_requires_review' : 'specification_requires_review');
             $documents[] = ['name' => $file['name'], 'role' => $role];
             if ($role !== 'buyer_details') {
@@ -75,7 +75,7 @@ final class AssistantDescriptionRequest
         $text = str_replace("\u{00A0}", ' ', $text);
         // Forwarded/quoted messages and signatures are not a second order or requirements.
         $text = preg_split('/(?:Номер\s+для\s+связи|Контактный\s+телефон|С\s+уважением|(?:^|\n)\s*(?:От:|From:|>|--\s*$))/imu', $text)[0];
-        preg_match_all('/(?<![\pL\pN])([0-9]+(?:[.,][0-9]+)?)\s*(?:штук[аи]?|шт\.?(?![\pL]))/iu', $text, $quantities, PREG_OFFSET_CAPTURE);
+        preg_match_all('/(?<![+−.,\pL\pN—–-])([0-9]+(?:[.,][0-9]+)?)\s*(?:штук[аи]?|шт\.?)(?![\pL])/iu', $text, $quantities, PREG_OFFSET_CAPTURE);
         $issues = [];
         $quantity = null;
         $description = '';
@@ -88,13 +88,16 @@ final class AssistantDescriptionRequest
             }
             $offset = $quantities[0][0][1];
             $before = trim(substr($text, 0, $offset));
-            $after = ltrim(substr($text, $offset + strlen($quantities[0][0][0])), " \t\r\n:—–-");
+            if (preg_match('/(?:(?<![\pL\pN])\d+\s*(?:до|или|[-—–])|(?<!\pL)(?:около|примерно|не\s+менее|не\s+более|от|до))\s*$/iu', $before)) {
+                $issues[] = 'Уточните точное количество: диапазон или ориентировочное число не заменяется одним значением.';
+            }
+            $after = preg_replace('/^[\s:—–-]+/u', '', substr($text, $offset + strlen($quantities[0][0][0])));
             // Supported literal forms: "предложение на 12 штук: <товар>" or "<товар> — 12 шт.\nТребования: ...".
             if (preg_match('/(?:предложени[ея]|просим|требуется|нужно|запрос).*$/isu', $before)) {
                 $description = $after;
             } else {
                 $before = preg_replace('/^(?:здравствуйте[!,.]?|добрый\s+день[!,.]?)\s*/iu', '', $before);
-                $description = rtrim($before, " \t\r\n:—–-")."\n".$after;
+                $description = preg_replace('/[\s:—–-]+$/u', '', $before)."\n".$after;
             }
         }
         $parts = preg_split('/(?:Технические\s+характеристики|Требования|Условия\s+(?:работы|эксплуатации))\s*:/iu', $description, 2);
