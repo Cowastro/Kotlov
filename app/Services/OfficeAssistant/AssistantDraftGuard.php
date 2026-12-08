@@ -15,6 +15,9 @@ final class AssistantDraftGuard
 {
     public function assertSendable(CrmMailThread $mail, CrmMailMessage $message, User $actor): void
     {
+        if ($message->metadata['assessment_id'] ?? null) {
+            app(MeaningReplyReview::class)->assertSendable($message, $actor);
+        }
         if (! Schema::hasTable('office_assistant_drafts')) {
             return;
         }

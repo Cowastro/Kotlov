@@ -68,6 +68,12 @@ final class AssistantOwnership
             if ($owner && (int) $owner !== $assistant->id && (! $former || (int) $owner !== $former)) {
                 return null;
             }
+            if (config('mail_intent.enabled')) {
+                $latest = $thread->messages()->where('direction', 'incoming')->reorder()->orderByDesc('received_at')->orderByDesc('id')->first();
+                if (! $latest || ($latest->metadata['closed_prior_to_ingest'] ?? false) || app(MailMeaning::class)->inspect($latest)['category'] !== 'customer_request') {
+                    return null;
+                }
+            }
             $case = OfficeAssistantCase::where('mail_thread_id', $thread->id)->lockForUpdate()->first();
             if ($case && $case->assistant_id !== $assistant->id) {
                 return null;

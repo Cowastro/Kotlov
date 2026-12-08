@@ -85,6 +85,7 @@ class ViewCrmMailThread extends ViewRecord
     protected function getHeaderActions(): array
     {
         $actions = [
+            OfficeAssistantActions::reviewMeaning(),
             OfficeAssistantActions::start()->extraAttributes(['class' => 'crm-thread-action crm-thread-action--assistant']),
             OfficeAssistantActions::reanalyse()->extraAttributes(['class' => 'crm-thread-action crm-thread-action--assistant']),
             OfficeAssistantActions::review()->extraAttributes(['class' => 'crm-thread-action crm-thread-action--assistant']),
@@ -476,7 +477,7 @@ class ViewCrmMailThread extends ViewRecord
         $primary = [];
         $secondary = [];
         foreach ($actions as $action) {
-            if (in_array($action->getName(), ['reviewVirtualAssistant', 'reanalyseVirtualAssistant', 'manage_notes', 'take', 'reply', 'edit_draft', 'send_draft'], true)) {
+            if (in_array($action->getName(), ['reviewMeaning', 'reviewVirtualAssistant', 'reanalyseVirtualAssistant', 'manage_notes', 'take', 'reply', 'edit_draft', 'send_draft'], true)) {
                 $primary[] = $action;
             } else {
                 $secondary[] = $action;

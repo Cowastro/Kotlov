@@ -2,7 +2,9 @@
 
 namespace App\Services\CrmMail;
 
+use App\Models\CrmMailAssessment;
 use App\Models\CrmMailMessage;
+use App\Services\OfficeAssistant\MailMeaning;
 use App\Services\TelegramApi;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Str;
@@ -17,6 +19,13 @@ class IncomingMailTelegramNotifier
 
     public function send(CrmMailMessage $message): bool
     {
+        $assessment = null;
+        if (config('mail_intent.enabled') && $message->direction === 'incoming' && ! $message->mailbox?->isPersonal() && ! $message->mailbox?->isServiceMailbox()) {
+            $assessment = CrmMailAssessment::where('message_id', $message->id)->first() ?? app(MailMeaning::class)->record($message);
+            if (! $assessment->action_required) {
+                return false;
+            }
+        }
         $chatId = config('services.telegram.mail_chat_id');
 
         if (! config('services.telegram.bot_token') || ! $chatId) {
@@ -38,7 +47,7 @@ class IncomingMailTelegramNotifier
             ->filter(fn ($value): bool => filled($value))
             ->unique()
             ->join(' · ');
-        $body = $this->messagePreview->plainText($message);
+        $body = $assessment ? implode("\n", array_filter([$assessment->payload['summary'], $assessment->payload['next_step'], $assessment->payload['question'], ...array_slice($assessment->payload['issues'] ?? [], 0, 3)])) : $this->messagePreview->plainText($message);
         $preview = Str::limit(Str::squish($body), 900);
         $adminUrl = url('/admin/crm-mail-threads/'.$message->thread_id);
         $receivedAt = ($message->received_at ?? $message->created_at ?? now())

@@ -2,6 +2,7 @@
 
 namespace App\Filament\Resources\CrmMailThreads\Pages;
 
+use App\Filament\Pages\SupplierReservations;
 use App\Filament\Resources\CrmMailThreads\CrmMailThreadResource;
 use App\Models\CrmMailbox;
 use App\Models\CrmMailMessage;
@@ -72,7 +73,7 @@ class ListCrmMailThreads extends ListRecords
         $mailboxId = $this->selectedMailboxId();
         $messageCounts = static::messageBadgeCounts($mailboxId);
 
-        return [
+        $tabs = [
             'inbox' => Tab::make('Рабочая почта')
                 ->icon('heroicon-o-inbox')
                 ->modifyQueryUsing(fn (Builder $query): Builder => $query
@@ -139,6 +140,13 @@ class ListCrmMailThreads extends ListRecords
                 ->icon('heroicon-o-queue-list')
                 ->badge($messageCounts['all']),
         ];
+        if (config('mail_intent.enabled')) {
+            $tabs['meaning_review'] = Tab::make('Проверить смысл')->icon('heroicon-o-question-mark-circle')->modifyQueryUsing(fn (Builder $q): Builder => $q->whereHas('mailAssessments', fn ($a) => $a->where('category', 'unclear')->whereNull('approved_at')));
+            $tabs['documents_review'] = Tab::make('Документы и возвраты')->icon('heroicon-o-document-text')->modifyQueryUsing(fn (Builder $q): Builder => $q->whereHas('mailAssessments', fn ($a) => $a->where('workstream', 'documents')->where('action_required', true)->whereNull('approved_at')));
+            $tabs['purchasing'] = Tab::make('В закупки')->icon('heroicon-o-building-storefront')->modifyQueryUsing(fn (Builder $q): Builder => $q->whereHas('mailAssessments', fn ($a) => $a->where('workstream', 'purchasing')->where('action_required', true)->whereNull('approved_at')));
+        }
+
+        return $tabs;
     }
 
     /**
@@ -269,8 +277,8 @@ class ListCrmMailThreads extends ListRecords
     {
         return [
             Action::make('reservationDesk')->label('Реестр резервов')->icon('heroicon-o-archive-box')
-                ->url(fn (): string => \App\Filament\Pages\SupplierReservations::getUrl())
-                ->visible(fn (): bool => \App\Filament\Pages\SupplierReservations::canAccess()
+                ->url(fn (): string => SupplierReservations::getUrl())
+                ->visible(fn (): bool => SupplierReservations::canAccess()
                     && $this->mailbox !== 'all' && CrmMailbox::query()->whereKey((int) $this->mailbox)->where('email', 'order@kotlov.by')->exists()),
             Action::make('sync_mail')
                 ->label('Проверить почту')

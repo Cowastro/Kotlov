@@ -2,6 +2,7 @@
 
 namespace App\Filament\Resources\CrmMailThreads\Actions;
 
+use App\Models\CrmMailAssessment;
 use App\Models\CrmMailThread;
 use App\Models\OfficeAssistantCase;
 use App\Models\OfficeAssistantDraft;
@@ -9,7 +10,9 @@ use App\Models\User;
 use App\Services\OfficeAssistant\AssistantConversationGuard;
 use App\Services\OfficeAssistant\AssistantOwnership;
 use App\Services\OfficeAssistant\AssistantWorkflow;
+use App\Services\OfficeAssistant\MeaningReplyReview;
 use Filament\Actions\Action;
+use Filament\Forms\Components\Checkbox;
 use Filament\Forms\Components\Hidden;
 use Filament\Forms\Components\Placeholder;
 use Filament\Forms\Components\Select;
@@ -21,6 +24,32 @@ use RuntimeException;
 
 final class OfficeAssistantActions
 {
+    public static function reviewMeaning(): Action
+    {
+        return Action::make('reviewMeaning')->label('Проверить ответ закупок')->icon('heroicon-o-document-check')
+            ->visible(fn (CrmMailThread $record): bool => config('mail_intent.enabled') && CrmMailAssessment::where('thread_id', $record->id)->where('category', 'cooperation')->whereNull('approved_at')->exists())
+            ->schema([
+                Placeholder::make('meaning')->label('Черновик')->content(function (CrmMailThread $record): string {
+                    $a = CrmMailAssessment::where('thread_id', $record->id)->latest('message_id')->first();
+                    $p = $a?->payload['reply_draft'] ?? null;
+
+                    return $p ? ($p['body']."\n\n".$p['signature']) : 'Для этой карточки нет подготовленного ответа. Действующего ответственного сохраняем.';
+                }),
+                Checkbox::make('sign_as_self')->label('Подписать моим именем')->default(false),
+            ])->modalHeading('Проверка ответа — без отправки')->modalSubmitActionLabel('Создать почтовый черновик')
+            ->action(function (CrmMailThread $record, array $data): void {
+                $a = CrmMailAssessment::where('thread_id', $record->id)->latest('message_id')->firstOrFail();
+                try {
+                    $mail = app(MeaningReplyReview::class)->approve($a->id, auth()->user(), (bool) ($data['sign_as_self'] ?? false));
+                } catch (RuntimeException $e) {
+                    Notification::make()->warning()->title('Нужна проверка')->body($e->getMessage())->send();
+
+                    return;
+                }
+                Notification::make()->success()->title('Черновик сохранён, письмо не отправлено')->actions([Action::make('open')->label('Открыть черновик')->url(url('/admin/crm-mail-threads/'.$mail->id))])->send();
+            });
+    }
+
     public static function start(): Action
     {
         return Action::make('startVirtualAssistant')->label('Виртуальный ассистент')->icon('heroicon-o-sparkles')
@@ -75,6 +104,7 @@ final class OfficeAssistantActions
                 }.' №'.$d->id]))->live()->required()
                     ->afterStateUpdated(fn ($state, Set $set) => $set('version', OfficeAssistantDraft::find($state)?->version)),
                 Hidden::make('version')->required(),
+                Checkbox::make('sign_as_self')->label('Подписать письмо моим именем')->default(false)->helperText('По умолчанию — отдел продаж или отдел закупок KOTLOV.BY.'),
                 Placeholder::make('preview')->label('Адресат и содержание')->content(function (Get $get, CrmMailThread $record): string|HtmlString {
                     $draft = OfficeAssistantDraft::whereHas('officeCase', fn ($q) => $q->where('mail_thread_id', $record->id))->find($get('draft_id'));
                     if (! $draft) {
@@ -92,7 +122,7 @@ final class OfficeAssistantActions
 
                     return;
                 }
-                $mail = app(AssistantWorkflow::class)->approveMailDraft($draft->id, (int) $data['version'], auth()->user());
+                $mail = app(AssistantWorkflow::class)->approveMailDraft($draft->id, (int) $data['version'], auth()->user(), (bool) ($data['sign_as_self'] ?? false));
                 Notification::make()->success()->title('Почтовый черновик готов')->body('Письмо не отправлено. Отправка — отдельным действием в карточке черновика.')->actions([Action::make('openDraft')->label('Открыть черновик')->url(url('/admin/crm-mail-threads/'.$mail->id))])->send();
             });
     }
