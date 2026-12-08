@@ -19,6 +19,9 @@ final class MeaningReplyReview
             $a = CrmMailAssessment::lockForUpdate()->findOrFail($a->id);
             $this->access($a, $source, $actor);
             $p = $a->payload;
+            if ($p['pilot_entry_id'] ?? null) {
+                throw new RuntimeException('Пилот: только внутренний черновик, отправка запрещена.');
+            }
             $reply = $p['reply_draft'] ?? null;
             if (! $reply || ! filter_var($reply['recipient'], FILTER_VALIDATE_EMAIL)) {
                 throw new RuntimeException('Нет согласованного получателя и черновика ответа.');

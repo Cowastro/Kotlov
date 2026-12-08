@@ -17,6 +17,7 @@ use App\Models\Category;
 use App\Models\CommercialDocument;
 use App\Models\CrmContact;
 use App\Models\CrmContactPoint;
+use App\Models\CrmMailAssessment;
 use App\Models\CrmMailMessage;
 use App\Models\CrmMailThread;
 use App\Models\User;
@@ -153,7 +154,7 @@ class CrmMailThreadResource extends Resource
     public static function infolist(Schema $schema): Schema
     {
         return $schema->components([
-            ViewEntry::make('mail_meaning')->hiddenLabel()->view('filament.infolists.mail-meaning')->columnSpanFull()->visible(fn (): bool => config('mail_intent.enabled')),
+            ViewEntry::make('mail_meaning')->hiddenLabel()->view('filament.infolists.mail-meaning')->columnSpanFull()->visible(fn (CrmMailThread $record): bool => config('mail_intent.enabled') || CrmMailAssessment::where('thread_id', $record->id)->exists()),
             ViewEntry::make('virtual_assistant')->hiddenLabel()->view('filament.infolists.virtual-assistant')->columnSpanFull()->visible(fn (): bool => config('office_assistant.enabled')),
             Section::make('Связанные запросы')
                 ->visible(fn (CrmMailThread $record): bool => $record->source_thread_id !== null || $record->splitRequests()->exists())

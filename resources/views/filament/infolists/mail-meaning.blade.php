@@ -7,6 +7,7 @@
     <x-slot name="heading">Разбор входящего письма</x-slot>
     <x-slot name="description">Письмо №{{ $assessment->message_id }} · {{ $meaning['summary'] }}</x-slot>
     <div class="crm-assistant-panel__content">
+        @if($meaning['pilot_entry_id'] ?? null)<p><strong>Пилот — только внутренние черновики.</strong> Отправка и обновление прайсов запрещены. Пилот не запускает общую очередь.</p>@endif
         <p><strong>Что пришло:</strong> {{ $meaning['summary'] }}.</p>
         <p><strong>От кого:</strong> {{ $meaning['sender'] }}</p>
         @if($meaning['assortment'])<p><strong>Ассортимент:</strong> {{ $meaning['assortment'] }}</p>@endif
