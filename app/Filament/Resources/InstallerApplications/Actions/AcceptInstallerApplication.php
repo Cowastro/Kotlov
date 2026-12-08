@@ -83,7 +83,7 @@ final class AcceptInstallerApplication
                                 return false;
                             }
                             $phone = app(PhoneVerificationService::class)->normalize((string) $record->phone);
-                            $message = 'KOTLOV.BY: заявка принята. Заполните профиль: kotlov.by/b2b/cabinet';
+                            $message = "Заявка принята. Заполните профиль:\nhttps://kotlov.by/b2b/cabinet";
                             $id = $sms->sendSms($phone, (string) config('services.sms_by.alphaname_id'), $message);
                             $record->forceFill(['approval_sms_id' => $id])->save();
 
