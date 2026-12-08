@@ -77,7 +77,8 @@ final class MailMeaning
         };
         // Priority is the NEW request, not the quoted campaign or its subject.
         $buy = (bool) preg_match('/(?:выстав\pL*|пришл\pL*|сдела\pL*|подготов\pL*|посчита\pL*|рассчита\pL*|нужн\pL*|заказыва\pL*|требу\pL*|купить|прошу|просим|SKU[-_ :]|\bDN\s*\d+).*(?:сч[её]т|предложени|\d|кот[её]л|насос|затвор|товар|доставк)/isu', $new);
-        $marketing = (bool) preg_match('/(?:предлагаем|акци[яию]|распродажа|скидк|рассылк|отписаться|специальное предложение)/iu', $new);
+        $buy = $buy || (bool) preg_match('/(?:please\s+)?(?:send|issue|prepare|provide)\s+(?:(?:us|me)\s+)?(?:(?:a|an)\s+)?(?:quote|quotation|invoice)\b|\bwe\s+need\s+\d/iu', $new);
+        $marketing = (bool) preg_match('/(?:предлагаем|акци[яию]|распродажа|скидк|рассылк|отписаться|специальное предложение|unsubscribe|opt[ -]?out|view this (?:email|message) as (?:a )?webpage)/iu', $new);
         $cooperation = (bool) preg_match('/(?:сотрудничеств|стать\s+(?:дилер|партн[её]р)|дилерск\pL*\s+(?:сеть|услов)|поставляем|производим|производитель|оптов\pL*\s+постав)/iu', $new);
         foreach (['cancellation' => '/(?:отмен\pL*\s+(?:заказ|резерв)|снять\s+резерв)/iu', 'complaint' => '/(?<!\pL)(?:рекламаци\pL*|возврат(?:а|у|ом|е)?|брак(?:а|ом|ованный)?|претензи\pL*)(?!\pL)/iu'] as $kind => $regex) {
             if (preg_match($regex, $new)) {
@@ -85,7 +86,7 @@ final class MailMeaning
             }
         }
         $documentText = $new."\n".$attachmentText;
-        if (preg_match('/(?:сч[её]т\s*(?:№|номер)|направляем\s+сч[её]т|высылаем\s+сч[её]т|товарная\s+накладная|акт\s+сверки)/iu', $documentText)) {
+        if (preg_match('/(?:сч[её]т\s*(?:№|номер)|направляем\s+сч[её]т|высылаем\s+сч[её]т|товарная\s+накладная|акт\s+сверки|изменил\pL*\s+(?:банковск\pL*\s+)?реквизит|используйте.{0,80}нов\pL*\s+реквизит)/iu', $documentText)) {
             $add('document', 'new_text_or_attachment', $documentText);
         }
         if ($buy && ! array_intersect($intents, ['cancellation', 'complaint'])) {
