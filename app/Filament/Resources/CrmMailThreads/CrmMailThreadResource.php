@@ -361,7 +361,11 @@ class CrmMailThreadResource extends Resource
                             default => '#9ca3af',
                         };
 
-                        return new HtmlString('<span style="white-space:nowrap;font-weight:600;color:'.$color.'">'.e($record->replyWaitingLabel()).'</span>');
+                        $lastIncoming = $livewire->showsClientsAwaitingReply() && $record->client_last_incoming_at
+                            ? '<span style="white-space:nowrap">Вход. '.e($record->client_last_incoming_at->timezone('Europe/Minsk')->format('d.m H:i')).'</span><br>'
+                            : '';
+
+                        return new HtmlString($lastIncoming.'<span style="white-space:nowrap;font-weight:600;color:'.$color.'">'.e($record->replyWaitingLabel()).'</span>');
                     })
                     ->tooltip(fn (CrmMailThread $record): string => ($record->assignedUser?->name ?: 'Ответственный не назначен')
                         .(! $record->trashed() && ! in_array($record->status, ['draft', 'closed', 'spam'], true) ? ' · Нажмите, чтобы назначить менеджера' : '')
@@ -383,9 +387,11 @@ class CrmMailThreadResource extends Resource
                 TextColumn::make('status')->label('Состояние')->badge()->sortable()
                     ->extraCellAttributes(['class' => 'crm-mail-status-cell'])
                     ->formatStateUsing(fn (string $state): string => CrmMailThread::STATUSES[$state] ?? $state)
-                    ->description(fn (CrmMailThread $record): ?string => $record->hasDueFollowUp()
-                        ? 'Пора связаться · '.$record->next_follow_up_at->timezone('Europe/Minsk')->format('d.m H:i')
-                        : null)
+                    ->description(fn (CrmMailThread $record, ListCrmMailThreads $livewire): ?string => match (true) {
+                        $record->hasDueFollowUp() => 'Пора связаться · '.$record->next_follow_up_at->timezone('Europe/Minsk')->format('d.m H:i'),
+                        $livewire->showsClientsAwaitingReply() && $record->next_follow_up_at !== null => 'Срок · '.$record->next_follow_up_at->timezone('Europe/Minsk')->format('d.m H:i'),
+                        default => null,
+                    })
                     ->color(fn (string $state): string => static::statusColor($state))
                     ->width('6.5rem')
                     ->grow(false),
@@ -402,6 +408,15 @@ class CrmMailThreadResource extends Resource
                     ->grow(false),
             ])
             ->defaultSort(function (Builder $query, ListCrmMailThreads $livewire): Builder {
+                if ($livewire->showsClientsAwaitingReply() && blank($livewire->getTableSortColumn())) {
+                    // An explicit deadline (overdue first, then the nearest) goes first, the rest by how long the customer waits.
+                    return $query
+                        ->orderByRaw('CASE WHEN crm_mail_threads.next_follow_up_at IS NULL THEN 1 ELSE 0 END')
+                        ->orderBy('crm_mail_threads.next_follow_up_at')
+                        ->orderBy('reply_waiting_since')
+                        ->orderBy('crm_mail_threads.id');
+                }
+
                 if ($livewire->activeTab === 'needs_response' && blank($livewire->getTableSortColumn())) {
                     return $query
                         ->orderBy('reply_waiting_since')
@@ -450,7 +465,8 @@ class CrmMailThreadResource extends Resource
             ->deferFilters(false)
             ->emptyStateHeading(fn (ListCrmMailThreads $livewire): string => filled($livewire->getTableSearch())
                 ? 'По запросу ничего не найдено'
-                : ($livewire->activeTab === 'needs_response' ? 'Нет переписок, требующих реакции' : 'Переписок нет'))
+                : ($livewire->showsClientsAwaitingReply() ? 'Все клиенты за сегодня и вчера получили ответ'
+                    : ($livewire->activeTab === 'needs_response' ? 'Нет переписок, требующих реакции' : 'Переписок нет')))
             ->emptyStateDescription('Проверьте выбранный ящик, папку и фильтры.')
             ->emptyStateActions([
                 Action::make('search_all_mail')->label('Искать во всех письмах')->icon('heroicon-o-magnifying-glass')

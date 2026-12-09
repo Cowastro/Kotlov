@@ -36,6 +36,10 @@ class ListCrmMailThreads extends ListRecords
     #[Url(as: 'mailbox', except: 'all')]
     public string $mailbox = 'all';
 
+    /** Quick preset of «Требуют реакции»: customers waiting for an answer, last letter today or yesterday (Minsk). */
+    #[Url(as: 'clients', except: '')]
+    public string $clientWaiting = '';
+
     public function getDefaultActiveTab(): string|int|null
     {
         return 'incoming';
@@ -82,7 +86,9 @@ class ListCrmMailThreads extends ListRecords
                 ->badge($messageCounts['inbox'] ?: null),
             'needs_response' => Tab::make('Требуют реакции')
                 ->icon('heroicon-o-flag')
-                ->modifyQueryUsing(fn (Builder $query): Builder => $query->awaitingReply())
+                ->modifyQueryUsing(fn (Builder $query): Builder => $this->showsClientsAwaitingReply()
+                    ? $query->clientAwaitingReply(CrmMailThread::clientWaitingRecentSince())
+                    : $query->awaitingReply())
                 ->badge(static::threadQueryForMailbox($mailboxId)->awaitingReply()->count() ?: null)
                 ->badgeColor('danger'),
             'my_work' => Tab::make('Мои в работе')
@@ -197,7 +203,34 @@ class ListCrmMailThreads extends ListRecords
             CrmMailThreadResource::getEloquentQuery()->without('messages'),
         );
 
-        return $this->activeTab === 'needs_response' ? $query->withReplyWaitingSince() : $query;
+        return match (true) {
+            $this->showsClientsAwaitingReply() => $query->withClientReplyWaiting(),
+            $this->activeTab === 'needs_response' => $query->withReplyWaitingSince(),
+            default => $query,
+        };
+    }
+
+    public function showsClientsAwaitingReply(): bool
+    {
+        return $this->activeTab === 'needs_response' && $this->clientWaiting === 'recent';
+    }
+
+    public function clientsAwaitingReplyCount(): int
+    {
+        return static::threadQueryForMailbox($this->selectedMailboxId())
+            ->clientAwaitingReply(CrmMailThread::clientWaitingRecentSince())->count();
+    }
+
+    /** One click: open «Требуют реакции» with the customer preset, or switch the preset off again. */
+    public function toggleClientsAwaitingReply(): void
+    {
+        $enable = ! $this->showsClientsAwaitingReply();
+        $this->clientWaiting = $enable ? 'recent' : '';
+        if ($enable && $this->activeTab !== 'needs_response') {
+            $this->activeTab = 'needs_response';
+            $this->updatedActiveTab();
+        }
+        $this->resetPage();
     }
 
     public static function threadQueryForMailbox(?int $mailboxId, ?Builder $query = null): Builder
@@ -257,6 +290,7 @@ class ListCrmMailThreads extends ListRecords
         }
 
         $this->activeTab = $tab;
+        $this->clientWaiting = '';
         $this->updatedActiveTab();
     }
 

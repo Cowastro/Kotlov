@@ -19,6 +19,21 @@
             </x-filament::button>
         @endforeach
 
+        <x-filament::button
+            size="sm"
+            :color="$this->showsClientsAwaitingReply() ? 'danger' : 'gray'"
+            :outlined="! $this->showsClientsAwaitingReply()"
+            icon="heroicon-o-user-group"
+            :aria-pressed="$this->showsClientsAwaitingReply() ? 'true' : 'false'"
+            wire:click="toggleClientsAwaitingReply"
+            title="Входящие запросы клиентов за сегодня и вчера (Минск), на которые ещё не ответили клиенту"
+        >
+            Клиенты ждут ответа · сегодня и вчера
+            @if ($clientsWaiting = $this->clientsAwaitingReplyCount())
+                <x-filament::badge color="danger">{{ $clientsWaiting }}</x-filament::badge>
+            @endif
+        </x-filament::button>
+
         <div class="crm-mail-queue__folders">
             <x-filament::input.wrapper>
                 <x-filament::input.select aria-label="Папки и подборки" wire:key="mail-folder-{{ $this->activeTab }}" wire:change="selectMailTab($event.target.value)">
@@ -31,7 +46,9 @@
         </div>
     </nav>
 
-    @if ($this->activeTab === 'needs_response')
+    @if ($this->showsClientsAwaitingReply())
+        <p class="crm-mail-queue__hint">Клиенты, написавшие сегодня или вчера (по Минску), которым ещё не ответили. Сверху — просроченный или ближайший срок, дальше — кто дольше ждёт. Спам, предложения услуг, прайсы, закрытые и 21vek не показываются.</p>
+    @elseif ($this->activeTab === 'needs_response')
         <p class="crm-mail-queue__hint">Сверху — те, кто дольше ждёт ответа. Красным отмечены обращения без ответственного. Напоминания — в разделе «Нужен контроль».</p>
     @endif
 
