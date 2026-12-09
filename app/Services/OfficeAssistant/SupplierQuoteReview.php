@@ -7,6 +7,7 @@ use App\Models\CrmMailMessage;
 use App\Models\CrmMailThread;
 use App\Models\OfficeAssistantCase;
 use App\Models\User;
+use Carbon\CarbonImmutable;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Validator;
 use RuntimeException;
@@ -30,7 +31,8 @@ final class SupplierQuoteReview
     private function access(OfficeAssistantCase $case, User $actor): CrmMailThread
     {
         $thread = $case->thread()->firstOrFail();
-        if (! $actor->fresh()?->is_active || ! $actor->isManager() || ! $thread->mailbox?->isVisibleTo($actor)
+        $currentActor = $actor->fresh();
+        if (! $currentActor?->is_active || ! $currentActor->isManager() || ! $thread->mailbox?->isVisibleTo($actor)
             || ! app(AssistantOwnership::class)->owned($case, $thread) || app(AssistantConversationGuard::class)->inspect($thread)) {
             throw new RuntimeException('Проверка недоступна: изменился владелец, доступ или переписка.');
         }
@@ -126,6 +128,11 @@ final class SupplierQuoteReview
                 foreach ($sources[$id]['parts'] as $part) {
                     $rowsForSku = $this->rowsFor($part['text'], $sku);
                     if ($rowsForSku) {
+                        if (preg_match('/(?<!\pL)(?:не|нет|уточн\pL*|провер\pL*|возможно)(?!\pL)|\?/iu', implode("\n", $rowsForSku))) {
+                            $issues[] = $sku.': в подтверждении есть вопрос или отрицание — сверьте характеристики по '.$part['name'].'.';
+
+                            continue;
+                        }
                         $branchFound = array_merge($branchFound, $this->tokens(implode("\n", $rowsForSku)));
                         foreach ($literal as $text) {
                             if (str_contains(mb_strtoupper(preg_replace('/\s+/u', ' ', implode("\n", $rowsForSku))), mb_strtoupper(preg_replace('/\s+/u', ' ', trim($text))))) {
@@ -231,7 +238,12 @@ final class SupplierQuoteReview
                     || ($price - $row['purchase_cost_byn']) / $price * 100 < (float) config('shop.order_management.minimum_margin_percent', 10)) {
                     throw new RuntimeException($row['sku'].': проверьте утверждённую розничную цену и минимальную маржу.');
                 }
-                $public[] = array_intersect_key($row, array_flip(['product_id', 'name', 'sku', 'unit', 'quantity'])) + ['unit_price' => $price];
+                $publicLine = array_intersect_key($row, array_flip(['product_id', 'name', 'sku', 'unit', 'quantity'])) + ['unit_price' => $price];
+                $extraCharacteristics = array_values(array_diff($row['required'], $this->tokens($row['name'])));
+                if ($extraCharacteristics) {
+                    $publicLine['name'] .= ' · '.implode(', ', $extraCharacteristics);
+                }
+                $public[] = $publicLine;
             }
             $identity = hash('sha256', json_encode([$fingerprint, $public]));
             $payload = $case->payload;
@@ -246,11 +258,14 @@ final class SupplierQuoteReview
                 || $thread->commercialDocuments()->exists()) {
                 throw new RuntimeException('По сделке уже есть документ или согласованное письмо. Проверьте существующий результат.');
             }
+            $terms = implode("\n", array_map(fn ($row) => $row['sku'].': '.implode(', ', array_map(
+                fn ($date) => CarbonImmutable::parse($date)->format('d.m.Y'), $row['dates'])), $review['rows']));
+            $deliveryTerms = "Подтверждённые сроки комплектации:\n".$terms."\nСпособ и дата доставки или самовывоза согласовываются отдельно.";
             $document = CommercialDocument::create(['type' => 'quote', 'status' => 'draft', 'created_by' => $actor->id,
                 'manager_id' => $actor->id, 'ai_assisted' => true, 'crm_mail_thread_id' => $thread->id, 'currency' => 'BYN',
                 'crm_counterparty_id' => $thread->crm_counterparty_id, 'crm_contact_id' => $thread->crm_contact_id,
                 'client_name' => $thread->participant_name, 'client_email' => $thread->participant_email,
-                'delivery_terms' => 'Способ и срок доставки согласовываются менеджером.',
+                'delivery_terms' => $deliveryTerms,
                 'notes' => null]);
             foreach ($public as $i => $line) {
                 $document->items()->create($line + ['sort_order' => $i]);
@@ -258,7 +273,7 @@ final class SupplierQuoteReview
             $case->drafts()->where('version', $version)->whereIn('kind', ['invoice', 'customer_mail'])->whereNull('mail_thread_id')->update(['state' => 'superseded']);
             $case->drafts()->create(['version' => $version, 'key' => 'supplier-quote:'.$identity, 'kind' => 'invoice', 'state' => 'review',
                 'payload' => ['title' => 'Черновик КП — на проверку', 'document_type' => 'quote', 'commercial_document_id' => $document->id,
-                    'lines' => $public, 'currency' => 'BYN', 'total' => (float) $document->fresh()->total, 'issued' => false]]);
+                    'lines' => $public, 'currency' => 'BYN', 'total' => (float) $document->fresh()->total, 'delivery_terms' => $deliveryTerms, 'issued' => false]]);
             $payload['supplier_quote_document_id'] = $document->id;
             $payload['supplier_quote_identity'] = $identity;
             // Do not change supplier reply evidence, ownership, imports, outbox or native document readiness.

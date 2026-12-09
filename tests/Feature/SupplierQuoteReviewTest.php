@@ -134,7 +134,11 @@ class SupplierQuoteReviewTest extends TestCase
         $this->assertSame('draft', $quote->status);
         $this->assertSame($root->id, $quote->crm_mail_thread_id);
         $this->assertSame(3, $quote->items()->count());
+        $this->assertStringContainsString('500V', $quote->items()->where('sku', 'TERMINAL-003')->value('name'));
         $this->assertEquals(900, $quote->total);
+        $this->assertStringContainsString('Подтверждённые сроки комплектации:', $quote->delivery_terms);
+        $this->assertStringContainsString('TERMINAL-003: '.now()->addDay()->format('d.m.Y'), $quote->delivery_terms);
+        $this->assertStringContainsString('доставки или самовывоза согласовываются отдельно', $quote->delivery_terms);
         $this->assertSame($quote->id, $service->prepare($case->id, 1, $review['fingerprint'], $prices, true, $actor)->id);
         app(AssistantWorkflow::class)->message($reply->id);
         $this->assertDatabaseCount('commercial_documents', 1);
@@ -155,6 +159,37 @@ class SupplierQuoteReviewTest extends TestCase
         $this->assertContains('подтверждения поставщика или исходная заявка изменились — повторно сверьте КП по сделке',
             app(CommercialDocumentReadiness::class)->issues($quote));
 
+        Http::assertNothingSent();
+        Mail::assertNothingSent();
+        Queue::assertNothingPushed();
+    }
+
+    public function test_retail_approval_and_current_manager_permissions_are_required(): void
+    {
+        [$actor, $root, $case, $reply, $lines] = $this->fixture(true);
+        $service = app(SupplierQuoteReview::class);
+        $review = $service->inspect($case, $actor);
+        $prices = array_map(fn ($line) => ['product_id' => $line['product_id'], 'unit_price' => 100], $lines);
+        Livewire::test(ViewCrmMailThread::class, ['record' => $root->id])
+            ->callAction('prepareSupplierQuote', data: ['version' => 1, 'fingerprint' => $review['fingerprint'], 'prices' => $prices, 'approved' => false])
+            ->assertHasActionErrors(['approved']);
+        $this->assertDatabaseCount('commercial_documents', 0);
+        User::whereKey($actor->id)->update(['role' => 'client']);
+        $this->assertTrue($actor->isManager());
+        $this->assertFalse($service->canReview($case, $actor));
+        Http::assertNothingSent();
+        Mail::assertNothingSent();
+        Queue::assertNothingPushed();
+    }
+
+    public function test_mentioning_500_volt_as_unconfirmed_is_not_evidence_for_quote(): void
+    {
+        [$actor, $root, $case, $reply, $lines] = $this->fixture(true);
+        $reply->update(['text_body' => 'TERMINAL-003: PT/5 500 В не подтверждено, уточняем.']);
+        $review = app(SupplierQuoteReview::class)->inspect($case, $actor);
+        $this->assertFalse($review['ready']);
+        $this->assertStringContainsString('вопрос или отрицание', implode(' ', $review['issues']));
+        $this->assertDatabaseCount('commercial_documents', 0);
         Http::assertNothingSent();
         Mail::assertNothingSent();
         Queue::assertNothingPushed();
