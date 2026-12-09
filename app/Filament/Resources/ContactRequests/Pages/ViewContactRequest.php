@@ -2,6 +2,7 @@
 
 namespace App\Filament\Resources\ContactRequests\Pages;
 
+use App\Filament\Resources\ContactRequests\Actions\ContactCheckoutLinkActions;
 use App\Filament\Resources\ContactRequests\ContactRequestResource;
 use App\Filament\Resources\Orders\Actions\QuickOrderAction;
 use App\Filament\Resources\Orders\OrderResource;
@@ -39,6 +40,8 @@ class ViewContactRequest extends ViewRecord
     protected function getHeaderActions(): array
     {
         return [
+            ContactCheckoutLinkActions::create($this->record),
+            ContactCheckoutLinkActions::send($this->record),
             QuickOrderAction::make($this->record)
                 ->visible(fn (): bool => auth()->user()?->isManager() && ! $this->record->order_id
                     && ! $this->record->archived_at && $this->record->status !== 'cancelled'),

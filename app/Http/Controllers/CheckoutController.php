@@ -4,6 +4,7 @@ namespace App\Http\Controllers;
 
 use App\Events\NewOrderCreated;
 use App\Models\B2bOrder;
+use App\Models\ContactCheckoutLink;
 use App\Models\Coupon;
 use App\Models\Order;
 use App\Models\OrderItem;
@@ -14,8 +15,10 @@ use App\Services\B2bSupplyOptionResolver;
 use App\Services\CartAvailabilityGuard;
 use App\Services\CartCouponService;
 use App\Services\CartSelection;
+use App\Services\ChimneyBundlePromotion;
 use App\Services\CommercialDocuments\CheckoutInvoiceService;
 use App\Services\Crm\BelarusTaxpayerRegistry;
+use App\Services\Crm\ContactCheckoutOffers;
 use App\Services\Orders\OrderEconomicSnapshotRecorder;
 use App\Services\Shipping\EvropochtaCheckout;
 use Illuminate\Http\Request;
@@ -40,7 +43,9 @@ class CheckoutController extends Controller
     ) {
         $cart = CartSelection::items(session(self::CART_KEY, []));
 
-        $availability = $availabilityGuard->reconcileRetailItems($cart);
+        $offer = $request->attributes->get(ContactCheckoutOffers::ATTRIBUTE);
+        $availability = $availabilityGuard->reconcileRetailItems($cart, $offer instanceof ContactCheckoutLink
+            ? [$offer->product_id => (float) $offer->retail_price] : []);
         $cart = $availability['cart'];
         if ($availability['removed_ids'] !== []) {
             session([self::CART_KEY => CartSelection::merge($cart)]);
@@ -102,7 +107,7 @@ class CheckoutController extends Controller
         $selectedPayment = in_array($requestedPayment, $checkoutPaymentMethods, true)
             ? $requestedPayment
             : null;
-        $couponCode = $couponService->codeForRetailCart(session('cart_coupon'), $cart);
+        $couponCode = $offer instanceof ContactCheckoutLink ? null : $couponService->codeForRetailCart(session('cart_coupon'), $cart);
         if ($couponCode && ! session('cart_coupon')) {
             session(['cart_coupon' => $couponCode]);
         }
@@ -111,7 +116,7 @@ class CheckoutController extends Controller
             session()->forget('cart_coupon');
             $couponCode = null;
         }
-        $coupon = $couponService->quoteForCart($couponCode, $cart);
+        $coupon = $this->quoteForCart($request, $couponService, $couponCode, $cart);
         if (session('cart_coupon') && ! $coupon['valid']) {
             session()->forget('cart_coupon');
         }
@@ -128,7 +133,7 @@ class CheckoutController extends Controller
                     ->first(['customer_name', 'customer_phone', 'delivery_type', 'delivery_city', 'delivery_address']))
             : null;
         $deliveryCities = self::deliveryCities();
-        $minimalLayout = $isB2bCheckout;
+        $minimalLayout = $isB2bCheckout || $offer instanceof ContactCheckoutLink;
 
         return view('pages.checkout', compact(
             'cart',
@@ -202,7 +207,9 @@ class CheckoutController extends Controller
             return redirect()->route('cart')->with('info', 'Выберите товары в корзине для оформления.');
         }
 
-        $availability = $availabilityGuard->reconcileRetailItems($cart);
+        $offer = $request->attributes->get(ContactCheckoutOffers::ATTRIBUTE);
+        $availability = $availabilityGuard->reconcileRetailItems($cart, $offer instanceof ContactCheckoutLink
+            ? [$offer->product_id => (float) $offer->retail_price] : []);
         $cart = $availability['cart'];
         if ($availability['removed_ids'] !== []) {
             session([self::CART_KEY => CartSelection::merge($cart)]);
@@ -399,7 +406,7 @@ class CheckoutController extends Controller
         }
 
         $subtotal = $this->calcSubtotal($cart);
-        $couponCode = $couponService->codeForRetailCart(session('cart_coupon'), $cart);
+        $couponCode = $offer instanceof ContactCheckoutLink ? null : $couponService->codeForRetailCart(session('cart_coupon'), $cart);
         if ($couponCode && ! session('cart_coupon')) {
             session(['cart_coupon' => $couponCode]);
         }
@@ -408,7 +415,7 @@ class CheckoutController extends Controller
             session()->forget('cart_coupon');
             $couponCode = null;
         }
-        $coupon = $couponService->quoteForCart($couponCode, $cart);
+        $coupon = $this->quoteForCart($request, $couponService, $couponCode, $cart);
         if (session('cart_coupon') && ! $coupon['valid']) {
             session()->forget('cart_coupon');
 
@@ -419,14 +426,14 @@ class CheckoutController extends Controller
         }
         if ($couponService->isOnlineOrderDiscountCode($coupon['code'])
             && ! $couponService->onlineOrderDiscountAppliesToPayment($request->payment_type)) {
-            $coupon = $couponService->quoteForCart(null, $cart);
+            $coupon = $this->quoteForCart($request, $couponService, null, $cart);
         }
         $deliveryPrice = $evropochtaQuote['customer_price'] ?? self::calcDelivery($request->delivery_type, $subtotal) ?? 0;
 
         // B2B is an independent business process. It never creates a retail Order,
         // never enters the retail CRM queue and never dispatches NewOrderCreated.
         if ($b2bCheckout['is_b2b']) {
-            $finalQuote = $couponService->quoteForCart($coupon['code'], $cart);
+            $finalQuote = $this->quoteForCart($request, $couponService, $coupon['code'], $cart);
             $order = $b2bOrderPlacement->place($request->user(), $cart, [
                 'customer_name' => $request->customer_name,
                 'customer_phone' => $request->customer_phone,
@@ -455,6 +462,7 @@ class CheckoutController extends Controller
         }
 
         $order = DB::transaction(function () use ($request, $cart, $subtotal, $deliveryPrice, $coupon, $invoiceCompany, $checkoutInvoices, $couponService, $b2bCheckout, $b2bTerms, $isInvoicePayment, $evropochtaQuote) {
+            $checkoutOffer = app(ContactCheckoutOffers::class)->lockForCheckout($request);
 
             $lockedCoupon = null;
             if ($coupon['code']) {
@@ -468,7 +476,7 @@ class CheckoutController extends Controller
                 }
             }
 
-            $finalQuote = $couponService->quoteForCart($lockedCoupon?->code, $cart);
+            $finalQuote = $this->quoteForCart($request, $couponService, $lockedCoupon?->code, $cart);
             if ($lockedCoupon && ! $finalQuote['valid']) {
                 return null;
             }
@@ -564,6 +572,8 @@ class CheckoutController extends Controller
             if ($lockedCoupon) {
                 $lockedCoupon->increment('uses_count');
             }
+
+            app(ContactCheckoutOffers::class)->attach($checkoutOffer, $order);
 
             return $order;
         });
@@ -702,6 +712,19 @@ class CheckoutController extends Controller
         }
 
         return (float) $price;
+    }
+
+    private function quoteForCart(Request $request, CartCouponService $service, ?string $code, array $cart): array
+    {
+        if (! $request->attributes->get(ContactCheckoutOffers::ATTRIBUTE) instanceof ContactCheckoutLink) {
+            return $service->quoteForCart($code, $cart);
+        }
+
+        // A manager-approved final retail price is not stacked with automated promotions.
+        return $service->quote(null, $this->calcSubtotal($cart)) + [
+            'coupon_discount' => 0.0, 'bundle_discount' => 0.0,
+            'bundle' => app(ChimneyBundlePromotion::class)->quote([]),
+        ];
     }
 
     private function calcSubtotal(array $items): float
