@@ -3,12 +3,14 @@
 namespace App\Models;
 
 use App\Services\CommercialDocuments\CommercialDocumentMailSync;
+use Carbon\CarbonInterface;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\Relations\HasOne;
 use Illuminate\Database\Eloquent\SoftDeletes;
+use Illuminate\Database\Query\Builder as QueryBuilder;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
 
@@ -27,6 +29,16 @@ class CrmMailThread extends Model
         'closed' => 'Закрыто',
         'spam' => 'Спам',
     ];
+
+    /** Classifier categories that are not a customer request: offers of services, price lists, bulk mail. */
+    public const NOT_CLIENT_REQUEST_CATEGORIES = ['marketing', 'cooperation', 'supplier_price', 'supplier_reply', 'service'];
+
+    /**
+     * Service offers the classifier does not mark (it may also be off): a company speaking of its own
+     * services in the first person plural. Filter-only, read-only; stems skip the first letter because
+     * SQLite LIKE ignores case only for ASCII. Customers write «оказываете / предлагаете», not «-ем».
+     */
+    public const SERVICE_OFFER_PATTERNS = ['%редоставляем%слуг%', '%казываем%слуг%', '%редлагаем%слуг%'];
 
     public const PRIORITIES = [
         'low' => 'Низкий',
@@ -70,6 +82,8 @@ class CrmMailThread extends Model
         'handled_at' => 'datetime',
         'next_follow_up_at' => 'datetime',
         'reply_waiting_since' => 'datetime',
+        'client_last_incoming_at' => 'datetime',
+        'reply_unconfirmed_at' => 'datetime',
         'deleted_at' => 'datetime',
     ];
 
@@ -298,6 +312,157 @@ class CrmMailThread extends Model
         }
 
         return $query->addSelect(['reply_waiting_since' => $firstUnanswered]);
+    }
+
+    /** Thread states the customer queue never shows (reason tokens of the report: spam, closed, draft). */
+    public const CLIENT_EXCLUDED_STATUSES = ['closed', 'spam', 'draft'];
+
+    public const CLIENT_EXCLUDED_STAGES = ['lost', 'won'];
+
+    /** Marketplace whose order mail is not a customer request here. */
+    public const MARKETPLACE_MAIL_DOMAIN = '21vek.by';
+
+    /**
+     * Steps an incoming letter passes to count as a customer request still waiting for an answer,
+     * in the order the report names the first one that removes the last letter (see clientIncoming).
+     */
+    public const CLIENT_INCOMING_STEPS = [
+        'incoming' => 'no_incoming_in_window',
+        'not_marketplace' => '21vek',
+        'not_classified' => 'classifier',
+        'not_service_offer' => 'service_offer',
+        'unanswered' => 'answered_to_client',
+    ];
+
+    /**
+     * Customer threads whose latest meaningful incoming letter has no answer to the customer yet.
+     * Meaning comes from the existing mail classifier (crm_mail_assessments); a letter to a
+     * supplier, an internal draft or a letter without recipients is not an answer.
+     * Read-only: nothing here writes to CRM.
+     */
+    public function scopeClientAwaitingReply(Builder $query, ?CarbonInterface $lastIncomingSince = null): Builder
+    {
+        return $query->clientThreadEligible()->whereExists(self::clientIncoming('unanswered', $lastIncomingSince));
+    }
+
+    /** Thread-level conditions of the customer queue; clientThreadExclusion() names the one that fails. */
+    public function scopeClientThreadEligible(Builder $query): Builder
+    {
+        return $query->whereNotIn('crm_mail_threads.status', self::CLIENT_EXCLUDED_STATUSES)
+            ->where(fn (Builder $stages): Builder => $stages->whereNull('crm_mail_threads.sales_stage')->orWhereNotIn('crm_mail_threads.sales_stage', self::CLIENT_EXCLUDED_STAGES))
+            ->whereNull('crm_mail_threads.supplier_id')
+            ->whereNull('crm_mail_threads.supplier_order_request_id')
+            ->whereRaw("LOWER(COALESCE(crm_mail_threads.participant_email, '')) NOT LIKE ?", ['%'.self::MARKETPLACE_MAIL_DOMAIN]);
+    }
+
+    /** Report token of the thread-level condition this thread fails, null when it passes all of them. */
+    public function clientThreadExclusion(): ?string
+    {
+        return match (true) {
+            in_array($this->status, self::CLIENT_EXCLUDED_STATUSES, true) => $this->status,
+            in_array($this->sales_stage, self::CLIENT_EXCLUDED_STAGES, true) => 'won_lost',
+            $this->supplier_id !== null || $this->supplier_order_request_id !== null => 'supplier',
+            str_ends_with(mb_strtolower((string) $this->participant_email), self::MARKETPLACE_MAIL_DOMAIN) => '21vek',
+            default => null,
+        };
+    }
+
+    /** Adds reply_waiting_since (first unanswered customer letter) and client_last_incoming_at. */
+    public function scopeWithClientReplyWaiting(Builder $query): Builder
+    {
+        if ($query->getQuery()->columns === null) {
+            $query->select('crm_mail_threads.*');
+        }
+        $time = self::mailTime('waiting_mail');
+
+        $waitingSince = self::clientIncoming('unanswered', null, 'MIN('.$time.')');
+        $grammar = DB::connection()->getQueryGrammar();
+        $noRecipients = fn (string $column): string => '('.$grammar->wrap($column).' IS NULL OR LOWER('.$grammar->wrap($column).") IN ('[]', 'null'))";
+        $unconfirmed = DB::table('crm_mail_messages as blind_mail')
+            ->selectRaw('MAX('.self::mailTime('blind_mail').')')
+            ->whereColumn('blind_mail.thread_id', 'crm_mail_threads.id')
+            ->where('blind_mail.direction', 'outgoing')
+            ->whereRaw($noRecipients('blind_mail.to').' AND '.$noRecipients('blind_mail.cc'))
+            ->whereRaw(self::mailTime('blind_mail').' >= ('.$waitingSince->toSql().')', $waitingSince->getBindings());
+
+        return $query->addSelect([
+            'reply_waiting_since' => $waitingSince,
+            'client_last_incoming_at' => self::clientIncoming('unanswered', null, 'MAX('.$time.')'),
+            // An outgoing letter without recipients after the customer wrote: maybe answered, check by hand.
+            'reply_unconfirmed_at' => $unconfirmed,
+        ]);
+    }
+
+    /** Start of yesterday in Minsk: the «Сегодня и вчера» preset of the customer queue. */
+    public static function clientWaitingRecentSince(): CarbonInterface
+    {
+        return now('Europe/Minsk')->subDay()->startOfDay();
+    }
+
+    /**
+     * Incoming letters of the thread (correlated to crm_mail_threads.id) that pass the steps of
+     * CLIENT_INCOMING_STEPS up to and including $throughStep. The queue uses every step; the report
+     * applies them one by one to name the step that removes the last letter.
+     */
+    public static function clientIncoming(string $throughStep = 'unanswered', ?CarbonInterface $since = null, string $select = '1'): QueryBuilder
+    {
+        $steps = array_keys(self::CLIENT_INCOMING_STEPS);
+        $through = array_search($throughStep, $steps, true);
+        if ($through === false) {
+            throw new \InvalidArgumentException('Unknown step '.$throughStep);
+        }
+        $applies = fn (string $step): bool => array_search($step, $steps, true) <= $through;
+        $incomingTime = self::mailTime('waiting_mail');
+
+        $query = DB::table('crm_mail_messages as waiting_mail')
+            ->selectRaw($select)
+            ->whereColumn('waiting_mail.thread_id', 'crm_mail_threads.id')
+            ->where('waiting_mail.direction', 'incoming')
+            ->when($since, fn ($window) => $window->whereRaw($incomingTime.' >= ?', [$since->copy()->utc()->toDateTimeString()]));
+
+        if ($applies('not_marketplace')) {
+            $query->whereRaw("LOWER(COALESCE(waiting_mail.from_email, '')) NOT LIKE ?", ['%'.self::MARKETPLACE_MAIL_DOMAIN]);
+        }
+        if ($applies('not_classified')) {
+            $query->whereNotExists(fn ($assessments) => $assessments->selectRaw('1')
+                ->from('crm_mail_assessments as meaning')
+                ->whereColumn('meaning.message_id', 'waiting_mail.id')
+                ->whereIn('meaning.category', self::NOT_CLIENT_REQUEST_CATEGORIES));
+        }
+        if ($applies('not_service_offer')) {
+            $query->where(function ($offer): void {
+                foreach (self::SERVICE_OFFER_PATTERNS as $pattern) {
+                    $offer->whereRaw("COALESCE(waiting_mail.subject, '') NOT LIKE ?", [$pattern])
+                        ->whereRaw("SUBSTR(COALESCE(waiting_mail.text_body, ''), 1, 500) NOT LIKE ?", [$pattern]);
+                }
+            });
+        }
+        if ($applies('unanswered')) {
+            $answerTime = self::mailTime('answer_mail');
+            $quoted = fn (string $column): string => DB::connection()->getDriverName() === 'sqlite'
+                ? "'%\"' || LOWER($column) || '\"%'"
+                : "CONCAT('%\"', LOWER($column), '\"%')";
+            $to = DB::connection()->getQueryGrammar()->wrap('answer_mail.to');
+            $cc = DB::connection()->getQueryGrammar()->wrap('answer_mail.cc');
+            $query->whereNotExists(fn ($answers) => $answers->selectRaw('1')
+                ->from('crm_mail_messages as answer_mail')
+                ->whereColumn('answer_mail.thread_id', 'waiting_mail.thread_id')
+                ->where('answer_mail.direction', 'outgoing')
+                ->whereRaw("($answerTime > $incomingTime OR ($answerTime = $incomingTime AND answer_mail.id > waiting_mail.id))")
+                // Only a letter provably addressed to the customer is a reply. One without recipients
+                // proves nothing: the thread stays and is marked for checking (reply_unconfirmed_at).
+                ->where(fn ($customer) => $customer
+                    ->whereRaw("LOWER($to) LIKE ".$quoted('waiting_mail.from_email'))
+                    ->orWhereRaw("LOWER($cc) LIKE ".$quoted('waiting_mail.from_email'))
+                    ->orWhereRaw("LOWER($to) LIKE ".$quoted('crm_mail_threads.participant_email'))));
+        }
+
+        return $query;
+    }
+
+    private static function mailTime(string $alias): string
+    {
+        return "COALESCE($alias.received_at, $alias.sent_at, $alias.created_at)";
     }
 
     public function replyWaitingMinutes(): ?int
