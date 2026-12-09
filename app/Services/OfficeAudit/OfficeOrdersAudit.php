@@ -191,7 +191,7 @@ final class OfficeOrdersAudit
             $closed = in_array($a->status, ['delivered', 'completed'], true);
             $carrier = $a->carrier_stage;
             $reason = match (true) {
-                $closed && $a->closed_by === 'manual' && in_array($carrier, ['attention', 'accepted', 'transit', 'ready'], true) => 'crm_closed_but_carrier_not_delivered',
+                $closed && $a->closed_by === 'manual' && in_array($carrier, ['created', 'attention', 'accepted', 'transit', 'ready'], true) => 'crm_closed_but_carrier_not_delivered',
                 $closed && $a->closed_by === 'manual' => null,
                 $carrier === 'attention' => 'carrier_attention',
                 in_array($carrier, ['created', 'accepted', 'transit', 'ready'], true) => 'carrier_not_delivered',

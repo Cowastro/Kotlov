@@ -267,6 +267,11 @@ class OfficeAuditTest extends TestCase
         $this->insert('order_status_history', ['order_id' => $crmConfirmed, 'user_id' => $manager, 'status_from' => 'shipped', 'status_to' => 'delivered', 'comment' => 'PRIVATE NOTE']);
         $conflict = $this->order($base + ['status' => 'delivered', 'carrier_provider' => 'evropochta', 'carrier_reference' => 'PRIVATE-TRACK', 'carrier_stage' => 'attention']);
         $this->insert('order_status_history', ['order_id' => $conflict, 'user_id' => $manager, 'status_from' => 'shipped', 'status_to' => 'delivered']);
+        // Regression: a manual CRM closure while the carrier has only registered the shipment is still unproved.
+        $createdOnly = $this->order($base + ['status' => 'delivered', 'carrier_provider' => 'evropochta', 'carrier_reference' => 'PRIVATE-TRACK', 'carrier_stage' => 'created']);
+        $this->insert('order_status_history', ['order_id' => $createdOnly, 'user_id' => $manager, 'status_from' => 'shipped', 'status_to' => 'delivered']);
+        $handedClosed = $this->order($base + ['status' => 'delivered', 'carrier_provider' => 'evropochta', 'carrier_reference' => 'PRIVATE-TRACK', 'carrier_stage' => 'delivered']);
+        $this->insert('order_status_history', ['order_id' => $handedClosed, 'user_id' => $manager, 'status_from' => 'shipped', 'status_to' => 'delivered']);
         $pickup = $this->order(['status' => 'shipped', 'availability_confirmed_by' => $manager, 'delivery_type' => 'pickup', 'planned_delivery_date' => '2026-12-04']);
 
         $before = $this->snapshot();
@@ -282,8 +287,8 @@ class OfficeAuditTest extends TestCase
         }
 
         $overdue = collect($a['findings'])->where('code', 'order.delivery_overdue')->keyBy('id');
-        $this->assertEqualsCanonicalizing([$inTransit, $noData, $onecClosed, $conflict, $pickup], $overdue->keys()->all());
-        foreach ([$handed, $cancelled, $notDue, $crmConfirmed] as $id) {
+        $this->assertEqualsCanonicalizing([$inTransit, $noData, $onecClosed, $conflict, $createdOnly, $pickup], $overdue->keys()->all());
+        foreach ([$handed, $handedClosed, $cancelled, $notDue, $crmConfirmed] as $id) {
             $this->assertFalse($overdue->has($id));
         }
         $this->assertSame('carrier_not_delivered', $overdue[$inTransit]['evidence']['reason']);
@@ -303,6 +308,9 @@ class OfficeAuditTest extends TestCase
         $this->assertSame(['status' => 'delivered', 'closed_by' => 'onec'], $overdue[$onecClosed]['evidence']['crm']);
         $this->assertTrue($overdue[$onecClosed]['evidence']['onec']['closed']);
         $this->assertSame('crm_closed_but_carrier_not_delivered', $overdue[$conflict]['evidence']['reason']);
+        $this->assertSame('crm_closed_but_carrier_not_delivered', $overdue[$createdOnly]['evidence']['reason']);
+        $this->assertSame(['status' => 'delivered', 'closed_by' => 'manual'], $overdue[$createdOnly]['evidence']['crm']);
+        $this->assertSame('created', $overdue[$createdOnly]['evidence']['carrier']['stage']);
         $this->assertSame('pickup_not_confirmed', $overdue[$pickup]['evidence']['reason']);
         $this->assertSame($manager, $overdue[$pickup]['owner_id']);
         $this->assertSame('planned_delivery_date', $a['coverage']['retail_overdue_deliveries']['period_column']);
