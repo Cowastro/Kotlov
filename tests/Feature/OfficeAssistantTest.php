@@ -438,6 +438,10 @@ class OfficeAssistantTest extends TestCase
         $draft = $case->drafts()->sole();
         $this->assertSame('supplier_review', $case->state);
         $this->assertSame('review', $draft->state);
+        $this->assertNull($draft->payload['currency']);
+        $this->assertSame('final_unit_price', $draft->payload['price_basis']);
+        $this->assertStringContainsString('явно указать валюту', $draft->payload['body']);
+        $this->assertStringNotContainsString('НДС', $draft->payload['body']);
         $this->assertNull($draft->mail_thread_id);
         $mail = app(AssistantWorkflow::class)->approveMailDraft($draft->id, $case->version, $this->manager);
         $again = app(AssistantWorkflow::class)->approveMailDraft($draft->id, $case->version, $this->manager);
@@ -507,7 +511,8 @@ class OfficeAssistantTest extends TestCase
         [$case,$mail] = $this->supplierRequest();
         $reply = $this->message($mail, 'SKU-001;2;40;BYN с НДС;'.now()->addDay()->toDateString().';подтверждено', ['from_email' => 'wrong@example.test', 'in_reply_to' => 'request-fixture@example.test']);
         app(AssistantWorkflow::class)->message($reply->id);
-        $this->assertSame('waiting_supplier', $case->fresh()->state);
+        $this->assertSame('manager_decision', $case->fresh()->state);
+        $this->assertSame('reply_link_requires_review', array_values($case->fresh()->payload['supplier_replies'])[0]['decisions'][0]['reason']);
         $this->assertSame(1, $case->drafts()->count());
     }
 

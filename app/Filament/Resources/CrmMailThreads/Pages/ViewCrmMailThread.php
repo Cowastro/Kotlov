@@ -8,6 +8,7 @@ use App\Filament\Resources\CrmCounterparties\CrmCounterpartyResource;
 use App\Filament\Resources\CrmMailThreads\Actions\AssignMailThreadAction;
 use App\Filament\Resources\CrmMailThreads\Actions\ManageMailThreadNotesAction;
 use App\Filament\Resources\CrmMailThreads\Actions\OfficeAssistantActions;
+use App\Filament\Resources\CrmMailThreads\Actions\SupplierQuoteReviewAction;
 use App\Filament\Resources\CrmMailThreads\CrmMailThreadResource;
 use App\Filament\Resources\Suppliers\SupplierResource;
 use App\Models\Category;
@@ -85,9 +86,12 @@ class ViewCrmMailThread extends ViewRecord
     protected function getHeaderActions(): array
     {
         $actions = [
+            SupplierQuoteReviewAction::make(),
             OfficeAssistantActions::reviewMeaning(),
             OfficeAssistantActions::start()->extraAttributes(['class' => 'crm-thread-action crm-thread-action--assistant']),
             OfficeAssistantActions::reanalyse()->extraAttributes(['class' => 'crm-thread-action crm-thread-action--assistant']),
+            OfficeAssistantActions::supplierTerms()->extraAttributes(['class' => 'crm-thread-action crm-thread-action--assistant']),
+            OfficeAssistantActions::selectSupply()->extraAttributes(['class' => 'crm-thread-action crm-thread-action--assistant']),
             OfficeAssistantActions::review()->extraAttributes(['class' => 'crm-thread-action crm-thread-action--assistant']),
             Action::make('reservationDesk')->label('К резервам')->icon('heroicon-o-archive-box')->color('gray')
                 ->url(fn (): string => SupplierReservations::getUrl())
