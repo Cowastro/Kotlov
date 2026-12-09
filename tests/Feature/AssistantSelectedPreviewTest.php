@@ -221,10 +221,12 @@ class AssistantSelectedPreviewTest extends TestCase
 
     public function test_terse_product_quantity_without_buying_verb_gets_specific_variant_question(): void
     {
-        $m = $this->incoming('Реле потока CALEFFI 626 — 2 шт.');
+        $m = $this->incoming('Реле потока CALEFFI 626, 2 шт.');
         $row = $this->preview([$m->thread_id])['items'][0];
         $this->assertSame('preview', $row['state']);
         $this->assertSame('customer_mail', $row['draft']['kind']);
+        $this->assertSame(['name' => 'Реле потока CALEFFI 626', 'quantity' => 2], $row['review']['requested_description']);
+        $this->assertSame("Здравствуйте!\nДля подбора 2 шт. «Реле потока CALEFFI 626» уточните полный артикул и размер/тип присоединения (либо пришлите фото маркировки), чтобы выбрать подходящий вариант.\n\nОтдел продаж KOTLOV.BY", $row['draft']['body']);
         $this->assertStringContainsString('полный артикул', $row['question']);
         $this->assertStringContainsString('присоединения', $row['question']);
         $this->assertStringContainsString('CALEFFI 626', $row['draft']['body']);
