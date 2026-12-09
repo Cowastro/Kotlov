@@ -1,0 +1,240 @@
+<?php
+
+namespace Tests\Feature;
+
+use App\Services\PriceList\SupplierPriceDiff;
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Artisan;
+use Illuminate\Support\Facades\Bus;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Facades\Mail;
+use Illuminate\Support\Facades\Notification;
+use Illuminate\Support\Facades\Queue;
+use Illuminate\Support\Facades\Schema;
+use Tests\TestCase;
+
+class SupplierPriceDiffTest extends TestCase
+{
+    use RefreshDatabase;
+
+    private int $supplier;
+
+    protected function setUp(): void
+    {
+        parent::setUp();
+        Http::preventStrayRequests();
+        Mail::fake();
+        Notification::fake();
+        Queue::fake();
+        Bus::fake();
+        $this->supplier = $this->insert('suppliers', ['name' => 'Fixture', 'code' => 'diff-fixture', 'currency' => 'BYN', 'currency_rate' => 1, 'is_active' => true]);
+    }
+
+    private function insert(string $table, array $values, string $at = '2026-12-01 10:00:00'): int
+    {
+        return DB::table($table)->insertGetId($values + ['created_at' => $at, 'updated_at' => $at]);
+    }
+
+    private function product(float $retail): int
+    {
+        $category = $this->insert('categories', ['name' => 'Fixture', 'slug' => 'diff-'.DB::table('categories')->count()]);
+
+        return $this->insert('products', ['category_id' => $category, 'name' => 'Fixture', 'slug' => 'diff-product-'.DB::table('products')->count(), 'price' => $retail]);
+    }
+
+    private function offer(string $article, ?int $product, float $price, bool $inStock, string $at = '2026-12-01 10:00:00', string $currency = 'BYN'): void
+    {
+        $this->insert('supplier_products', ['supplier_id' => $this->supplier, 'supplier_article' => $article, 'supplier_name' => 'Fixture '.$article,
+            'product_id' => $product, 'price' => $price, 'currency' => $currency, 'currency_rate' => 1, 'price_byn' => $price, 'in_stock' => $inStock,
+            'match_status' => $product ? 'matched' : 'unmatched'], $at);
+    }
+
+    /** @param  list<array>  $items */
+    private function version(array $items, string $status = 'pending', ?int $declared = null, string $at = '2026-12-08 10:00:00'): int
+    {
+        $import = $this->insert('supplier_price_imports', ['supplier_id' => $this->supplier, 'filename' => 'fixture.xlsx', 'status' => $status,
+            'total_rows' => $declared ?? count($items), 'imported_at' => $at], $at);
+        foreach ($items as $item) {
+            $currency = $item['currency'] ?? 'BYN';
+            $this->insert('supplier_price_items', $item + ['supplier_id' => $this->supplier, 'import_id' => $import, 'name' => 'PRICE ROW '.$item['article'],
+                'currency' => $currency, 'currency_rate' => 1, 'price_byn' => $currency === 'BYN' ? $item['price'] : null, 'in_stock' => true,
+                'match_status' => isset($item['product_id']) ? 'matched' : 'unmatched', 'match_method' => isset($item['product_id']) ? 'sku' : null], $at);
+        }
+
+        return $import;
+    }
+
+    private function snapshot(): string
+    {
+        $all = [];
+        foreach (Schema::getTableListing(null, false) as $table) {
+            $records = DB::table($table)->get()->map(fn ($v) => json_encode($v))->all();
+            sort($records);
+            $all[$table] = $records;
+        }
+
+        return hash('sha256', json_encode($all));
+    }
+
+    private function diff(array $options = []): array
+    {
+        return app(SupplierPriceDiff::class)->run('diff-fixture', $options);
+    }
+
+    private function articles(array $result, string $category): array
+    {
+        return array_column($result['details'][$category]['rows'], 'article');
+    }
+
+    public function test_full_version_diff_is_complete_read_only_and_deterministic(): void
+    {
+        [$p1, $p2, $p3, $p4, $p5] = [$this->product(150), $this->product(200), $this->product(50), $this->product(80), $this->product(30)];
+        $this->offer('A1', $p1, 100, true);
+        $this->offer('A2', $p2, 200, true);
+        $this->offer('A3', $p3, 50, true);
+        $this->offer('A4', null, 10, false);
+        $this->offer('A5', $p4, 80, true);
+        $this->version([['article' => 'A1', 'price' => 100], ['article' => 'A2', 'price' => 200], ['article' => 'A5', 'price' => 80]], 'done', null, '2026-12-01 09:00:00');
+        $import = $this->version([
+            ['article' => 'A1', 'price' => 110, 'product_id' => $p1],
+            ['article' => 'A2', 'price' => 400, 'product_id' => $p2],
+            ['article' => 'A3', 'price' => 50, 'product_id' => $p3, 'in_stock' => false],
+            ['article' => 'A4', 'price' => 10, 'in_stock' => false],
+            ['article' => 'N1', 'price' => 30, 'product_id' => $p5, 'match_method' => 'name'],
+        ]);
+
+        $before = $this->snapshot();
+        $queries = [];
+        DB::listen(function ($e) use (&$queries) {
+            $queries[] = $e->sql;
+        });
+        $a = $this->diff();
+        $this->assertSame($a, $this->diff());
+        $diffQueries = $queries;
+        $this->assertSame($before, $this->snapshot());
+        $this->assertNotEmpty($diffQueries);
+        foreach ($diffQueries as $sql) {
+            $this->assertMatchesRegularExpression('/^select\b/i', trim($sql));
+            $this->assertDoesNotMatchRegularExpression('/select\s+\*/i', $sql);
+        }
+
+        $this->assertSame($import, $a['version']['import_id']);
+        $this->assertSame(5, $a['version']['staged_rows']);
+        $this->assertSame(['A1', 'A2'], $this->articles($a, 'price_changed'));
+        $this->assertSame(['A2'], $this->articles($a, 'price_jump'));
+        $this->assertSame(100.0, $a['details']['price_jump']['rows'][0]['delta']['percent']);
+        $this->assertSame(10.0, $a['details']['price_changed']['rows'][0]['delta']['percent']);
+        $this->assertSame(['A3'], $this->articles($a, 'stock_changed'));
+        $this->assertSame(['A4'], $this->articles($a, 'unchanged'));
+        $this->assertSame(['N1'], $this->articles($a, 'new'));
+        $this->assertSame(['N1'], $this->articles($a, 'name_only_match'));
+        $this->assertSame(['A4'], $this->articles($a, 'unmatched'));
+        // Absent from the file is never zero stock.
+        $this->assertSame(['A5'], $this->articles($a, 'absent_in_file'));
+        $this->assertSame('absent_from_this_version_not_zero_stock', $a['details']['absent_in_file']['rows'][0]['meaning']);
+        $this->assertTrue($a['details']['absent_in_file']['rows'][0]['current']['in_stock']);
+        // Legacy prices:update would write the purchase price into retail.
+        $this->assertSame(['A1', 'A2'], $this->articles($a, 'retail_would_change'));
+        $this->assertSame(['retail_overwrite_risk', 'unmatched_rows', 'name_only_matches', 'price_jumps'], $a['flags']);
+        $this->assertSame('review_required', $a['apply_readiness']);
+        $this->assertSame([], $a['blocking_flags']);
+        $this->assertContains('unit_of_measure', $a['not_recorded_in_staging']);
+        $this->assertSame(64, strlen($a['version']['content_sha256']));
+
+        Mail::assertNothingSent();
+        Mail::assertNothingQueued();
+        Notification::assertNothingSent();
+        Queue::assertNothingPushed();
+        Bus::assertNothingDispatched();
+        Http::assertNothingSent();
+    }
+
+    public function test_empty_failed_and_unfinished_versions_are_blocked(): void
+    {
+        $this->offer('A1', null, 100, true);
+        $empty = $this->version([]);
+        $this->assertSame(['empty_version'], $this->diff(['import_id' => $empty])['blocking_flags']);
+        $failed = $this->version([['article' => 'A1', 'price' => 100]], 'failed');
+        $this->assertContains('import_failed', $this->diff(['import_id' => $failed])['blocking_flags']);
+        $processing = $this->version([['article' => 'A1', 'price' => 100]], 'processing', 3);
+        $r = $this->diff(['import_id' => $processing]);
+        $this->assertContains('import_not_ready', $r['blocking_flags']);
+        $this->assertContains('staging_incomplete', $r['blocking_flags']);
+        $this->assertSame('blocked', $r['apply_readiness']);
+    }
+
+    public function test_partial_repeat_concurrent_and_stale_baseline(): void
+    {
+        foreach (['A1', 'A2', 'A3', 'A4'] as $article) {
+            $this->offer($article, null, 100, true);
+        }
+        $first = $this->version([['article' => 'A1', 'price' => 100]], 'done');
+        $second = $this->version([['article' => 'A1', 'price' => 100]], 'pending', null, '2026-12-08 11:00:00');
+        $r = $this->diff(['import_id' => $second]);
+        $this->assertSame($first, $r['baseline']['previous_import_id']);
+        $this->assertContains('same_content_as_previous', $r['flags']);
+        $this->assertContains('partial_file', $r['blocking_flags']);
+        $this->assertSame(3, $r['counts']['absent_in_file']);
+
+        $this->version([['article' => 'A1', 'price' => 100]], 'pending', null, '2026-12-08 12:00:00');
+        $this->assertContains('concurrent_imports', $this->diff(['import_id' => $second])['blocking_flags']);
+
+        DB::table('supplier_products')->where('supplier_article', 'A2')->update(['updated_at' => '2026-12-08 11:30:00']);
+        $r = $this->diff(['import_id' => $second]);
+        $this->assertContains('baseline_changed_after_staging', $r['blocking_flags']);
+        $this->assertSame(1, $r['baseline']['offers_changed_after_staging']);
+    }
+
+    public function test_currency_price_duplicate_and_link_problems_block_apply(): void
+    {
+        $p1 = $this->product(100);
+        $p2 = $this->product(100);
+        $this->offer('E1', null, 100, true);
+        $this->offer('L1', $p1, 100, true);
+        $import = $this->version([
+            ['article' => 'E1', 'price' => 30, 'currency' => 'EUR', 'currency_rate' => 3.5],
+            ['article' => 'Z1', 'price' => 0],
+            ['article' => 'D1', 'price' => 10],
+            ['article' => 'D1', 'price' => 12],
+            ['article' => 'L1', 'price' => 100, 'product_id' => $p2],
+        ]);
+        $r = $this->diff(['import_id' => $import]);
+        $this->assertSame(['E1'], $this->articles($r, 'currency_mismatch'));
+        $this->assertSame(['Z1'], $this->articles($r, 'non_positive_price'));
+        $this->assertSame(['D1'], $this->articles($r, 'duplicate_article'));
+        $this->assertTrue($r['details']['duplicate_article']['rows'][0]['conflicting_values']);
+        $this->assertSame(['L1'], $this->articles($r, 'link_conflict'));
+        $this->assertSame(['BYN' => 4, 'EUR' => 1], $r['version']['currencies']);
+        foreach (['mixed_currency', 'mixed_rate'] as $flag) {
+            $this->assertContains($flag, $r['flags']);
+        }
+        foreach (['mixed_currency', 'currency_mismatch', 'non_positive_prices', 'duplicate_article_conflicts', 'link_conflicts'] as $flag) {
+            $this->assertContains($flag, $r['blocking_flags']);
+        }
+        $this->assertSame('blocked', $r['apply_readiness']);
+    }
+
+    public function test_detail_limit_and_cli(): void
+    {
+        foreach (range(1, 3) as $n) {
+            $this->offer('A'.$n, null, 100, true);
+        }
+        $this->version([['article' => 'A1', 'price' => 101], ['article' => 'A2', 'price' => 102], ['article' => 'A3', 'price' => 103]]);
+        $r = $this->diff(['limit' => 2]);
+        $this->assertSame(3, $r['counts']['price_changed']);
+        $this->assertTrue($r['details']['price_changed']['truncated']);
+        $this->assertCount(2, $r['details']['price_changed']['rows']);
+
+        $before = $this->snapshot();
+        $this->assertSame(0, Artisan::call('supplier:price-diff', ['supplier' => 'diff-fixture', '--format' => 'json']));
+        $this->assertTrue(json_decode(Artisan::output(), true, 512, JSON_THROW_ON_ERROR)['read_only']);
+        $this->assertSame(0, Artisan::call('supplier:price-diff', ['supplier' => 'diff-fixture']));
+        $this->assertSame(2, Artisan::call('supplier:price-diff', ['supplier' => 'missing']));
+        $this->assertSame(2, Artisan::call('supplier:price-diff', ['supplier' => 'diff-fixture', '--format' => 'raw']));
+        $this->assertSame(2, Artisan::call('supplier:price-diff', ['supplier' => 'diff-fixture', '--import-id' => 'x']));
+        $this->assertSame(2, Artisan::call('supplier:price-diff', ['supplier' => 'diff-fixture', '--limit' => '0']));
+        $this->assertSame(2, Artisan::call('supplier:price-diff', ['supplier' => 'diff-fixture', '--previous-id' => '999']));
+        $this->assertSame($before, $this->snapshot());
+    }
+}
