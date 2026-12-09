@@ -192,6 +192,11 @@ class CommercialDocument extends Model
         return 'Контроль '.$this->valid_until->format('d.m');
     }
 
+    public function sentMailMessage(): BelongsTo
+    {
+        return $this->belongsTo(CrmMailMessage::class, 'sent_mail_message_id');
+    }
+
     public function items(): HasMany
     {
         return $this->hasMany(CommercialDocumentItem::class)->orderBy('sort_order');

@@ -1,6 +1,8 @@
 <?php
 
 return [
+    // Local acceptance only; production and the general queue cannot enter this path.
+    'intake_review' => (bool) env('OFFICE_ASSISTANT_INTAKE_REVIEW', false),
     'enabled' => (bool) env('OFFICE_ASSISTANT_ENABLED', false),
     'start_at' => env('OFFICE_ASSISTANT_START_AT'),
     'mailbox_ids' => array_values(array_filter(array_map('intval', explode(',', (string) env('OFFICE_ASSISTANT_MAILBOX_IDS', ''))))),

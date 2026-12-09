@@ -5,7 +5,9 @@ namespace App\Filament\Resources\CrmMailThreads\Actions;
 use App\Filament\Resources\CrmMailThreads\CrmMailThreadResource;
 use App\Models\CrmMailThread;
 use App\Models\User;
+use App\Services\OfficeAssistant\ManualAssistantAssignment;
 use Filament\Actions\Action;
+use Filament\Forms\Components\Hidden;
 use Filament\Forms\Components\Select;
 use Filament\Notifications\Notification;
 use Illuminate\Support\Collection;
@@ -25,10 +27,13 @@ final class AssignMailThreadAction
                 && ! in_array($record->status, ['draft', 'closed', 'spam'], true))
             ->fillForm(fn (CrmMailThread $record): array => [
                 'assigned_user_id' => $record->assigned_user_id,
+                'expected_owner_id' => (int) $record->assigned_user_id,
             ])
             ->schema([
+                Hidden::make('expected_owner_id')->rules(['required', 'integer', 'min:0']),
                 Select::make('assigned_user_id')
-                    ->label('Ответственный менеджер')
+                    ->label('Ответственный')
+                    ->helperText('Виртуальный ассистент — только назначение этой заявки. Разбор отдельно, пауза сохраняется.')
                     ->options(fn (CrmMailThread $record): array => self::availableManagers($record)
                         ->pluck('name', 'id')
                         ->all())
@@ -40,6 +45,15 @@ final class AssignMailThreadAction
             ->modalDescription(fn (CrmMailThread $record): string => $record->subject ?: 'Без темы')
             ->modalSubmitActionLabel('Назначить')
             ->action(function (CrmMailThread $record, array $data): void {
+                $manual = app(ManualAssistantAssignment::class);
+                if ($manual->assistant()?->id === (int) $data['assigned_user_id']) {
+                    $manual->assign($record->id, (int) $data['expected_owner_id'], auth()->user());
+                    $record->refresh();
+                    Notification::make()->success()->title('Назначен Виртуальный ассистент')
+                        ->body('Разбор не запускался. Общая пауза и очередь не изменены.')->send();
+
+                    return;
+                }
                 $assignee = self::availableManagers($record)
                     ->firstWhere('id', (int) $data['assigned_user_id']);
 
@@ -77,12 +91,18 @@ final class AssignMailThreadAction
     /** @return Collection<int, User> */
     private static function availableManagers(CrmMailThread $record): Collection
     {
-        return User::query()
+        $managers = User::query()
             ->crmStaff()
             ->orderBy('name')
             ->get()
             ->filter(fn (User $user): bool => $record->mailbox === null
                 || $record->mailbox->isVisibleTo($user));
+        $manual = app(ManualAssistantAssignment::class);
+        if ($manual->available($record, auth()->user()) && ($assistant = $manual->assistant())) {
+            $managers->push($assistant);
+        }
+
+        return $managers;
     }
 
     private static function notificationBody(CrmMailThread $record): string

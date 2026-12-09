@@ -3,19 +3,32 @@
 namespace App\Console\Commands;
 
 use App\Models\User;
+use App\Services\OfficeAssistant\AssistantSelectedPreview;
 use App\Services\OfficeAssistant\FiveMessagePilot;
 use Illuminate\Console\Command;
 use Illuminate\Support\Facades\DB;
 
 final class AssistantFiveMessagePilot extends Command
 {
-    protected $signature = 'crm:assistant-pilot {--prepare : Зафиксировать границу новых писем, без обработки} {--process : Обработать доступные новые письма в пределах общего лимита 5} {--actor=}';
+    protected $signature = 'crm:assistant-pilot {--prepare : Зафиксировать границу новых писем, без обработки} {--process : Обработать доступные новые письма в пределах общего лимита 5} {--actor=} {--preview : Только read-only предпросмотр явно выбранных свежих карточек} {--thread=* : Явно выбранные ID карточек, от 1 до 5} {--since= : Нижняя граница свежих писем, ISO 8601 с часовым поясом}';
 
     protected $description = 'Отдельный пилот: всего 5 новых писем, общая очередь остаётся на паузе, только внутренние черновики';
 
     public function handle(FiveMessagePilot $pilot): int
     {
         try {
+            if ($this->option('preview')) {
+                if ($this->option('prepare') || $this->option('process')) {
+                    throw new \RuntimeException('Предпросмотр нельзя совмещать с подготовкой или обработкой.');
+                }
+                $result = app(AssistantSelectedPreview::class)->run($this->option('thread'), (string) $this->option('since'), (int) $this->option('actor'));
+                $this->line(json_encode($result, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_PRETTY_PRINT | JSON_THROW_ON_ERROR));
+
+                return self::SUCCESS;
+            }
+            if ($this->option('thread') || $this->option('since')) {
+                throw new \RuntimeException('Явные карточки и граница разрешены только вместе с --preview.');
+            }
             if ($this->option('prepare') && $this->option('process')) {
                 throw new \RuntimeException('Подготовка и обработка — отдельные действия.');
             }
