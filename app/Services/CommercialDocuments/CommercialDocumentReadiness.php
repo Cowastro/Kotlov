@@ -67,7 +67,7 @@ class CommercialDocumentReadiness
             }
 
             if ($item->product->requires_price_confirmation) {
-                if ($document->allow_unconfirmed_purchase_price) {
+                if ($document->type === 'quote' || $document->allow_unconfirmed_purchase_price) {
                     $warnings[] = 'нет подтверждённой входной цены: '.$item->name;
                 } else {
                     $issues[] = 'нужно подтвердить актуальность цены: '.$item->name;
@@ -80,7 +80,7 @@ class CommercialDocumentReadiness
             $netUnitPrice = round((float) $item->line_total / $quantity, 2);
             $pricing = $this->pricing->pricing((int) $item->product_id, $netUnitPrice);
             if ($pricing['purchase_price'] === null) {
-                if ($document->allow_unconfirmed_purchase_price) {
+                if ($document->type === 'quote' || $document->allow_unconfirmed_purchase_price) {
                     $warnings[] = 'нет подтверждённой входной цены: '.$item->name;
                 } else {
                     $issues[] = 'не удалось проверить закупочную цену и маржу: '.$item->name;

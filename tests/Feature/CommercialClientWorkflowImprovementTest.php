@@ -282,7 +282,7 @@ class CommercialClientWorkflowImprovementTest extends TestCase
         $this->assertSame('Поставка за 5 рабочих дней', session('commercial_document_prefill.delivery_terms'));
     }
 
-    public function test_readiness_flags_unconfirmed_prices_and_margin_below_the_minimum(): void
+    public function test_readiness_warns_about_unconfirmed_prices_and_blocks_margin_below_the_minimum(): void
     {
         $category = Category::query()->create([
             'name' => 'Проверка цен КП',
@@ -335,7 +335,7 @@ class CommercialClientWorkflowImprovementTest extends TestCase
 
         $issues = app(CommercialDocumentReadiness::class)->issues($document->fresh());
 
-        $this->assertContains('нужно подтвердить актуальность цены: '.$staleProduct->name, $issues);
+        $this->assertNotContains('нужно подтвердить актуальность цены: '.$staleProduct->name, $issues);
         $this->assertContains('маржа ниже допустимой: '.$lowMarginProduct->name.' (5,6%)', $issues);
     }
 

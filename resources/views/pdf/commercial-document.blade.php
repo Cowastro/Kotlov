@@ -24,6 +24,9 @@
         .items th { background: #292929; color: #fff; padding: 7px 5px; font-size: 8px; }
         .items td { border: 1px solid #d4d4d4; padding: 7px 5px; }
         .items .number { text-align: right; white-space: nowrap; }
+        .product-card { margin-top: 6px; width: 90px; text-align: center; page-break-inside: avoid; }
+        .product-card img { width: 76px; height: 76px; }
+        .product-card a { color: #525252; text-decoration: none; font-size: 7px; line-height: 1.2; }
         .summary { width: 310px; margin-left: auto; border-collapse: collapse; margin-top: 10px; }
         .summary td { padding: 4px 6px; border-bottom: 1px solid #e5e5e5; }
         .summary td:last-child { text-align: right; font-weight: bold; }
@@ -101,7 +104,13 @@
     @foreach($document->items as $index => $item)
         <tr>
             <td class="number">{{ $index + 1 }}</td>
-            <td><strong>{{ $item->name }}</strong>@if((float)$item->discount_percent > 0)<br><span class="muted">Скидка {{ number_format((float)$item->discount_percent, 2, ',', ' ') }}%</span>@endif</td>
+            <td><strong>{{ $item->name }}</strong>@if((float)$item->discount_percent > 0)<br><span class="muted">Скидка {{ number_format((float)$item->discount_percent, 2, ',', ' ') }}%</span>@endif
+                @if(isset($productCards[$item->id]))
+                    <div class="product-card">
+                        <a href="{{ $productCards[$item->id]['url'] }}"><img src="{{ $productCards[$item->id]['qr'] }}" alt="QR карточки товара"><br>Карточка товара на kotlov.by</a>
+                    </div>
+                @endif
+            </td>
             <td>{{ $item->sku ?: '—' }}</td>
             <td>{{ $item->unit }}</td>
             <td class="number">{{ rtrim(rtrim(number_format((float)$item->quantity, 3, ',', ' '), '0'), ',') }}</td>
