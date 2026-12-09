@@ -50,7 +50,7 @@ final class AssistantIntakeReview
         ])->all();
     }
 
-    public function inspect(CrmMailMessage $message): array
+    public function inspect(CrmMailMessage $message, bool $allowPublicSearch = true, ?User $actor = null, ?array $meaning = null): array
     {
         $thread = $message->thread;
         $result = ['message_id' => $message->id, 'checked_at' => now()->toIso8601String(),
@@ -60,12 +60,12 @@ final class AssistantIntakeReview
             'evidence' => [], 'unp' => null, 'blocked' => false];
         $knownUnp = $thread->counterparty?->unp;
         $result['unp'] = preg_match('/^\d{9}$/D', (string) $knownUnp) ? $knownUnp : null;
-        $result = $this->checkExisting($result, $thread);
+        $result = $this->checkExisting($result, $thread, $actor);
         if ($result['blocked']) {
             return $result;
         }
         try {
-            $sources = app(AssistantInput::class)->sources($message);
+            $sources = app(AssistantInput::class)->sources($message, currentTextOnly: true);
         } catch (\Throwable) {
             $result['question'] = preg_match('/насос|шильдик/iu', (string) $message->text_body)
                 ? 'Пришлите читаемое фото шильдика или точную модель и артикул текстом: вложение не удалось прочитать. Наличие не подтверждено.'
@@ -74,7 +74,7 @@ final class AssistantIntakeReview
             return $this->clarify($result, $thread);
         }
         $assessment = CrmMailAssessment::where('message_id', $message->id)->first();
-        $historyIds = array_slice($assessment?->payload['history_message_ids'] ?? [], 0, 5);
+        $historyIds = array_slice($meaning['history_message_ids'] ?? $assessment?->payload['history_message_ids'] ?? [], 0, 5);
         foreach (CrmMailMessage::whereIn('id', $historyIds)->get() as $previous) {
             $result['evidence'][] = ['source' => 'Предыдущее письмо №'.$previous->id.' (контекст, не новый заказ)',
                 'text' => mb_substr(app(CurrentMailText::class)->extract($previous)['new_text'], 0, 1000)];
@@ -101,7 +101,7 @@ final class AssistantIntakeReview
             $text .= "\n".$file['text'];
         }
         $result['unp'] = preg_match('/^\d{9}$/D', (string) $identity) ? $identity : null;
-        $result = $this->checkExisting($result, $thread);
+        $result = $this->checkExisting($result, $thread, $actor);
         if ($result['blocked']) {
             return $result;
         }
@@ -201,7 +201,7 @@ final class AssistantIntakeReview
         }
         $result['recommended'] = collect($result['offers'])->where('sufficient', true)->sortBy(fn ($r) => [$r['own'] ? 0 : 1, -(strtotime($r['at']) ?: 0), $r['supplier_id']])->first();
         if (! $result['recommended']) {
-            $result['external'] = app(OrderItemPublicSources::class)->search($product);
+            $result['external'] = $allowPublicSearch ? app(OrderItemPublicSources::class)->search($product) : ['status' => 'disabled_for_preview', 'results' => []];
             $result['question'] = 'Кто подтвердит '.$qty.' шт. именно '.$sku.' и срок поставки? В базе нет подходящего свежего предложения.';
             $result['draft'] = ['kind' => 'supplier_request', 'recipient' => null, 'supplier_id' => null, 'subject' => 'Запрос цены и наличия',
                 'body' => "Здравствуйте!\nПросим подтвердить ".$product->name.' ['.$sku.'] — '.$qty." шт.: цену с указанием валюты, наличие и срок поставки.\n\nОтдел закупок KOTLOV.BY"];
@@ -215,7 +215,7 @@ final class AssistantIntakeReview
         return $result;
     }
 
-    private function checkExisting(array $result, CrmMailThread $thread): array
+    private function checkExisting(array $result, CrmMailThread $thread, ?User $actor = null): array
     {
         $result['existing_orders'] = $this->existing($thread, $result['unp']);
         $result['blocked'] = (bool) $result['existing_orders'];
@@ -224,7 +224,7 @@ final class AssistantIntakeReview
 
             return $result;
         }
-        $actor = User::find(DB::table('office_assistant_pilots')->where('id', 1)->value('actor_id'));
+        $actor ??= User::find(DB::table('office_assistant_pilots')->where('id', 1)->value('actor_id'));
         if ($result['unp'] && $actor) {
             $result['onec'] = app(OneCInquiryDocuments::class)->preview($thread->id, [
                 'unp' => $result['unp'], 'from' => now()->subDays(30)->format('Y-m-d'), 'to' => now()->format('Y-m-d'),
