@@ -10,6 +10,7 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\Relations\HasOne;
 use Illuminate\Database\Eloquent\SoftDeletes;
+use Illuminate\Database\Query\Builder as QueryBuilder;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
 
@@ -313,6 +314,26 @@ class CrmMailThread extends Model
         return $query->addSelect(['reply_waiting_since' => $firstUnanswered]);
     }
 
+    /** Thread states the customer queue never shows (reason tokens of the report: spam, closed, draft). */
+    public const CLIENT_EXCLUDED_STATUSES = ['closed', 'spam', 'draft'];
+
+    public const CLIENT_EXCLUDED_STAGES = ['lost', 'won'];
+
+    /** Marketplace whose order mail is not a customer request here. */
+    public const MARKETPLACE_MAIL_DOMAIN = '21vek.by';
+
+    /**
+     * Steps an incoming letter passes to count as a customer request still waiting for an answer,
+     * in the order the report names the first one that removes the last letter (see clientIncoming).
+     */
+    public const CLIENT_INCOMING_STEPS = [
+        'incoming' => 'no_incoming_in_window',
+        'not_marketplace' => '21vek',
+        'not_classified' => 'classifier',
+        'not_service_offer' => 'service_offer',
+        'unanswered' => 'answered_to_client',
+    ];
+
     /**
      * Customer threads whose latest meaningful incoming letter has no answer to the customer yet.
      * Meaning comes from the existing mail classifier (crm_mail_assessments); a letter to a
@@ -321,17 +342,29 @@ class CrmMailThread extends Model
      */
     public function scopeClientAwaitingReply(Builder $query, ?CarbonInterface $lastIncomingSince = null): Builder
     {
-        $unanswered = self::unansweredClientIncoming();
-        if ($lastIncomingSince) {
-            $unanswered->whereRaw(self::mailTime('waiting_mail').' >= ?', [$lastIncomingSince->copy()->utc()->toDateTimeString()]);
-        }
+        return $query->clientThreadEligible()->whereExists(self::clientIncoming('unanswered', $lastIncomingSince));
+    }
 
-        return $query->whereNotIn('crm_mail_threads.status', ['closed', 'spam', 'draft'])
-            ->where(fn (Builder $stages): Builder => $stages->whereNull('crm_mail_threads.sales_stage')->orWhereNotIn('crm_mail_threads.sales_stage', ['lost', 'won']))
+    /** Thread-level conditions of the customer queue; clientThreadExclusion() names the one that fails. */
+    public function scopeClientThreadEligible(Builder $query): Builder
+    {
+        return $query->whereNotIn('crm_mail_threads.status', self::CLIENT_EXCLUDED_STATUSES)
+            ->where(fn (Builder $stages): Builder => $stages->whereNull('crm_mail_threads.sales_stage')->orWhereNotIn('crm_mail_threads.sales_stage', self::CLIENT_EXCLUDED_STAGES))
             ->whereNull('crm_mail_threads.supplier_id')
             ->whereNull('crm_mail_threads.supplier_order_request_id')
-            ->whereRaw("LOWER(COALESCE(crm_mail_threads.participant_email, '')) NOT LIKE ?", ['%21vek.by'])
-            ->whereExists($unanswered);
+            ->whereRaw("LOWER(COALESCE(crm_mail_threads.participant_email, '')) NOT LIKE ?", ['%'.self::MARKETPLACE_MAIL_DOMAIN]);
+    }
+
+    /** Report token of the thread-level condition this thread fails, null when it passes all of them. */
+    public function clientThreadExclusion(): ?string
+    {
+        return match (true) {
+            in_array($this->status, self::CLIENT_EXCLUDED_STATUSES, true) => $this->status,
+            in_array($this->sales_stage, self::CLIENT_EXCLUDED_STAGES, true) => 'won_lost',
+            $this->supplier_id !== null || $this->supplier_order_request_id !== null => 'supplier',
+            str_ends_with(mb_strtolower((string) $this->participant_email), self::MARKETPLACE_MAIL_DOMAIN) => '21vek',
+            default => null,
+        };
     }
 
     /** Adds reply_waiting_since (first unanswered customer letter) and client_last_incoming_at. */
@@ -342,7 +375,7 @@ class CrmMailThread extends Model
         }
         $time = self::mailTime('waiting_mail');
 
-        $waitingSince = self::unansweredClientIncoming('MIN('.$time.')');
+        $waitingSince = self::clientIncoming('unanswered', null, 'MIN('.$time.')');
         $grammar = DB::connection()->getQueryGrammar();
         $noRecipients = fn (string $column): string => '('.$grammar->wrap($column).' IS NULL OR LOWER('.$grammar->wrap($column).") IN ('[]', 'null'))";
         $unconfirmed = DB::table('crm_mail_messages as blind_mail')
@@ -354,7 +387,7 @@ class CrmMailThread extends Model
 
         return $query->addSelect([
             'reply_waiting_since' => $waitingSince,
-            'client_last_incoming_at' => self::unansweredClientIncoming('MAX('.$time.')'),
+            'client_last_incoming_at' => self::clientIncoming('unanswered', null, 'MAX('.$time.')'),
             // An outgoing letter without recipients after the customer wrote: maybe answered, check by hand.
             'reply_unconfirmed_at' => $unconfirmed,
         ]);
@@ -366,32 +399,52 @@ class CrmMailThread extends Model
         return now('Europe/Minsk')->subDay()->startOfDay();
     }
 
-    private static function unansweredClientIncoming(string $select = '1'): \Illuminate\Database\Query\Builder
+    /**
+     * Incoming letters of the thread (correlated to crm_mail_threads.id) that pass the steps of
+     * CLIENT_INCOMING_STEPS up to and including $throughStep. The queue uses every step; the report
+     * applies them one by one to name the step that removes the last letter.
+     */
+    public static function clientIncoming(string $throughStep = 'unanswered', ?CarbonInterface $since = null, string $select = '1'): QueryBuilder
     {
+        $steps = array_keys(self::CLIENT_INCOMING_STEPS);
+        $through = array_search($throughStep, $steps, true);
+        if ($through === false) {
+            throw new \InvalidArgumentException('Unknown step '.$throughStep);
+        }
+        $applies = fn (string $step): bool => array_search($step, $steps, true) <= $through;
         $incomingTime = self::mailTime('waiting_mail');
-        $answerTime = self::mailTime('answer_mail');
-        $quoted = fn (string $column): string => DB::connection()->getDriverName() === 'sqlite'
-            ? "'%\"' || LOWER($column) || '\"%'"
-            : "CONCAT('%\"', LOWER($column), '\"%')";
-        $to = DB::connection()->getQueryGrammar()->wrap('answer_mail.to');
-        $cc = DB::connection()->getQueryGrammar()->wrap('answer_mail.cc');
 
-        return DB::table('crm_mail_messages as waiting_mail')
+        $query = DB::table('crm_mail_messages as waiting_mail')
             ->selectRaw($select)
             ->whereColumn('waiting_mail.thread_id', 'crm_mail_threads.id')
             ->where('waiting_mail.direction', 'incoming')
-            ->whereRaw("LOWER(COALESCE(waiting_mail.from_email, '')) NOT LIKE ?", ['%21vek.by'])
-            ->where(function ($offer): void {
+            ->when($since, fn ($window) => $window->whereRaw($incomingTime.' >= ?', [$since->copy()->utc()->toDateTimeString()]));
+
+        if ($applies('not_marketplace')) {
+            $query->whereRaw("LOWER(COALESCE(waiting_mail.from_email, '')) NOT LIKE ?", ['%'.self::MARKETPLACE_MAIL_DOMAIN]);
+        }
+        if ($applies('not_classified')) {
+            $query->whereNotExists(fn ($assessments) => $assessments->selectRaw('1')
+                ->from('crm_mail_assessments as meaning')
+                ->whereColumn('meaning.message_id', 'waiting_mail.id')
+                ->whereIn('meaning.category', self::NOT_CLIENT_REQUEST_CATEGORIES));
+        }
+        if ($applies('not_service_offer')) {
+            $query->where(function ($offer): void {
                 foreach (self::SERVICE_OFFER_PATTERNS as $pattern) {
                     $offer->whereRaw("COALESCE(waiting_mail.subject, '') NOT LIKE ?", [$pattern])
                         ->whereRaw("SUBSTR(COALESCE(waiting_mail.text_body, ''), 1, 500) NOT LIKE ?", [$pattern]);
                 }
-            })
-            ->whereNotExists(fn ($assessments) => $assessments->selectRaw('1')
-                ->from('crm_mail_assessments as meaning')
-                ->whereColumn('meaning.message_id', 'waiting_mail.id')
-                ->whereIn('meaning.category', self::NOT_CLIENT_REQUEST_CATEGORIES))
-            ->whereNotExists(fn ($answers) => $answers->selectRaw('1')
+            });
+        }
+        if ($applies('unanswered')) {
+            $answerTime = self::mailTime('answer_mail');
+            $quoted = fn (string $column): string => DB::connection()->getDriverName() === 'sqlite'
+                ? "'%\"' || LOWER($column) || '\"%'"
+                : "CONCAT('%\"', LOWER($column), '\"%')";
+            $to = DB::connection()->getQueryGrammar()->wrap('answer_mail.to');
+            $cc = DB::connection()->getQueryGrammar()->wrap('answer_mail.cc');
+            $query->whereNotExists(fn ($answers) => $answers->selectRaw('1')
                 ->from('crm_mail_messages as answer_mail')
                 ->whereColumn('answer_mail.thread_id', 'waiting_mail.thread_id')
                 ->where('answer_mail.direction', 'outgoing')
@@ -402,6 +455,9 @@ class CrmMailThread extends Model
                     ->whereRaw("LOWER($to) LIKE ".$quoted('waiting_mail.from_email'))
                     ->orWhereRaw("LOWER($cc) LIKE ".$quoted('waiting_mail.from_email'))
                     ->orWhereRaw("LOWER($to) LIKE ".$quoted('crm_mail_threads.participant_email'))));
+        }
+
+        return $query;
     }
 
     private static function mailTime(string $alias): string
