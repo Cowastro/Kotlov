@@ -3,6 +3,7 @@
 namespace App\Services\OfficeAudit;
 
 use App\Models\Order;
+use Carbon\CarbonImmutable;
 use Illuminate\Support\Facades\DB;
 
 final class OfficeOrdersAudit
@@ -111,6 +112,7 @@ final class OfficeOrdersAudit
                 $r->add('order', $a->subject_id, 'order.onec_task_attention', ['task_id' => $a->id, 'failed' => $a->status === 'failed'], null, null, 'Сверить исходное задание и ответ 1С; не ставить повторно до проверки.');
             }
         }
+        $this->overdueDeliveries($r);
         if (! $o->orderId) {
             $inbox = $r->read('deal_by_inbox', DB::table('deal_by_order_inboxes')->whereIn('processing_status', ['pending', 'failed'])->orderBy('id'), ['id', 'order_id', 'processing_status']);
             foreach ($inbox as $a) {
@@ -160,4 +162,69 @@ final class OfficeOrdersAudit
             $r->add('b2b_order', $a->b2b_order_id, 'b2b.reserve_expired', ['reservation_id' => $a->id], $a->reserved_by, $a->expires_at, 'Согласовать продление или снятие штатной операцией; аудит резерв не меняет.');
         }
     }
+
+    /**
+     * Planned delivery date has passed, but actual receipt is not proved.
+     * Proof of receipt: the carrier reported «delivered», or a named CRM user closed the order by hand
+     * (and the carrier does not contradict it). A 1C closure, a system status or a missing track proves nothing.
+     */
+    private function overdueDeliveries(OfficeAuditReport $r): void
+    {
+        $o = $r->options;
+        $zone = (string) config('app.display_timezone', 'Europe/Minsk');
+        $today = $o->until->setTimezone($zone)->startOfDay();
+        $q = DB::table('orders')->whereNull('archived_at')->where('status', '<>', 'cancelled')
+            ->where(fn ($q) => $q->whereNull('carrier_stage')->orWhere('carrier_stage', '<>', 'delivered'))->orderBy('id');
+        if ($o->orderId) {
+            $q->where('id', $o->orderId);
+        }
+        $closing = "h.order_id=orders.id AND h.status_to IN ('delivered','completed')";
+        $q->select(['id', 'status', 'manager_id', 'availability_confirmed_by', 'planned_delivery_date', 'delivery_type', 'carrier_provider', 'carrier_stage', 'carrier_checked_at', 'carrier_check_failed_at', 'onec_posted', 'onec_deleted'])
+            ->selectRaw("CASE WHEN TRIM(COALESCE(onec_order_guid,'')) <> '' THEN 1 ELSE 0 END AS has_onec")
+            ->selectRaw("CASE WHEN onec_doc_status = 'Закрыт' OR onec_state = 'Закрыт' THEN 1 ELSE 0 END AS onec_closed")
+            ->selectRaw("CASE WHEN TRIM(COALESCE(carrier_reference,'')) <> '' THEN 1 ELSE 0 END AS has_track")
+            ->selectRaw("CASE WHEN TRIM(COALESCE(assigned_to,'')) <> '' THEN 1 ELSE 0 END AS legacy_owner")
+            // The latest closing transition: by a person in the CRM, by the 1C bridge, or by the system.
+            ->selectRaw("(SELECT CASE WHEN COALESCE(h.comment,'') LIKE 'По 1С%' THEN 'onec' WHEN h.user_id IS NOT NULL THEN 'manual' ELSE 'system' END FROM order_status_history h WHERE $closing AND h.id = (SELECT MAX(h2.id) FROM order_status_history h2 WHERE h2.order_id=orders.id AND h2.status_to IN ('delivered','completed'))) AS closed_by");
+        $rows = $r->read('retail_overdue_deliveries', $q, ['*'], 'planned_delivery_date', [$o->since->setTimezone($zone)->toDateString(), $today->toDateString()]);
+        foreach ($rows as $a) {
+            $closed = in_array($a->status, ['delivered', 'completed'], true);
+            $carrier = $a->carrier_stage;
+            $reason = match (true) {
+                $closed && $a->closed_by === 'manual' && in_array($carrier, ['attention', 'accepted', 'transit', 'ready'], true) => 'crm_closed_but_carrier_not_delivered',
+                $closed && $a->closed_by === 'manual' => null,
+                $carrier === 'attention' => 'carrier_attention',
+                in_array($carrier, ['created', 'accepted', 'transit', 'ready'], true) => 'carrier_not_delivered',
+                $closed && ($a->closed_by === 'onec' || $a->onec_closed) => 'onec_closed_without_receipt',
+                $closed => 'crm_closed_without_receipt',
+                $a->delivery_type === 'pickup' => 'pickup_not_confirmed',
+                default => 'no_delivery_evidence',
+            };
+            if ($reason === null) {
+                continue;
+            }
+            $planned = CarbonImmutable::parse(substr((string) $a->planned_delivery_date, 0, 10), $zone);
+            $owner = $a->manager_id ?: $a->availability_confirmed_by;
+            $r->add('order', $a->id, 'order.delivery_overdue', [
+                'reason' => $reason,
+                'planned_delivery_date' => $planned->toDateString(),
+                'days_overdue' => (int) $planned->diffInDays($today),
+                'delivery_type' => $a->delivery_type,
+                'owner_source' => $owner ? ($a->manager_id ? 'manager' : 'availability_confirmed_by') : ($a->legacy_owner ? 'legacy_text_unresolved' : 'none'),
+                'crm' => ['status' => $a->status, 'closed_by' => $closed ? ($a->closed_by ?? 'no_history') : null],
+                'onec' => ['linked' => (bool) $a->has_onec, 'posted' => (bool) $a->onec_posted, 'deleted' => (bool) $a->onec_deleted, 'closed' => (bool) $a->onec_closed],
+                'carrier' => ['provider' => $a->carrier_provider, 'stage' => $carrier, 'tracked' => (bool) $a->has_track, 'checked_at' => $a->carrier_checked_at, 'check_failed' => (bool) $a->carrier_check_failed_at],
+            ], $owner, $planned->toDateString(), self::DELIVERY_ACTIONS[$reason]);
+        }
+    }
+
+    private const DELIVERY_ACTIONS = [
+        'crm_closed_but_carrier_not_delivered' => 'Сверить ручное закрытие в CRM со статусом перевозчика; статус не менять до сверки.',
+        'carrier_attention' => 'Выяснить у перевозчика причину проблемы и согласовать с клиентом новую дату; повторную заявку не создавать.',
+        'carrier_not_delivered' => 'Проверить у перевозчика, где груз, и записать новую плановую дату; повторную заявку не создавать.',
+        'onec_closed_without_receipt' => 'Закрытие в 1С не подтверждает вручение: найти трек, акт или подтверждение клиента.',
+        'crm_closed_without_receipt' => 'Статус закрыт без ручного подтверждения: найти трек, акт или подтверждение клиента.',
+        'pickup_not_confirmed' => 'Уточнить, забрал ли клиент заказ; при переносе записать новую дату самовывоза.',
+        'no_delivery_evidence' => 'Уточнить фактический исход: перевозчик, трек или подтверждение клиента; отсутствие трека не означает недоставку.',
+    ];
 }

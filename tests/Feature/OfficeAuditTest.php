@@ -252,6 +252,72 @@ class OfficeAuditTest extends TestCase
         $this->assertStringNotContainsString('PRIVATE', json_encode($r));
     }
 
+    public function test_overdue_delivery_separates_crm_onec_and_carrier_evidence_without_changes(): void
+    {
+        $manager = User::factory()->create(['role' => 'manager', 'is_active' => true])->id;
+        $base = ['manager_id' => $manager, 'delivery_type' => 'evropochta', 'planned_delivery_date' => '2026-12-05'];
+        $inTransit = $this->order($base + ['status' => 'shipped', 'carrier_provider' => 'evropochta', 'carrier_reference' => 'PRIVATE-TRACK', 'carrier_stage' => 'transit', 'carrier_checked_at' => '2026-12-07 08:00:00']);
+        $noData = $this->order(['status' => 'processing', 'delivery_type' => 'courier', 'planned_delivery_date' => '2026-12-06']);
+        $handed = $this->order($base + ['status' => 'shipped', 'carrier_provider' => 'evropochta', 'carrier_reference' => 'PRIVATE-TRACK', 'carrier_stage' => 'delivered']);
+        $cancelled = $this->order($base + ['status' => 'cancelled']);
+        $notDue = $this->order(['status' => 'shipped', 'planned_delivery_date' => '2026-12-08'] + $base);
+        $onecClosed = $this->order($base + ['status' => 'delivered', 'onec_order_guid' => 'fixture', 'onec_posted' => true, 'onec_doc_status' => 'Закрыт']);
+        $this->insert('order_status_history', ['order_id' => $onecClosed, 'status_from' => 'shipped', 'status_to' => 'delivered', 'comment' => 'По 1С: заказ проведён, «Закрыт».']);
+        $crmConfirmed = $this->order($base + ['status' => 'delivered', 'onec_order_guid' => 'fixture', 'onec_posted' => true, 'onec_doc_status' => 'Закрыт']);
+        $this->insert('order_status_history', ['order_id' => $crmConfirmed, 'user_id' => $manager, 'status_from' => 'shipped', 'status_to' => 'delivered', 'comment' => 'PRIVATE NOTE']);
+        $conflict = $this->order($base + ['status' => 'delivered', 'carrier_provider' => 'evropochta', 'carrier_reference' => 'PRIVATE-TRACK', 'carrier_stage' => 'attention']);
+        $this->insert('order_status_history', ['order_id' => $conflict, 'user_id' => $manager, 'status_from' => 'shipped', 'status_to' => 'delivered']);
+        $pickup = $this->order(['status' => 'shipped', 'availability_confirmed_by' => $manager, 'delivery_type' => 'pickup', 'planned_delivery_date' => '2026-12-04']);
+
+        $before = $this->snapshot();
+        $queries = [];
+        DB::listen(function ($e) use (&$queries) {
+            $queries[] = $e->sql;
+        });
+        $a = $this->audit(['scope' => 'orders']);
+        $this->assertSame($a, $this->audit(['scope' => 'orders']));
+        $this->assertSame($before, $this->snapshot());
+        foreach ($queries as $sql) {
+            $this->assertMatchesRegularExpression('/^select\b/i', trim($sql));
+        }
+
+        $overdue = collect($a['findings'])->where('code', 'order.delivery_overdue')->keyBy('id');
+        $this->assertEqualsCanonicalizing([$inTransit, $noData, $onecClosed, $conflict, $pickup], $overdue->keys()->all());
+        foreach ([$handed, $cancelled, $notDue, $crmConfirmed] as $id) {
+            $this->assertFalse($overdue->has($id));
+        }
+        $this->assertSame('carrier_not_delivered', $overdue[$inTransit]['evidence']['reason']);
+        $this->assertSame(3, $overdue[$inTransit]['evidence']['days_overdue']);
+        $this->assertSame(['provider' => 'evropochta', 'stage' => 'transit', 'tracked' => true, 'checked_at' => '2026-12-07 08:00:00', 'check_failed' => false], $overdue[$inTransit]['evidence']['carrier']);
+        $this->assertSame($manager, $overdue[$inTransit]['owner_id']);
+        $this->assertSame('2026-12-05', $overdue[$inTransit]['due_at']);
+        $this->assertStringContainsString('/admin/orders/'.$inTransit, $overdue[$inTransit]['url']);
+        $this->assertNotEmpty($overdue[$inTransit]['recommended_action']);
+
+        $this->assertSame('no_delivery_evidence', $overdue[$noData]['evidence']['reason']);
+        $this->assertNull($overdue[$noData]['owner_id']);
+        $this->assertSame('none', $overdue[$noData]['evidence']['owner_source']);
+        $this->assertFalse($overdue[$noData]['evidence']['carrier']['tracked']);
+
+        $this->assertSame('onec_closed_without_receipt', $overdue[$onecClosed]['evidence']['reason']);
+        $this->assertSame(['status' => 'delivered', 'closed_by' => 'onec'], $overdue[$onecClosed]['evidence']['crm']);
+        $this->assertTrue($overdue[$onecClosed]['evidence']['onec']['closed']);
+        $this->assertSame('crm_closed_but_carrier_not_delivered', $overdue[$conflict]['evidence']['reason']);
+        $this->assertSame('pickup_not_confirmed', $overdue[$pickup]['evidence']['reason']);
+        $this->assertSame($manager, $overdue[$pickup]['owner_id']);
+        $this->assertSame('planned_delivery_date', $a['coverage']['retail_overdue_deliveries']['period_column']);
+
+        $one = $this->audit(['order' => (string) $inTransit]);
+        $this->assertSame([$inTransit], array_values(array_unique(array_column($one['findings'], 'id'))));
+        $this->assertStringNotContainsString('PRIVATE', json_encode($a));
+        Mail::assertNothingSent();
+        Mail::assertNothingQueued();
+        Notification::assertNothingSent();
+        Queue::assertNothingPushed();
+        Bus::assertNothingDispatched();
+        Http::assertNothingSent();
+    }
+
     public function test_administrator_and_manager_access_remain_separate_from_operator_audit(): void
     {
         $owner = User::factory()->create(['role' => 'manager', 'is_active' => true]);
