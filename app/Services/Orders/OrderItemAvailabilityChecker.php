@@ -54,6 +54,11 @@ class OrderItemAvailabilityChecker
             'supplier_contact' => $context['supplier_contact'],
             'source_label' => $context['source_label'],
             'stock_source' => $context['stock_source'] ?? null,
+            // Which row and channel were checked: newer data of another row must not replace this result.
+            'channel' => $context['channel'] ?? null,
+            'supplier_product_id' => $context['supplier_product_id'] ?? null,
+            'integration_product_id' => $context['integration_product_id'] ?? null,
+            'supplier_article' => $context['supplier_article'] ?? null,
             'stock_source_label' => $context['stock_source_label'] ?? null,
             'stock_quantity' => $context['stock_quantity'],
             'stock_label' => $context['stock_label'],

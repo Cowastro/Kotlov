@@ -14,6 +14,7 @@ use App\Console\Commands\SyncPrometallCommand;
 use App\Filament\Resources\Suppliers\SupplierResource;
 use App\Services\Suppliers\AkvateploservisPriceList;
 use App\Services\Suppliers\ChistyBeregPriceList;
+use App\Services\Suppliers\SupplierPriceFileStatus;
 use App\Services\Suppliers\CooperWholesalePriceList;
 use App\Services\Suppliers\KaminproffPriceList;
 use App\Services\Suppliers\SmolkomPriceList;
@@ -44,7 +45,8 @@ class ViewSupplier extends ViewRecord
                 ->icon('heroicon-o-arrow-up-tray')
                 ->color('primary')
                 ->visible(fn (): bool => $this->getRecord()->code === SyncChistyBeregCommand::SUPPLIER_CODE)
-                ->modalDescription('Утренний файл «Остатки и цены Чистого берега» (xls). Автоматическая обработка нового прайса — ежедневно в 09:00 по Минску.')
+                ->modalDescription(fn (): string => 'Утренний файл «Остатки и цены Чистого берега» (xls). Загрузка только принимает файл; остатки применяются по расписанию ежедневно в 09:00 по Минску.'
+                    .(($status = app(SupplierPriceFileStatus::class)->forSupplier($this->getRecord())) ? ' '.app(SupplierPriceFileStatus::class)->describe($status) : ''))
                 ->schema([
                     FileUpload::make('file')
                         ->label('Файл xls')
@@ -67,9 +69,12 @@ class ViewSupplier extends ViewRecord
                     }
                     ChistyBeregPriceList::store($path);
                     Storage::disk('local')->delete($stored);
+                    // Accepted is not applied: the existing schedule applies the stored file.
+                    $status = app(SupplierPriceFileStatus::class)->forSupplier($this->getRecord());
                     Notification::make()->success()
                         ->title('Файл принят: '.$rows.' позиций')
-                        ->body('Автоматическая обработка нового прайса — ежедневно в 09:00 по Минску.')
+                        ->body($status ? app(SupplierPriceFileStatus::class)->describe($status) : 'Остатки применяются по расписанию ежедневно в 09:00 по Минску.')
+                        ->persistent()
                         ->send();
                 }),
             Action::make('prometall_price')
