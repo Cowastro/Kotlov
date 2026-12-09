@@ -349,7 +349,7 @@ class BeregMailStockImportTest extends TestCase
         $lockHeldAtSuccess = null;
         // The journal writes the outcome with a query update: watch the statement itself.
         DB::listen(function ($query) use (&$lockHeldAtSuccess): void {
-            if ($lockHeldAtSuccess === null && str_starts_with(strtolower($query->sql), 'update "supplier_sync_runs"') && in_array('success', $query->bindings, true)) {
+            if ($lockHeldAtSuccess === null && preg_match('/^update\s+[`"]?supplier_sync_runs[`"]?\s/i', $query->sql) === 1 && in_array('success', $query->bindings, true)) {
                 $probe = Cache::lock(SyncChistyBeregCommand::APPLY_LOCK, 5);
                 $lockHeldAtSuccess = ! $probe->get();
                 if (! $lockHeldAtSuccess) {
