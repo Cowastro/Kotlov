@@ -23,6 +23,7 @@ use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Facades\Notification;
 use Illuminate\Support\Facades\Queue;
 use Livewire\Livewire;
+use PHPUnit\Framework\Attributes\DataProvider;
 use Symfony\Component\HttpKernel\Exception\HttpException;
 use Tests\TestCase;
 
@@ -254,8 +255,15 @@ class OrderItemRecommendationTest extends TestCase
         $this->assertNotNull($result['recommended']['expected_date']);
     }
 
-    public function test_modal_rejects_an_item_from_another_order(): void
+    public static function debugModes(): array
     {
+        return ['debug disabled' => [false], 'debug enabled' => [true]];
+    }
+
+    #[DataProvider('debugModes')]
+    public function test_modal_rejects_an_item_from_another_order(bool $debug): void
+    {
+        config(['app.debug' => $debug]);
         $otherOrder = $this->item->order->replicate();
         $otherOrder->number = 'ORD-OTHER-READ';
         $otherOrder->save();
@@ -272,8 +280,30 @@ class OrderItemRecommendationTest extends TestCase
         } catch (HttpException $exception) {
             $this->assertSame(403, $exception->getStatusCode());
         }
-        // The CRM middleware masks a rejected Livewire render as a not-found response.
-        $page->setActionData(['item_id' => $otherItem->id])->assertNotFound();
+        // fillForm()/setActionData() also refresh after updating: an intentional 403
+        // has no next snapshot, so do not issue a second request after rejection.
+        $page = Livewire::test(ViewOrder::class, ['record' => $this->item->order_id])
+            ->mountAction('itemRecommendations')->assertActionMounted('itemRecommendations');
+        foreach (['data', 'memo', 'checksum'] as $key) {
+            $this->assertArrayHasKey($key, $page->snapshot);
+        }
+        $before = $this->item->fresh()->getAttributes();
+        $foreignBefore = $otherItem->fresh()->getAttributes();
+        $orderBefore = $this->item->order->fresh()->getAttributes();
+        $writes = [];
+        DB::listen(function ($query) use (&$writes) {
+            if (! preg_match('/^\s*(select|pragma|show|describe|explain)/i', $query->sql)) {
+                $writes[] = $query->sql;
+            }
+        });
+        $page->set('mountedActions.0.data.item_id', $otherItem->id)->assertForbidden();
+        $this->assertSame([], $writes);
+        $this->assertSame($before, $this->item->fresh()->getAttributes());
+        $this->assertSame($foreignBefore, $otherItem->fresh()->getAttributes());
+        $this->assertSame($orderBefore, $this->item->order->fresh()->getAttributes());
+        Http::assertNothingSent();
+        Mail::assertNothingOutgoing();
+        Queue::assertNothingPushed();
     }
 
     public function test_manager_modal_opens_the_read_only_preview(): void
