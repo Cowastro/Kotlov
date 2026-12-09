@@ -24,6 +24,8 @@ use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Facades\Queue;
 use Illuminate\Support\Facades\Storage;
+use PhpOffice\PhpSpreadsheet\Spreadsheet;
+use PhpOffice\PhpSpreadsheet\Writer\Xls;
 use Symfony\Component\Console\Input\ArrayInput;
 use Symfony\Component\Console\Input\InputDefinition;
 use Symfony\Component\Console\Input\InputOption;
@@ -85,12 +87,27 @@ class OrderSupplierStockFreshnessTest extends TestCase
         SupplierSync::query()->updateOrCreate(['key' => 'chisty_bereg_price'], ['supplier_id' => $this->supplier->id, 'name' => 'Чистый берег', 'code' => 'chisty_bereg', 'title' => 'Чистый берег', 'command' => 'supplier:sync-chisty-bereg', 'is_active' => true, 'last_run_at' => $at, 'last_status' => 'updated']);
     }
 
+    /** @var array<string, string> the same content and price date give the same bytes */
+    private array $files = [];
+
+    /** Store a workbook whose own price date (workbook properties) is the upload time, as the 1C export does. */
     private function acceptFile(string $atUtc, string $content = 'file A'): string
     {
-        Storage::disk('local')->put(ChistyBeregPriceList::FILE, $content);
+        $bytes = $this->files[$content.'|'.$atUtc] ??= (function () use ($atUtc, $content): string {
+            $book = new Spreadsheet;
+            $book->getProperties()->setCreated(Carbon::parse($atUtc)->getTimestamp())->setModified(Carbon::parse($atUtc)->getTimestamp());
+            $book->getActiveSheet()->setTitle('Список')->fromArray([[$content]]);
+            $path = tempnam(sys_get_temp_dir(), 'fr');
+            (new Xls($book))->save($path);
+            $bytes = (string) file_get_contents($path);
+            @unlink($path);
+
+            return $bytes;
+        })();
+        Storage::disk('local')->put(ChistyBeregPriceList::FILE, $bytes);
         touch(ChistyBeregPriceList::storedPath(), Carbon::parse($atUtc)->getTimestamp());
 
-        return hash('sha256', $content);
+        return hash('sha256', $bytes);
     }
 
     /** A journal row as the existing recorder writes it for an applying run. */
@@ -227,12 +244,12 @@ class OrderSupplierStockFreshnessTest extends TestCase
     public function test_journal_does_not_credit_a_file_replaced_during_the_run(): void
     {
         Carbon::setTestNow('2026-12-09 06:00:00');
-        $this->acceptFile('2026-12-09 05:00:00', 'file A');
+        $a = $this->acceptFile('2026-12-09 05:00:00', 'file A');
         $input = new ArrayInput(['--apply' => true, '--if-new' => true], new InputDefinition([
             new InputOption('file', null, InputOption::VALUE_REQUIRED), new InputOption('apply'), new InputOption('if-new')]));
         $journal = app(SupplierSyncJournalRecorder::class);
         $journal->start('supplier:sync-chisty-bereg', $input);
-        $this->acceptFile('2026-12-09 06:00:00', 'file B'); // uploaded through the card during the run
+        $b = $this->acceptFile('2026-12-09 06:00:00', 'file B'); // uploaded through the card during the run
         $this->syncRecord('updated', '2026-12-09 06:00:05');
         $journal->finish('supplier:sync-chisty-bereg', 0);
 
@@ -240,7 +257,7 @@ class OrderSupplierStockFreshnessTest extends TestCase
         $this->assertNull($run->source_file_sha256);
         $this->assertTrue($run->context['source_changed_during_run']);
         $this->assertTrue($run->context['apply']);
-        $this->assertSame(hash('sha256', 'file A'), $run->context['source_sha256_at_start']);
+        $this->assertSame($a, $run->context['source_sha256_at_start']);
         $this->assertSame(SupplierPriceFileStatus::NOT_APPLIED, $this->state());
 
         // Unchanged file during a run: identity recorded, state applied.
@@ -248,7 +265,7 @@ class OrderSupplierStockFreshnessTest extends TestCase
         $journal->start('supplier:sync-chisty-bereg', $input);
         $this->syncRecord('updated', '2026-12-09 07:00:05');
         $journal->finish('supplier:sync-chisty-bereg', 0);
-        $this->assertSame(hash('sha256', 'file B'), SupplierSyncRun::query()->latest('id')->first()->source_file_sha256);
+        $this->assertSame($b, SupplierSyncRun::query()->latest('id')->first()->source_file_sha256);
         $this->assertSame(SupplierPriceFileStatus::APPLIED, $this->state());
     }
 

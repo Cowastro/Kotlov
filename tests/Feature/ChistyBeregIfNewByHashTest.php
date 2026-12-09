@@ -9,6 +9,7 @@ use App\Models\SupplierSyncRun;
 use App\Services\Suppliers\ChistyBeregPriceList;
 use App\Services\Suppliers\SupplierPriceFileStatus;
 use App\Services\SupplierSyncJournalRecorder;
+use App\Services\SupplierSyncSourceArchive;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Artisan;
@@ -42,14 +43,17 @@ class ChistyBeregIfNewByHashTest extends TestCase
     }
 
     /** @param int|array<string,int> $free free stock of 00142022, or free stock per article */
-    private function workbook(int|array $free): string
+    private function workbook(int|array $free, ?string $priceAt = null): string
     {
+        $priceAt = Carbon::parse($priceAt ?? now())->getTimestamp();
         $free = is_int($free) ? ['00142022' => $free, '00142023' => 5] : $free;
         $rows = [];
         foreach ($free as $article => $value) {
             $rows[] = [null, (string) $article, 'Баки', null, 'Кронштейн '.$article, 'кррб-'.$article, 'шт.', null, $value + 2, 2, $value, 12.7, 14.54];
         }
         $book = new Spreadsheet;
+        // The price date as the supplier's 1C export writes it into the workbook properties.
+        $book->getProperties()->setCreated($priceAt)->setModified($priceAt);
         $book->getActiveSheet()->setTitle('Иерархия')->fromArray([['Отчет']]);
         $book->createSheet()->setTitle('Список')->fromArray([
             [null, 'Отчет', 'Цены сформированы без учета 125 Постановления'],
@@ -102,8 +106,8 @@ class ChistyBeregIfNewByHashTest extends TestCase
     public function test_file_uploaded_while_a_is_applied_is_applied_by_the_next_run_and_then_skipped(): void
     {
         Carbon::setTestNow('2026-12-09 06:00:00');
-        $a = $this->accept($this->workbook(14));
-        $bPath = $this->workbook(9);
+        $a = $this->accept($this->workbook(14, '2026-12-08 03:30:00'));
+        $bPath = $this->workbook(9, '2026-12-09 03:30:00');
         $b = hash_file('sha256', $bPath);
 
         // B is uploaded while A is being applied; its upload time is before the run's last_run_at.
@@ -197,10 +201,10 @@ class ChistyBeregIfNewByHashTest extends TestCase
     {
         $aFree = ['00142022' => 14, '00142023' => 5, '00142024' => 8];
         $bFree = ['00142022' => 3, '00142023' => 1, '00142024' => 2];
-        $aPath = $this->workbook($aFree);
+        Carbon::setTestNow('2026-12-09 06:00:00');
+        $aPath = $this->workbook($aFree); // price date 09.12 09:00 Minsk
         $a = hash_file('sha256', $aPath);
 
-        Carbon::setTestNow('2026-12-09 06:00:00');
         $this->accept($aPath);
         $this->scheduled();
         $this->assertSame($aFree, $this->stock());
@@ -259,5 +263,84 @@ class ChistyBeregIfNewByHashTest extends TestCase
         $interrupted->delete();
         $row(['status' => 'success', 'finished_at' => now(), 'exit_code' => 0, 'context' => []]);
         $this->assertNull(SyncChistyBeregCommand::lastAppliedSha256());
+    }
+
+    public function test_yesterdays_file_after_todays_was_applied_is_not_applied_automatically(): void
+    {
+        Carbon::setTestNow('2026-12-09 06:00:00');
+        $this->accept($this->workbook(9, '2026-12-09 03:28:00')); // today's price
+        $this->scheduled();
+        $this->assertSame(9, $this->free());
+
+        // Yesterday's export uploaded later: a newer upload time, an older price date.
+        Carbon::setTestNow('2026-12-09 08:00:00');
+        $this->accept($this->workbook(14, '2026-12-08 03:28:00'));
+        Carbon::setTestNow('2026-12-10 06:00:00');
+        $output = $this->scheduled();
+        $this->assertStringContainsString('metric.chisty_bereg.price_date=2026-12-08T06:28', $output);
+        $this->assertStringContainsString('metric.chisty_bereg.new_file=0', $output);
+        $this->assertSame('skipped', $this->lastRun()->status);
+        $this->assertSame('Файл старше применённого: прайс от 08.12.2026 06:28, применён прайс от 09.12.2026 06:28', $this->lastRun()->context['skip_reason']);
+        $this->assertSame(9, $this->free());
+        $status = app(SupplierPriceFileStatus::class)->forSupplier($this->supplier);
+        $this->assertSame(SupplierPriceFileStatus::OLDER, $status['state']);
+        $this->assertStringContainsString('старше применённого', app(SupplierPriceFileStatus::class)->describe($status));
+    }
+
+    public function test_a_file_without_a_reliable_price_date_is_not_applied_automatically(): void
+    {
+        Carbon::setTestNow('2026-12-09 06:00:00');
+        $this->accept($this->workbook(14, '1999-01-01 00:00:00')); // an implausible workbook date
+        $output = $this->scheduled();
+        $this->assertStringContainsString('metric.chisty_bereg.price_date=unknown', $output);
+        $this->assertSame('Дата прайса в файле не определена — автоматически не применяется', $this->lastRun()->context['skip_reason']);
+        $this->assertNull($this->free());
+        $this->assertSame(SupplierPriceFileStatus::UNDATED, app(SupplierPriceFileStatus::class)->forSupplier($this->supplier)['state']);
+
+        // An empty «xls» has no workbook properties at all.
+        $empty = tempnam(sys_get_temp_dir(), 'cb');
+        $this->assertNull(ChistyBeregPriceList::priceDate($empty));
+        @unlink($empty);
+    }
+
+    public function test_first_scheduled_run_with_the_old_journal_reapplies_once_and_respects_the_archived_price_date(): void
+    {
+        Carbon::setTestNow('2026-12-09 06:00:00');
+        $todayPath = $this->workbook(9, '2026-12-09 03:28:00');
+        // Old journal: the last run applied today's file but has no apply mark and no price date in its context.
+        $old = SupplierSyncRun::query()->create(['command' => SyncChistyBeregCommand::COMMAND, 'status' => 'success', 'exit_code' => 0,
+            'started_at' => now(), 'finished_at' => now(), 'context' => []]);
+        app(SupplierSyncSourceArchive::class)->archive($old, $todayPath, 'latest.xls');
+        $this->assertEquals(Carbon::parse('2026-12-09 03:28:00'), SyncChistyBeregCommand::appliedPriceDate());
+
+        // Yesterday's file in storage: older than the archived applied one → not applied.
+        Carbon::setTestNow('2026-12-09 08:00:00');
+        $this->accept($this->workbook(14, '2026-12-08 03:28:00'));
+        Carbon::setTestNow('2026-12-10 06:00:00');
+        $this->scheduled();
+        $this->assertStringStartsWith('Файл старше применённого', $this->lastRun()->context['skip_reason']);
+        $this->assertNull($this->free());
+
+        // Today's file in storage: same hash as the old run, but the old row cannot prove it wrote only that → applied once.
+        $this->accept($todayPath);
+        Carbon::setTestNow('2026-12-10 06:30:00');
+        $this->assertStringContainsString('metric.chisty_bereg.offers=2', $this->scheduled());
+        $this->assertSame(9, $this->free());
+        $this->assertSame('2026-12-09T03:28:00+00:00', $this->lastRun()->context['price_date']);
+        Carbon::setTestNow('2026-12-11 06:00:00');
+        $this->scheduled();
+        $this->assertSame('Этот файл уже применён', $this->lastRun()->context['skip_reason']);
+    }
+
+    public function test_temporary_copies_are_removed_after_applied_and_skipped_runs(): void
+    {
+        $temporary = fn (): array => glob(sys_get_temp_dir().DIRECTORY_SEPARATOR.'bereg*') ?: [];
+        $before = $temporary();
+        Carbon::setTestNow('2026-12-09 06:00:00');
+        $this->accept($this->workbook(14, '2026-12-09 03:28:00'));
+        $this->scheduled(); // applied
+        $this->scheduled(); // skipped: same file
+        Artisan::call(SyncChistyBeregCommand::COMMAND); // dry run
+        $this->assertSame($before, $temporary());
     }
 }

@@ -10,9 +10,11 @@ use App\Models\SupplierSyncRun;
 use App\Services\SupplierProductAvailabilityService;
 use App\Services\Suppliers\ChistyBeregPriceList;
 use App\Services\SupplierSyncJournalRecorder;
+use Carbon\CarbonImmutable;
 use Illuminate\Console\Command;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
 
 /**
@@ -54,35 +56,84 @@ class SyncChistyBeregCommand extends Command
 
             return self::SUCCESS;
         }
-        $copy = null;
+        $reserved = $copy = null;
+        $journal = app(SupplierSyncJournalRecorder::class);
         try {
             $path = (string) ($this->option('file') ?: ChistyBeregPriceList::storedPath());
             if ($path === '' || ! is_file($path)) {
                 return $this->noFile();
             }
             // An immutable copy: a file uploaded meanwhile changes neither the import nor its recorded hash.
+            // tempnam() creates the reserved name itself; the copy with the extension is a second file — both are removed.
             $bytes = (string) file_get_contents($path);
             $sha = hash('sha256', $bytes);
-            if ($this->option('if-new') && $sha === self::lastAppliedSha256()) {
-                app(SupplierSyncJournalRecorder::class)->skip(self::COMMAND, 'Этот файл уже применён');
+            $reserved = tempnam(sys_get_temp_dir(), 'bereg');
+            $copy = $reserved.'.'.(strtolower(pathinfo($path, PATHINFO_EXTENSION)) ?: 'xls');
+            file_put_contents($copy, $bytes);
+            // The date the supplier's system produced the price, from the workbook itself — not the upload time.
+            $priceDate = ChistyBeregPriceList::priceDate($copy);
+            $this->line('metric.chisty_bereg.price_date='.($priceDate ? $priceDate->setTimezone('Europe/Minsk')->format('Y-m-d\TH:i') : 'unknown'));
+            if ($this->option('if-new') && ($reason = $this->ifNewSkipReason($sha, $priceDate)) !== null) {
+                $journal->annotate(self::COMMAND, ['price_date' => $priceDate?->toIso8601String(), 'source_sha256' => $sha]);
+                $journal->skip(self::COMMAND, $reason);
                 $this->line('metric.chisty_bereg.new_file=0');
+                $this->line('Пропуск: '.$reason);
 
                 return self::SUCCESS;
             }
-            $copy = tempnam(sys_get_temp_dir(), 'bereg').'.'.(pathinfo($path, PATHINFO_EXTENSION) ?: 'xls');
-            file_put_contents($copy, $bytes);
             if ($this->option('apply')) {
-                app(SupplierSyncJournalRecorder::class)->attachSource(self::COMMAND, $copy, basename($path));
+                $journal->attachSource(self::COMMAND, $copy, basename($path));
+                $journal->annotate(self::COMMAND, ['price_date' => $priceDate?->toIso8601String()]);
             }
             $this->line('metric.chisty_bereg.sha256='.$sha);
 
             return $this->importFile($copy);
         } finally {
-            if ($copy && is_file($copy)) {
-                @unlink($copy);
+            foreach ([$copy, $reserved] as $temporary) {
+                if ($temporary && is_file($temporary)) {
+                    @unlink($temporary);
+                }
             }
             $lock?->release();
         }
+    }
+
+    /** Why the scheduled run must not apply this file automatically; null when it should be applied. */
+    private function ifNewSkipReason(string $sha, ?CarbonImmutable $priceDate): ?string
+    {
+        if (! $priceDate) {
+            return 'Дата прайса в файле не определена — автоматически не применяется';
+        }
+        $applied = self::appliedPriceDate();
+        if ($applied && $priceDate->lt($applied)) {
+            $at = fn (CarbonImmutable $date) => $date->setTimezone('Europe/Minsk')->format('d.m.Y H:i');
+
+            return 'Файл старше применённого: прайс от '.$at($priceDate).', применён прайс от '.$at($applied);
+        }
+
+        return $sha === self::lastAppliedSha256() ? 'Этот файл уже применён' : null;
+    }
+
+    /**
+     * The price date of the last fully successful application (not a dry run, success, exit code 0):
+     * recorded in its context, or read from the source the journal archived for it (older runs).
+     */
+    public static function appliedPriceDate(): ?CarbonImmutable
+    {
+        $current = app(SupplierSyncJournalRecorder::class)->activeRunId(self::COMMAND);
+        $run = SupplierSyncRun::query()->where('command', self::COMMAND)->where('status', 'success')->where('exit_code', 0)
+            ->when($current, fn ($query) => $query->whereKeyNot($current))
+            ->orderByDesc('id')->limit(200)->get(['id', 'context', 'source_file_path'])
+            ->first(fn (SupplierSyncRun $run): bool => (($run->context ?? [])['apply'] ?? null) !== false && empty(($run->context ?? [])['skip_reason']));
+        if (! $run) {
+            return null;
+        }
+        if (! empty($run->context['price_date'])) {
+            return CarbonImmutable::parse($run->context['price_date']);
+        }
+        $archived = $run->source_file_path ? Storage::disk('local')->path($run->source_file_path) : null;
+
+        return $archived && is_file($archived) ? ChistyBeregPriceList::priceDate($archived) : null;
     }
 
     /**

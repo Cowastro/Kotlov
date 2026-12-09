@@ -165,6 +165,14 @@ class SupplierSyncJournalRecorder
         return true;
     }
 
+    /** Add facts the command established (e.g. the price date) to the context of its run in progress. */
+    public function annotate(string $command, array $facts): void
+    {
+        $id = $this->activeRunId($command);
+        $run = $id && $this->tablesExist() ? SupplierSyncRun::query()->find($id) : null;
+        $run?->forceFill(['context' => [...($run->context ?? []), ...array_filter($facts, fn ($value) => $value !== null)]])->save();
+    }
+
     /** The journal row of the run of this command in progress in this process, if any. */
     public function activeRunId(string $command): ?int
     {
