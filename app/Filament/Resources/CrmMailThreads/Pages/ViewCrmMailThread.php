@@ -8,6 +8,7 @@ use App\Filament\Resources\CrmCounterparties\CrmCounterpartyResource;
 use App\Filament\Resources\CrmMailThreads\Actions\AssignMailThreadAction;
 use App\Filament\Resources\CrmMailThreads\Actions\ManageMailThreadNotesAction;
 use App\Filament\Resources\CrmMailThreads\Actions\OfficeAssistantActions;
+use App\Filament\Resources\CrmMailThreads\Actions\PreviewOneCDocuments;
 use App\Filament\Resources\CrmMailThreads\CrmMailThreadResource;
 use App\Filament\Resources\Suppliers\SupplierResource;
 use App\Models\Category;
@@ -85,6 +86,7 @@ class ViewCrmMailThread extends ViewRecord
     protected function getHeaderActions(): array
     {
         $actions = [
+            PreviewOneCDocuments::make()->extraAttributes(['class' => 'crm-thread-action']),
             OfficeAssistantActions::reviewMeaning(),
             OfficeAssistantActions::start()->extraAttributes(['class' => 'crm-thread-action crm-thread-action--assistant']),
             OfficeAssistantActions::reanalyse()->extraAttributes(['class' => 'crm-thread-action crm-thread-action--assistant']),
