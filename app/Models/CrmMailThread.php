@@ -32,6 +32,13 @@ class CrmMailThread extends Model
     /** Classifier categories that are not a customer request: offers of services, price lists, bulk mail. */
     public const NOT_CLIENT_REQUEST_CATEGORIES = ['marketing', 'cooperation', 'supplier_price', 'supplier_reply', 'service'];
 
+    /**
+     * Service offers the classifier does not mark (it may also be off): a company speaking of its own
+     * services in the first person plural. Filter-only, read-only; stems skip the first letter because
+     * SQLite LIKE ignores case only for ASCII. Customers write «оказываете / предлагаете», not «-ем».
+     */
+    public const SERVICE_OFFER_PATTERNS = ['%редоставляем%слуг%', '%казываем%слуг%', '%редлагаем%слуг%'];
+
     public const PRIORITIES = [
         'low' => 'Низкий',
         'normal' => 'Обычный',
@@ -374,6 +381,12 @@ class CrmMailThread extends Model
             ->whereColumn('waiting_mail.thread_id', 'crm_mail_threads.id')
             ->where('waiting_mail.direction', 'incoming')
             ->whereRaw("LOWER(COALESCE(waiting_mail.from_email, '')) NOT LIKE ?", ['%21vek.by'])
+            ->where(function ($offer): void {
+                foreach (self::SERVICE_OFFER_PATTERNS as $pattern) {
+                    $offer->whereRaw("COALESCE(waiting_mail.subject, '') NOT LIKE ?", [$pattern])
+                        ->whereRaw("SUBSTR(COALESCE(waiting_mail.text_body, ''), 1, 500) NOT LIKE ?", [$pattern]);
+                }
+            })
             ->whereNotExists(fn ($assessments) => $assessments->selectRaw('1')
                 ->from('crm_mail_assessments as meaning')
                 ->whereColumn('meaning.message_id', 'waiting_mail.id')
