@@ -34,7 +34,8 @@ class SyncChistyBeregCommand extends Command
     protected $signature = 'supplier:sync-chisty-bereg
         {--file= : An xls instead of the last uploaded one}
         {--if-new : Only when the file differs (SHA-256) from the last fully successful application (the scheduler checks daily at 09:00 Minsk time)}
-        {--apply : Write offers, links, prices and stock}';
+        {--apply : Write offers, links, prices and stock}
+        {--strict-numbers : Reject the whole file before any write when a required number cell is empty (mail import)}';
 
     protected $description = 'Sync stock and prices of Чистый берег from the daily xls';
 
@@ -258,6 +259,19 @@ class SyncChistyBeregCommand extends Command
             return self::FAILURE;
         }
 
+        // An empty required number would be written as 0: the mail import rejects such a file before any write.
+        if ($this->option('apply') && $this->option('strict-numbers') && ($blank = array_values(array_filter($rows, fn ($row) => ($row['blank'] ?? []) !== []))) !== []) {
+            $first = $blank[0];
+            $reason = sprintf('Пустые обязательные числовые ячейки в %d строках (первая: %s — %s). Пустая ячейка не равна нулю: файл не применён, остатки и цены не изменены',
+                count($blank), $first['code'], implode(', ', $first['blank']));
+            $journal = app(SupplierSyncJournalRecorder::class);
+            $journal->annotate(self::COMMAND, ['rejected' => 'blank_numbers']);
+            $journal->skip(self::COMMAND, $reason);
+            $this->line('metric.chisty_bereg.blank_numbers='.count($blank));
+            $this->line('Пропуск: '.$reason);
+
+            return self::SUCCESS;
+        }
         // Rows missing from the file are zeroed below: an automatic run first checks the file is complete.
         if ($this->option('apply') && $this->option('if-new') && ($reason = $this->incompleteReason($rows)) !== null) {
             $journal = app(SupplierSyncJournalRecorder::class);

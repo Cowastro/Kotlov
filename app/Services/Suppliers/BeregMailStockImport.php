@@ -122,10 +122,13 @@ final class BeregMailStockImport
         }
 
         // The standard import inside the standard journal, as `php artisan` runs it.
-        $options = ['--apply' => true, '--if-new' => true, '--file' => $path];
+        // The standard import: stock, purchase prices and the site retail price from the РРЦ, as at 09:00.
+        // Stricter only in that an empty required number rejects the file instead of becoming 0.
+        $options = ['--apply' => true, '--if-new' => true, '--strict-numbers' => true, '--file' => $path];
         $journal = app(SupplierSyncJournalRecorder::class);
         $journal->start(SyncChistyBeregCommand::COMMAND, new ArrayInput($options, new InputDefinition([
-            new InputOption('file', null, InputOption::VALUE_REQUIRED), new InputOption('apply'), new InputOption('if-new')])));
+            new InputOption('file', null, InputOption::VALUE_REQUIRED), new InputOption('apply'), new InputOption('if-new'),
+            new InputOption('strict-numbers')])));
         $runId = $journal->activeRunId(SyncChistyBeregCommand::COMMAND);
         $journal->annotate(SyncChistyBeregCommand::COMMAND, ['mail_message_id' => $message->id, 'mail_attachment' => $eligible['file']['name'],
             'actor' => AssistantOwnership::SERVICE_KEY]);
@@ -170,6 +173,7 @@ final class BeregMailStockImport
             $run->status === 'skipped' && $skip === 'Этот файл уже применён' => 'already_applied',
             $run->status === 'skipped' && $skip === self::BUSY => 'busy',
             $run->status === 'skipped' && ! empty(($run->context ?? [])['incomplete']) => 'incomplete',
+            $run->status === 'skipped' && ! empty(($run->context ?? [])['rejected']) => 'invalid',
             $run->status === 'skipped' => 'skipped',
             $run->status === 'success' && (int) $run->exit_code === 0 => 'applied',
             default => 'failed',
@@ -185,7 +189,7 @@ final class BeregMailStockImport
             'purchase_price_changes' => $purchase,
             'errors' => isset($metrics['errors']) ? (int) $metrics['errors'] : ($state === 'failed' ? null : 0),
             // A person looks only at exceptions: a skipped older/undated/unconfirmed file or a failure.
-            'exception' => in_array($state, ['incomplete', 'skipped', 'failed'], true),
+            'exception' => in_array($state, ['incomplete', 'invalid', 'skipped', 'failed'], true),
         ];
     }
 

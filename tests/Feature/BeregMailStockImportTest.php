@@ -4,10 +4,12 @@ namespace Tests\Feature;
 
 use App\Console\Commands\SyncChistyBeregCommand;
 use App\Jobs\Suppliers\ApplyBeregMailStock;
+use App\Models\Category;
 use App\Models\CrmMailAssessment;
 use App\Models\CrmMailbox;
 use App\Models\CrmMailMessage;
 use App\Models\CrmMailThread;
+use App\Models\Product;
 use App\Models\Supplier;
 use App\Models\SupplierMailProfile;
 use App\Models\SupplierProduct;
@@ -69,7 +71,7 @@ class BeregMailStockImportTest extends TestCase
     }
 
     /** @param array<string,int> $free */
-    private function workbook(array $free, string $priceAt, array $price = [], bool $dropFree = false): string
+    private function workbook(array $free, string $priceAt, array $price = [], bool $dropFree = false, array $rrc = [], array $cells = []): string
     {
         $header = ['Код', 'Категория', 'Бренд', 'Номенклатура', 'Код производителя', 'Единица измерения', 'Кол-во в упаковке', 'Остаток', 'Резерв', 'Свободно', 'Цена ОПТ с НДC, BYN', 'РРЦ с НДС, BYN'];
         if ($dropFree) {
@@ -77,12 +79,13 @@ class BeregMailStockImportTest extends TestCase
         }
         $rows = [];
         foreach ($free as $article => $value) {
-            $rows[] = [null, (string) $article, 'Баки', null, 'Кронштейн '.$article, 'кррб-'.$article, 'шт.', null, $value + 2, 2, $value, $price[$article] ?? 12.7, 14.54];
+            // $cells overrides cells by column index: 8 Остаток, 9 Резерв, 10 Свободно, 11 ОПТ, 12 РРЦ (null = empty cell).
+            $rows[] = array_replace([null, (string) $article, 'Баки', null, 'Кронштейн '.$article, 'кррб-'.$article, 'шт.', null, $value + 2, 2, $value, $price[$article] ?? 12.7, $rrc[$article] ?? 14.54], $cells[$article] ?? []);
         }
         $book = new Spreadsheet;
         $book->getProperties()->setCreated(Carbon::parse($priceAt)->getTimestamp())->setModified(Carbon::parse($priceAt)->getTimestamp());
         $book->getActiveSheet()->setTitle('Иерархия')->fromArray([['Отчет']]);
-        $book->createSheet()->setTitle('Список')->fromArray([[null, 'Отчет'], [], [null, ...$header], ...$rows]);
+        $book->createSheet()->setTitle('Список')->fromArray([[null, 'Отчет'], [], [null, ...$header], ...$rows], null, 'A1', true); // strict: an explicit 0 is written, null stays empty
         $path = tempnam(sys_get_temp_dir(), 'cbm');
         (new Xls($book))->save($path);
         $bytes = (string) file_get_contents($path);
@@ -457,5 +460,54 @@ class BeregMailStockImportTest extends TestCase
         app(MailMeaning::class)->record($message, previewOnly: true);
         Queue::assertNotPushed(ApplyBeregMailStock::class);
         $this->assertSame(1, $this->runs());
+    }
+
+    public function test_linked_card_gets_purchase_price_stock_and_the_retail_price_from_the_price_list(): void
+    {
+        $category = Category::query()->create(['name' => 'Баки', 'slug' => 'baki-test', 'is_active' => true]);
+        $card = Product::query()->create(['category_id' => $category->id, 'name' => 'Кронштейн 00140005', 'slug' => 'kronshtein-00140005', 'price' => 10, 'requires_price_confirmation' => true, 'is_active' => true]);
+        SupplierProduct::create(['supplier_id' => $this->supplier->id, 'supplier_article' => '00140005', 'product_id' => $card->id, 'match_status' => 'matched']);
+
+        Carbon::setTestNow('2026-12-08 05:00:00');
+        $this->receive($this->letter($this->workbook($this->articles(), '2026-12-08 03:28:00'), 'Остатки и цены Чистого берега на 08122026.xls'));
+        $this->assertSame(14.54, (float) $card->fresh()->price, 'the site price is the РРЦ of the price list');
+        $this->assertFalse((bool) $card->fresh()->requires_price_confirmation);
+
+        // Next day the purchase price, the stock and the РРЦ of the linked row change.
+        Carbon::setTestNow('2026-12-09 05:00:00');
+        $card->forceFill(['requires_price_confirmation' => true])->save();
+        $result = $this->receive($this->letter($this->workbook([...$this->articles(), '00140005' => 9], '2026-12-09 03:28:00', ['00140005' => 13.1], rrc: ['00140005' => 16.9]), 'Остатки и цены Чистого берега на 09122026.xls'));
+
+        $this->assertSame('applied', $result['state']);
+        $this->assertSame(1, $result['purchase_price_changes']);
+        $offer = SupplierProduct::query()->where('supplier_article', '00140005')->firstOrFail();
+        $this->assertSame(13.1, (float) $offer->price_byn);
+        $this->assertSame(9.0, (float) $offer->stock_quantity);
+        $this->assertSame(16.9, (float) $offer->raw['retail']);
+        $this->assertSame(16.9, (float) $card->fresh()->price, 'retail always follows the price list, as at 09:00');
+        $this->assertFalse((bool) $card->fresh()->requires_price_confirmation);
+    }
+
+    public function test_file_with_every_article_but_empty_required_numbers_is_rejected_before_any_write_and_an_explicit_zero_is_applied(): void
+    {
+        $this->receive($this->letter($this->workbook($this->articles(), '2026-12-09 03:28:00'), 'Остатки и цены Чистого берега на 09122026.xls'));
+        $before = $this->offers();
+
+        // All 40 articles, columns and dates are right; two rows have an empty «Свободно» / «Цена ОПТ».
+        Carbon::setTestNow('2026-12-09 07:00:00');
+        $blank = $this->workbook($this->articles(), '2026-12-09 06:28:00', cells: ['00140003' => [10 => null], '00140004' => [11 => '']]);
+        $result = $this->receive($this->letter($blank, 'Остатки и цены Чистого берега на 09122026.xls'));
+        $this->assertSame('invalid', $result['state']);
+        $this->assertTrue($result['exception']);
+        $this->assertStringStartsWith('Пустые обязательные числовые ячейки в 2 строках (первая: 00140003 — Свободно)', $result['reason']);
+        $this->assertSame($before, $this->offers(), 'nothing written');
+        $this->assertTrue((bool) CrmMailAssessment::query()->latest('id')->value('action_required'));
+
+        // An explicit zero is data, and an empty «Резерв» is normal in real files: applied.
+        Carbon::setTestNow('2026-12-09 08:00:00');
+        $zero = $this->workbook($this->articles(), '2026-12-09 07:28:00', cells: ['00140003' => [10 => 0, 9 => null]]);
+        $result = $this->receive($this->letter($zero, 'Остатки и цены Чистого берега на 09122026.xls'));
+        $this->assertSame('applied', $result['state']);
+        $this->assertSame(0.0, (float) SupplierProduct::query()->where('supplier_article', '00140003')->value('stock_quantity'));
     }
 }

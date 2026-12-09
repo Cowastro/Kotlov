@@ -50,8 +50,14 @@ class ChistyBeregPriceList
             if (! preg_match('/^\d{5,}$/', $code) || $name === '') {
                 continue;
             }
+            $price = $cell('Цена ОПТ с НДC, BYN') ?? $cell('Цена ОПТ с НДС, BYN');
+            // An empty cell is not an explicit zero: the number() below would turn it into 0. «Резерв» is
+            // empty for most rows of real files and is not required.
+            $blank = array_keys(array_filter(['Остаток' => $cell('Остаток'), 'Свободно' => $cell('Свободно'), 'Цена ОПТ с НДС, BYN' => $price, 'РРЦ с НДС, BYN' => $cell('РРЦ с НДС, BYN')],
+                fn ($value) => $value === null || trim((string) $value) === ''));
             $rows[] = [
                 'code' => $code,
+                'blank' => $blank,
                 'category' => (string) $cell('Категория'),
                 'brand' => (string) $cell('Бренд'),
                 'name' => $name,
@@ -61,7 +67,7 @@ class ChistyBeregPriceList
                 'stock' => self::number($cell('Остаток')),
                 'reserve' => self::number($cell('Резерв')),
                 'free' => self::number($cell('Свободно')),
-                'wholesale' => round(self::number($cell('Цена ОПТ с НДC, BYN') ?? $cell('Цена ОПТ с НДС, BYN')), 2),
+                'wholesale' => round(self::number($price), 2),
                 'rrc' => round(self::number($cell('РРЦ с НДС, BYN')), 2),
             ];
         }
