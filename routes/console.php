@@ -12,6 +12,7 @@ use App\Services\Orders\OrderStatusSmsNotifier;
 use App\Services\Orders\StaleOrderFollowUpReminder;
 use App\Services\PartnerLevelEvaluator;
 use App\Services\Shipping\VamExpressSettings;
+use App\Services\Suppliers\BeregMailStockImport;
 use App\Services\Suppliers\EurotermPortalCredentials;
 use App\Services\Suppliers\TdKomplektFeed;
 use Illuminate\Foundation\Inspiring;
@@ -794,6 +795,12 @@ Schedule::command('crm:assistant-dispatch')->everyMinute()->withoutOverlapping(5
 Schedule::command('queue:work --queue=office-assistant --stop-when-empty --max-time=50 --tries=3')
     ->everyMinute()->withoutOverlapping(3)->runInBackground()
     ->when(fn (): bool => config('office_assistant.enabled', false) && app(AssistantOwnership::class)->running());
+
+// The assistant's Чистый берег import from mail: off unless CRM_MAIL_BEREG_STOCK_IMPORT; held by the global pause.
+// Own connection (retry_after 2400 s > --timeout 1800 s); the mutex outlives one import.
+Schedule::command('queue:work supplier-mail --queue=supplier-mail --stop-when-empty --max-time=50 --timeout=1800')
+    ->everyMinute()->withoutOverlapping(40)->runInBackground()
+    ->when(fn (): bool => BeregMailStockImport::enabled() && app(AssistantOwnership::class)->running());
 
 // Mail-intent pilot is off by default. Monitoring does not dispatch or reanalyse the backlog.
 Schedule::command('crm:mail-price-watch --notify')->hourly()->withoutOverlapping(10)
