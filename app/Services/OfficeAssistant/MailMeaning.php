@@ -78,7 +78,7 @@ final class MailMeaning
             $evidence[] = ['source' => $source, 'quote' => mb_substr(trim($quote), 0, 1000)];
         };
         // Priority is the NEW request, not the quoted campaign or its subject.
-        $buy = (bool) preg_match('/(?:выстав\pL*|пришл\pL*|сдела\pL*|подготов\pL*|посчита\pL*|рассчита\pL*|нужн\pL*|заказыва\pL*|требу\pL*|купить|прошу|просим|SKU[-_ :]|\bDN\s*\d+).*(?:сч[её]т|предложени|\d|кот[её]л|насос|затвор|товар|доставк)/isu', $new);
+        $buy = (bool) preg_match('/(?:выстав\pL*|пришл\pL*|сдела\pL*|подготов\pL*|посчита\pL*|рассчита\pL*|нуж(?:н|ен)\pL*|заказыва\pL*|требу\pL*|купить|прошу|просим|SKU[-_ :]|\bDN\s*\d+).*(?:сч[её]т|предложени|\d|кот[её]л|насос|затвор|товар|доставк)/isu', $new);
         $buy = $buy || (bool) preg_match('/(?:please\s+)?(?:send|issue|prepare|provide)\s+(?:(?:us|me)\s+)?(?:(?:a|an)\s+)?(?:quote|quotation|invoice)\b|\bwe\s+need\s+\d/iu', $new);
         $marketing = (bool) preg_match('/(?:предлагаем|акци[яию]|распродажа|скидк|рассылк|отписаться|специальное предложение|unsubscribe|opt[ -]?out|view this (?:email|message) as (?:a )?webpage)/iu', $new);
         $cooperation = (bool) preg_match('/(?:сотрудничеств|стать\s+(?:дилер|партн[её]р)|дилерск\pL*\s+(?:сеть|услов)|поставляем|производим|производитель|оптов\pL*\s+постав)/iu', $new);

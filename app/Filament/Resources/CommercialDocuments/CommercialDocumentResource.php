@@ -17,6 +17,7 @@ use App\Models\CrmCounterparty;
 use App\Models\Product;
 use App\Services\CommercialDocuments\CommercialDocumentPortal;
 use App\Services\CommercialDocuments\CommercialDocumentReadiness;
+use App\Services\CommercialDocuments\CommercialDocumentSentMail;
 use App\Services\CommercialDocuments\CommercialDocumentRevisionComparison;
 use App\Services\CommercialDocuments\CommercialOfferCopilotService;
 use App\Services\CommercialDocuments\QuickCommercialOfferService;
@@ -641,7 +642,8 @@ class CommercialDocumentResource extends Resource
                         ->default(false)
                         ->inline(false),
                     Toggle::make('allow_unconfirmed_purchase_price')
-                        ->label('Разрешить КП без подтверждённой входной цены')
+                        ->visible(fn (Get $get): bool => $get('type') !== 'quote')
+                        ->label('Разрешить документ без подтверждённой входной цены')
                         ->helperText('Отправка не будет заблокирована, но в карточке КП останется заметное предупреждение.')
                         ->default(false)
                         ->inline(false)
@@ -832,9 +834,17 @@ class CommercialDocumentResource extends Resource
                         TextEntry::make('follow_up_note')->label('Договорённость / следующий шаг')->placeholder('Не заполнено')->columnSpan(2)
                             ->formatStateUsing(fn (?string $state): string => trim((string) $state, " \t\n\r\0\x0B,.;:–—-"))
                             ->visible(fn (CommercialDocument $record): bool => self::shouldShowStandaloneContactNote($record, $record->follow_up_note)),
+                        ViewEntry::make('sent_mail_status')
+                            ->view('filament.commercial-documents.sent-mail-status', fn (CommercialDocument $record): array => [
+                                'document' => $record,
+                                'messages' => app(CommercialDocumentSentMail::class)->candidates($record, auth()->user()),
+                            ])->visible(fn (CommercialDocument $record): bool => $record->type === 'quote')
+                            ->columnSpanFull(),
                         TextEntry::make('mailThread.subject')->label('Связанная переписка')->placeholder('Не связана')
+                            ->formatStateUsing(fn (?string $state, CommercialDocument $record): ?string => ! $record->crm_mail_thread_id
+                                ? null : ($record->mailThread?->mailbox?->isVisibleTo(auth()->user()) ? $state : 'Переписка недоступна'))
                             ->hidden(fn (CommercialDocument $record): bool => $record->retail_quick)
-                            ->url(fn (CommercialDocument $record): ?string => $record->mailThread
+                            ->url(fn (CommercialDocument $record): ?string => $record->mailThread?->mailbox?->isVisibleTo(auth()->user())
                                 ? CrmMailThreadResource::getUrl('view', ['record' => $record->mailThread])
                                 : null)
                             ->color('primary'),
