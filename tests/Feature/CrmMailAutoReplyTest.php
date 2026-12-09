@@ -16,7 +16,7 @@ use Tests\TestCase;
  * Confirmed auto-replies (RFC 3834 «Auto-Submitted: auto-replied», «X-Autoreply: yes») with the
  * classifier off: the IMAP sync stores one normalized flag, the customer queue ignores flagged letters.
  * The path is exercised end to end through ImapMailboxSynchronizer::sync() with the imap_* functions
- * replaced by tests/Support/FakeImap.php (the extension is absent locally and in CI).
+ * replaced by tests/Support/FakeImap.php (namespaced stubs, used whether or not the extension is installed).
  */
 class CrmMailAutoReplyTest extends TestCase
 {
@@ -32,7 +32,7 @@ class CrmMailAutoReplyTest extends TestCase
         config(['mail_intent.enabled' => false]);
         $this->travelTo(Carbon::parse('2026-12-10 12:00:00', 'UTC')); // 15:00 Minsk
         $this->mailbox = CrmMailbox::query()->create(['name' => 'Auto', 'email' => 'auto-test@kotlov.by', 'username' => 'auto-test@kotlov.by',
-            'imap_host' => 'imap.example.com', 'imap_port' => 993, 'imap_encryption' => 'ssl', 'imap_folder' => 'INBOX', 'password' => 'fake-imap-fixture', 'is_enabled' => true]);
+            'imap_host' => 'imap.fake-mailbox.invalid', 'imap_port' => 993, 'imap_encryption' => 'ssl', 'imap_folder' => 'INBOX', 'password' => 'fake-imap-fixture', 'is_enabled' => true]);
     }
 
     /** @return array<string, array{0: string, 1: string|null}> */
@@ -55,7 +55,7 @@ class CrmMailAutoReplyTest extends TestCase
     {
         FakeImap::add(1, 'client@example.com', 'Автоматический ответ: Котёл', 'Я в отпуске до понедельника.', now()->subMinute(), 'out-1@kotlov.by', $extraHeaders);
 
-        app(ImapMailboxSynchronizer::class)->sync($this->mailbox);
+        $this->syncThroughFake();
 
         $message = CrmMailMessage::query()->where('imap_uid', 1)->sole();
         $this->assertSame($expected, $message->metadata['auto_reply'] ?? null);
@@ -70,7 +70,7 @@ class CrmMailAutoReplyTest extends TestCase
         $thread->forceFill(['status' => 'waiting_customer', 'sales_stage' => 'proposal_sent', 'next_follow_up_at' => $deadline])->save();
 
         FakeImap::add(2, 'client@example.com', 'Автоматический ответ: Re: Котёл', 'Я в отпуске до понедельника.', now()->subMinute(), 'out-1@kotlov.by', "Auto-Submitted: auto-replied\r\n");
-        app(ImapMailboxSynchronizer::class)->sync($this->mailbox);
+        $this->syncThroughFake();
 
         $auto = CrmMailMessage::query()->where('imap_uid', 2)->sole();
         $this->assertSame($thread->id, $auto->thread_id, 'The auto-reply joins the thread by In-Reply-To');
@@ -88,7 +88,7 @@ class CrmMailAutoReplyTest extends TestCase
             'subject' => 'Насос', 'text_body' => 'Нужен насос', 'received_at' => now()->subHours(6), 'is_read' => true]);
 
         FakeImap::add(3, 'client@example.com', 'Автоматический ответ: Насос', 'Я в отпуске.', now()->subHour(), 'in-1@example.com', "X-Autoreply: yes\r\n");
-        app(ImapMailboxSynchronizer::class)->sync($this->mailbox);
+        $this->syncThroughFake();
 
         $row = $this->row($thread);
         $this->assertTrue($row->reply_waiting_since->equalTo(now()->subHours(6)));
@@ -100,7 +100,7 @@ class CrmMailAutoReplyTest extends TestCase
         [$thread] = $this->answeredThread();
         FakeImap::add(4, 'client@example.com', 'Автоматический ответ: Re: Котёл', 'Я в отпуске.', now()->subHours(2), 'out-1@kotlov.by', "Auto-Submitted: auto-replied\r\n");
         FakeImap::add(5, 'client@example.com', 'Re: Котёл', 'Вернулся, пришлите счёт на котёл.', now()->subHour(), 'out-1@kotlov.by');
-        app(ImapMailboxSynchronizer::class)->sync($this->mailbox);
+        $this->syncThroughFake();
 
         $this->assertSame(2, CrmMailMessage::query()->where('thread_id', $thread->id)->where('direction', 'incoming')->where('received_at', '>', now()->subHours(3))->count());
         $row = $this->row($thread);
@@ -123,11 +123,18 @@ class CrmMailAutoReplyTest extends TestCase
         $this->assertNotNull($this->row($other));
 
         FakeImap::add(6, 'client@example.com', 'Автоматический ответ: Re: Котёл', 'Я в отпуске.', now()->subMinute(), 'out-1@kotlov.by');
-        app(ImapMailboxSynchronizer::class)->sync($this->mailbox);
+        $this->syncThroughFake();
         $this->assertArrayNotHasKey('auto_reply', CrmMailMessage::query()->where('imap_uid', 6)->sole()->metadata);
     }
 
     /** @return array{0: CrmMailThread} */
+    /** Runs the real sync() and proves it went through the stub, never a network connection. */
+    private function syncThroughFake(): void
+    {
+        app(ImapMailboxSynchronizer::class)->sync($this->mailbox);
+        $this->assertGreaterThan(0, FakeImap::$opened, 'sync() must use the IMAP stub, not a real connection');
+    }
+
     private function answeredThread(): array
     {
         $thread = $this->mailbox->threads()->create(['thread_key' => 'answered', 'participant_email' => 'client@example.com', 'subject' => 'Котёл', 'status' => 'waiting_customer', 'last_message_at' => now()]);
