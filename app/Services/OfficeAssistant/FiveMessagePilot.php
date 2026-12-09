@@ -71,7 +71,10 @@ final class FiveMessagePilot
             $ids = array_values(array_intersect(json_decode($pilot->mailbox_ids, true), $this->mailboxes($actor)));
             $message = CrmMailMessage::whereIn('mailbox_id', $ids)->where('direction', 'incoming')
                 ->where('id', '>', $pilot->after_message_id)->where('received_at', '>=', $pilot->started_at)->where('created_at', '>=', $pilot->started_at)
-                ->whereNotIn('id', DB::table('office_assistant_pilot_entries')->select('message_id'))->reorder()->orderBy('id')->lockForUpdate()->first();
+                ->whereNotIn('id', DB::table('office_assistant_pilot_entries')->select('message_id'))
+                // Marketplace notifications are not client mail: never analysed and never charged to the budget.
+                ->where(fn ($q) => $q->whereNull('from_email')->orWhereRaw('LOWER(TRIM(from_email)) NOT LIKE ?', ['%'.CrmMailThread::MARKETPLACE_MAIL_DOMAIN]))
+                ->reorder()->orderBy('id')->lockForUpdate()->first();
             if (! $message) {
                 return false;
             }
