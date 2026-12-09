@@ -81,6 +81,37 @@ class CrmMailClientsAwaitingReplyTest extends TestCase
         $this->page()->assertCanNotSeeTableRecords([$thread]);
     }
 
+    public function test_regression_supplier_letter_keeps_request_confirmed_reply_removes_new_letter_returns(): void
+    {
+        $thread = $this->thread('client@example.com');
+        $this->incoming($thread, now()->subHours(6));
+
+        $this->outgoing($thread, now()->subHours(5), 'zakaz@supplier.by');
+        $this->page()->assertCanSeeTableRecords([$thread]);
+
+        $this->outgoing($thread, now()->subHours(4), 'client@example.com');
+        $this->page()->assertCanNotSeeTableRecords([$thread]);
+
+        $this->incoming($thread, now()->subHours(2));
+        $this->page()->assertCanSeeTableRecords([$thread])->assertSeeText('Вход. 11.11 22:30');
+    }
+
+    public function test_outgoing_without_recipients_is_not_a_reply_and_is_marked_for_checking(): void
+    {
+        $thread = $this->thread('client@example.com');
+        $this->incoming($thread, now()->subHours(3));
+        foreach ([null, []] as $recipients) {
+            $thread->messages()->create([
+                'mailbox_id' => $this->mailbox->id, 'direction' => 'outgoing', 'from_email' => $this->mailbox->email,
+                'to' => $recipients, 'received_at' => now()->subHours(2), 'sent_at' => now()->subHours(2), 'is_read' => true,
+            ]);
+        }
+
+        $this->page()->assertCanSeeTableRecords([$thread])
+            ->assertSeeText('Проверить: исходящее без адресатов 11.11 22:30');
+        $this->assertSame(1, CrmMailThread::query()->clientAwaitingReply(CrmMailThread::clientWaitingRecentSince())->count());
+    }
+
     public function test_price_lists_service_offers_spam_closed_and_21vek_are_excluded(): void
     {
         $price = $this->thread('prices@supplier.by');

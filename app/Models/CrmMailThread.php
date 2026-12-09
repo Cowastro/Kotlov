@@ -75,6 +75,7 @@ class CrmMailThread extends Model
         'next_follow_up_at' => 'datetime',
         'reply_waiting_since' => 'datetime',
         'client_last_incoming_at' => 'datetime',
+        'reply_unconfirmed_at' => 'datetime',
         'deleted_at' => 'datetime',
     ];
 
@@ -308,7 +309,8 @@ class CrmMailThread extends Model
     /**
      * Customer threads whose latest meaningful incoming letter has no answer to the customer yet.
      * Meaning comes from the existing mail classifier (crm_mail_assessments); a letter to a
-     * supplier or an internal draft is not an answer. Read-only: nothing here writes to CRM.
+     * supplier, an internal draft or a letter without recipients is not an answer.
+     * Read-only: nothing here writes to CRM.
      */
     public function scopeClientAwaitingReply(Builder $query, ?CarbonInterface $lastIncomingSince = null): Builder
     {
@@ -333,9 +335,21 @@ class CrmMailThread extends Model
         }
         $time = self::mailTime('waiting_mail');
 
+        $waitingSince = self::unansweredClientIncoming('MIN('.$time.')');
+        $grammar = DB::connection()->getQueryGrammar();
+        $noRecipients = fn (string $column): string => '('.$grammar->wrap($column).' IS NULL OR LOWER('.$grammar->wrap($column).") IN ('[]', 'null'))";
+        $unconfirmed = DB::table('crm_mail_messages as blind_mail')
+            ->selectRaw('MAX('.self::mailTime('blind_mail').')')
+            ->whereColumn('blind_mail.thread_id', 'crm_mail_threads.id')
+            ->where('blind_mail.direction', 'outgoing')
+            ->whereRaw($noRecipients('blind_mail.to').' AND '.$noRecipients('blind_mail.cc'))
+            ->whereRaw(self::mailTime('blind_mail').' >= ('.$waitingSince->toSql().')', $waitingSince->getBindings());
+
         return $query->addSelect([
-            'reply_waiting_since' => self::unansweredClientIncoming('MIN('.$time.')'),
+            'reply_waiting_since' => $waitingSince,
             'client_last_incoming_at' => self::unansweredClientIncoming('MAX('.$time.')'),
+            // An outgoing letter without recipients after the customer wrote: maybe answered, check by hand.
+            'reply_unconfirmed_at' => $unconfirmed,
         ]);
     }
 
@@ -369,11 +383,10 @@ class CrmMailThread extends Model
                 ->whereColumn('answer_mail.thread_id', 'waiting_mail.thread_id')
                 ->where('answer_mail.direction', 'outgoing')
                 ->whereRaw("($answerTime > $incomingTime OR ($answerTime = $incomingTime AND answer_mail.id > waiting_mail.id))")
-                // Recipients unknown (legacy import) count as a reply; otherwise the customer must be addressed.
+                // Only a letter provably addressed to the customer is a reply. One without recipients
+                // proves nothing: the thread stays and is marked for checking (reply_unconfirmed_at).
                 ->where(fn ($customer) => $customer
-                    ->whereNull('answer_mail.to')
-                    ->orWhereRaw("LOWER($to) IN ('[]', 'null')")
-                    ->orWhereRaw("LOWER($to) LIKE ".$quoted('waiting_mail.from_email'))
+                    ->whereRaw("LOWER($to) LIKE ".$quoted('waiting_mail.from_email'))
                     ->orWhereRaw("LOWER($cc) LIKE ".$quoted('waiting_mail.from_email'))
                     ->orWhereRaw("LOWER($to) LIKE ".$quoted('crm_mail_threads.participant_email'))));
     }
