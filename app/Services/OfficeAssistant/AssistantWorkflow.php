@@ -118,8 +118,10 @@ final class AssistantWorkflow
             $case->update(['version' => $version, 'processed_message_id' => $message->id,
                 'input_hash' => hash('sha256', $message->text_body ?? ''), 'attempts' => $case->attempts + 1,
                 'state' => $review['draft']['kind'] === 'supplier_request' ? 'supplier_review' : 'manager_decision',
-                'payload' => ['intake_review' => $review, 'documents' => $review['documents'], 'review_questions' => [$review['question']]],
+                'payload' => ['intake_review' => $review, 'documents' => $review['documents'], 'review_questions' => []],
                 'last_error' => null, 'next_control_at' => now()->addDay()]);
+            DB::table('crm_mail_threads')->where('id', $thread->id)->where('assigned_user_id', $case->assistant_id)
+                ->update(['follow_up_note' => $review['question'], 'next_follow_up_at' => now()->addDay(), 'updated_at' => now()]);
             $this->draft($case, 'intake', $review['draft']['kind'], $review['draft']);
             $this->event($case, 'input:'.$case->id.':'.$message->id, 'intake_prepared', ['message_id' => $message->id, 'version' => $version]);
         }, 3);

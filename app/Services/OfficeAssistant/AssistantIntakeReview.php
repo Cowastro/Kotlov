@@ -208,7 +208,7 @@ final class AssistantIntakeReview
         } else {
             $price = (float) $product->price;
             $result['draft'] = ['kind' => 'customer_mail', 'recipient' => $thread->participant_email, 'subject' => 'По вашему запросу',
-                'body' => "Здравствуйте!\nПо вашему запросу: ".$product->name.' ['.$sku.'] — '.$qty.' '.($product->unit ?: 'шт.').'.'.($price > 0 && $product->currency === 'BYN' && ! $product->requires_price_confirmation ? ' Предварительная цена — '.number_format($price, 2, ',', ' ').' BYN за единицу.' : ' Цену уточнит менеджер.')."\nНаличие на момент оформления и срок получения подтвердит менеджер.\n\nОтдел продаж KOTLOV.BY"];
+                'body' => "Здравствуйте!\nПо вашему запросу: ".$product->name.' ['.$sku.'] — '.$qty.' '.rtrim(($product->unit ?: 'шт.'), '.').'.'.($price > 0 && $product->currency === 'BYN' && ! $product->requires_price_confirmation ? ' Предварительная цена — '.number_format($price, 2, ',', ' ').' BYN за единицу.' : ' Цену уточнит менеджер.')."\nНаличие на момент оформления и срок получения подтвердит менеджер.\n\nОтдел продаж KOTLOV.BY"];
             $result['question'] = 'Проверьте срок получения и фактическую доступность у рекомендованного поставщика перед отправкой.';
         }
 

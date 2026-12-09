@@ -1,5 +1,5 @@
-<div class="space-y-3" style="min-width:0;max-width:100%;overflow-wrap:anywhere">
-    <p class="font-semibold">Разбор нового письма №{{ $review['message_id'] }} · {{ $review['checked_at'] }}</p>
+<div class="space-y-3" style="display:grid;gap:.75rem;line-height:1.55;min-width:0;max-width:100%;overflow-wrap:anywhere">
+    <p class="font-semibold">Разбор нового письма №{{ $review['message_id'] }} · {{ \Carbon\Carbon::parse($review['checked_at'])->timezone('Europe/Minsk')->format('d.m.Y H:i') }}</p>
     <p>{{ $review['question'] }}</p>
     @foreach($review['existing_orders'] as $order)
         <p><a class="underline" href="{{ url($order['url']) }}">Заказ {{ $order['number'] }}</a> — {{ $order['note'] }}</p>
@@ -11,7 +11,7 @@
             <p style="white-space:pre-wrap">{{ $fact['text'] }}</p>
         @endforeach
     </details>
-    <p>Проверка 1С: {{ $review['onec']['state'] }}. Сохранённый срез неполный: отсутствие строки не доказывает отсутствие заказа или счёта.</p>
+    <p>Проверка 1С: {{ match($review['onec']['state']) { 'identity_required' => 'нужен точный УНП покупателя', 'found' => 'найден документ', 'stale' => 'данные устарели', 'source_denied' => 'нет доступа', 'incomplete' => 'неполный срез', default => 'источник недоступен' } }}. Сохранённый срез неполный: отсутствие строки не доказывает отсутствие заказа или счёта.</p>
     @foreach(($review['onec']['rows'] ?? []) as $document)
         <p>Документ 1С {{ $document['number'] }} от {{ $document['date'] }} · источник {{ $document['source'] }} · {{ $document['checked_at'] }}. Сверьте строки и количество.</p>
     @endforeach
@@ -22,7 +22,7 @@
     @foreach($review['offers'] as $offer)
         <p><a class="underline" href="{{ url($offer['url']) }}">{{ $offer['supplier'] }}</a> · {{ $offer['article'] }} ·
             {{ $offer['quantity'] === null ? 'Количество не подтверждено' : $offer['quantity'].' шт.' }} ·
-            {{ $offer['fresh'] ? 'Свежие данные' : 'Устаревшие данные' }} · {{ $offer['source'] }} · {{ $offer['at'] }}
+            {{ $offer['fresh'] ? 'Свежие данные' : 'Устаревшие данные' }} · {{ $offer['source'] }} · {{ $offer['at'] ? \Carbon\Carbon::parse($offer['at'])->timezone('Europe/Minsk')->format('d.m.Y H:i') : 'Дата не подтверждена' }}
         </p>
     @endforeach
     @if($review['external']['status'] !== 'not_requested')

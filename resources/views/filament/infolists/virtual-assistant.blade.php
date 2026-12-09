@@ -8,7 +8,7 @@
 @if($case || $conversationBlock || $intakeReview)
 <x-filament::section compact class="crm-assistant-panel">
     <x-slot name="heading">Виртуальный ассистент</x-slot>
-    <x-slot name="description">{{ $conversationBlock ? 'Пропуск: переписку уже ведёт менеджер' : ($manualPending ? 'Назначено — разбор не запускался' : ($states[$case?->state] ?? 'Требуется проверка')) }}</x-slot>
+    <x-slot name="description">{{ $conversationBlock ? 'Пропуск: переписку уже ведёт менеджер' : ($manualPending ? 'Назначено — разбор не запускался' : ($intakeReview && $intakeReview['recommended'] ? 'Ответ подготовлен — на проверке' : ($states[$case?->state] ?? 'Требуется проверка'))) }}</x-slot>
     <div class="crm-assistant-panel__content">
     @if($case && (int)$getRecord()->assigned_user_id !== (int)$case->assistant_id)
         <p>Заявку ведёт сотрудник. Подготовка ассистентом остановлена.</p>
@@ -23,7 +23,7 @@
         @include('filament.infolists.assistant-intake-review', ['review' => $intakeReview])
     @endif
     @if($case && ! $conversationBlock)
-    @foreach(($case->payload['review_questions'] ?? []) as $question)
+    @foreach(($intakeReview ? [] : ($case->payload['review_questions'] ?? [])) as $question)
         <p>{{ $question }}</p>
     @endforeach
     @foreach(($case->payload['documents'] ?? []) as $document)
