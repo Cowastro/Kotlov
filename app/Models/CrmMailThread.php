@@ -314,7 +314,7 @@ class CrmMailThread extends Model
             return null;
         }
 
-        return 'Ждёт '.match (true) {
+        return 'Без ответа в этой ветке: '.match (true) {
             $minutes < 1 => '<1 мин',
             $minutes < 60 => $minutes.' мин',
             $minutes < 1440 => intdiv($minutes, 60).' ч'.($minutes % 60 ? ' '.($minutes % 60).' мин' : ''),
