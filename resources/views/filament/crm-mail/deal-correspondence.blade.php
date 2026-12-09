@@ -18,7 +18,14 @@
                         @endif
                         @if ($branch['confirmations'])
                             @foreach ($branch['confirmations'] as $productId => $confirmation)
-                                <p>{{ $confirmation['sku'] ?? 'Позиция '.$productId }} · Подтверждено: {{ $confirmation['quantity'] }} шт. · Цена: {{ $confirmation['cost_byn_gross'] }} BYN · Срок: {{ $confirmation['date'] }} · Основание: входящее №{{ $confirmation['message_id'] }}.</p>
+                                <p>{{ $confirmation['sku'] ?? 'Позиция '.$productId }} · Подтверждено: {{ $confirmation['quantity'] }} шт. @if (isset($confirmation['money_schema']))
+                                    · Исходная цена за единицу: {{ $confirmation['original_amount'] }} {{ $confirmation['original_currency'] ?: '— валюта не указана' }}
+                                    @endif
+                                    @if (app(\App\Services\OfficeAssistant\SupplierQuoteMoney::class)->confirmed($confirmation))
+                                    · Итоговая цена за единицу: {{ $confirmation['cost_byn_gross'] }} BYN
+                                    @else
+                                    · Цена и пересчёт требуют проверки, итог не рассчитан
+                                    @endif · Срок: {{ $confirmation['date'] }} · Основание: входящее №{{ $confirmation['message_id'] }}.</p>
                             @endforeach
                         @else
                             <p>Количество, цена и срок ещё не подтверждены для выбранного комплекта.</p>

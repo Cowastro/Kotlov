@@ -438,9 +438,9 @@ class OfficeAssistantTest extends TestCase
         $draft = $case->drafts()->sole();
         $this->assertSame('supplier_review', $case->state);
         $this->assertSame('review', $draft->state);
-        $this->assertSame('BYN', $draft->payload['currency']);
-        $this->assertSame('final_byn', $draft->payload['price_basis']);
-        $this->assertStringNotContainsString('валют', $draft->payload['body']);
+        $this->assertNull($draft->payload['currency']);
+        $this->assertSame('final_unit_price', $draft->payload['price_basis']);
+        $this->assertStringContainsString('явно указать валюту', $draft->payload['body']);
         $this->assertStringNotContainsString('НДС', $draft->payload['body']);
         $this->assertNull($draft->mail_thread_id);
         $mail = app(AssistantWorkflow::class)->approveMailDraft($draft->id, $case->version, $this->manager);

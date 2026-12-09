@@ -47,7 +47,7 @@ final class SupplierOfferCoverage
             foreach ($reply['confirmations'] ?? [] as $product => $confirmation) {
                 $request = collect($draft->payload['requested_lines'] ?? [])->firstWhere('product_id', (int) $product);
                 $line = $required->firstWhere('product_id', (int) $product);
-                if (! $request || ! $line || $request['requested_sku'] !== $line['requested_sku'] || ! is_numeric($confirmation['quantity'] ?? null) || $confirmation['quantity'] <= 0 || $confirmation['quantity'] > (float) $request['quantity'] || (float) ($confirmation['cost_byn_gross'] ?? 0) <= 0 || ($confirmation['date'] ?? '') < now()->toDateString() || (int) ($confirmation['message_id'] ?? 0) !== (int) $reply['message_id']) {
+                if (! $request || ! $line || $request['requested_sku'] !== $line['requested_sku'] || ! is_numeric($confirmation['quantity'] ?? null) || $confirmation['quantity'] <= 0 || $confirmation['quantity'] > (float) $request['quantity'] || ! app(SupplierQuoteMoney::class)->confirmed($confirmation) || (isset($confirmation['money_schema']) && (int) ($confirmation['source_message_id'] ?? 0) !== (int) $reply['message_id']) || ($confirmation['date'] ?? '') < now()->toDateString() || (int) ($confirmation['message_id'] ?? 0) !== (int) $reply['message_id']) {
                     return ['ready' => false, 'draft_ids' => $selected, 'reason' => 'В выбранном комплекте есть неподтверждённая модель или количество.'];
                 }
                 $totals[$product] = ($totals[$product] ?? 0) + (float) $confirmation['quantity'];

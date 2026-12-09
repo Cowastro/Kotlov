@@ -239,7 +239,7 @@ final class AssistantWorkflow
             foreach ($groups as $supplierId => $rows) {
                 $rows = $rows->map(fn ($l) => array_replace($l, ['ordered_quantity' => $l['quantity'], 'quantity' => $l['needed_quantity'] ?? $l['quantity']]));
                 $list = $rows->map(fn ($l) => $l['requested_sku'].'; '.$l['quantity'].' '.($l['unit'] ?? 'шт.'))->implode("\n");
-                $this->draft($case, 'supplier:'.$supplierId, 'supplier_request', ['supplier_id' => (int) $supplierId, 'recipient' => $rows->first()['supplier_email'], 'subject' => 'Запрос цены и наличия', 'currency' => 'BYN', 'price_basis' => 'final_byn', 'body' => "Здравствуйте! Просим подтвердить наличие, количество, итоговую цену за единицу в BYN и ориентировочную дату поставки:\n".$list."\nУкажите по каждой позиции: артикул; количество; цена в BYN; дата; подтверждение наличия. Замены просим указывать отдельно.", 'requested_lines' => $rows->values()->all()]);
+                $this->draft($case, 'supplier:'.$supplierId, 'supplier_request', app(SupplierQuotePolicy::class)->request(['supplier_id' => (int) $supplierId, 'recipient' => $rows->first()['supplier_email'], 'subject' => 'Запрос цены и наличия', 'body_template' => "Здравствуйте! Просим подтвердить наличие, количество, {price_question} и ориентировочную дату поставки:\n".$list."\nУкажите по каждой позиции: артикул; количество; {price_column}; дата; подтверждение наличия. Замены просим указывать отдельно.", 'requested_lines' => $rows->values()->all()]));
             }
             if ($groups->isNotEmpty()) {
                 $case->update(['state' => 'supplier_review']);
@@ -312,10 +312,9 @@ final class AssistantWorkflow
         foreach ($request['requested_lines'] as $line) {
             // Conservative pilot: incomplete or nonstandard confirmations go to a manager.
             $sku = preg_quote($line['requested_sku'], '/');
-            $currency = ($request['price_basis'] ?? null) === 'final_byn' ? 'BYN(?:\s+с\s+НДС)?' : 'BYN\s+с\s+НДС';
-            $pattern = '/^\s*'.$sku.'\s*;\s*(\d+(?:[.,]\d+)?)\s*;\s*(\d+(?:[.,]\d+)?)\s*;\s*'.$currency.'\s*;\s*(\d{4}-\d{2}-\d{2})\s*;\s*(?:есть|подтверждено|в наличии)\s*$/imu';
+            $pattern = '/^\s*'.$sku.'\s*;\s*(\d+(?:[.,]\d+)?)\s*;\s*(\d+(?:[.,]\d+)?)\s*;\s*([^;\r\n]*)\s*;\s*(\d{4}-\d{2}-\d{2})\s*;\s*(?:есть|подтверждено|в наличии)\s*$/imu';
             preg_match_all($pattern, $reply, $matches, PREG_SET_ORDER);
-            if (count(array_unique(array_map(fn ($m) => json_encode([(float) str_replace(',', '.', $m[1]), (float) str_replace(',', '.', $m[2]), $m[3]]), $matches))) > 1) {
+            if (count(array_unique(array_map(fn ($m) => json_encode([(float) str_replace(',', '.', $m[1]), (float) str_replace(',', '.', $m[2]), $m[3], $m[4]]), $matches))) > 1) {
                 $decisions[] = ['sku' => $line['requested_sku'], 'reason' => 'contradictory_supplier_evidence'];
 
                 continue;
@@ -326,33 +325,109 @@ final class AssistantWorkflow
 
                 continue;
             }
-            $date = \DateTimeImmutable::createFromFormat('!Y-m-d', $m[3]);
-            if (! $date || $date->format('Y-m-d') !== $m[3] || $m[3] < now()->toDateString()) {
+            $date = \DateTimeImmutable::createFromFormat('!Y-m-d', $m[4]);
+            if (! $date || $date->format('Y-m-d') !== $m[4] || $m[4] < now()->toDateString()) {
                 $decisions[] = ['sku' => $line['requested_sku'], 'reason' => 'delivery_date_requires_review'];
 
                 continue;
             }
-            $cost = (float) str_replace(',', '.', $m[2]);
-            if ((float) ($line['unit_price'] ?? 0) <= 0) {
-                $decisions[] = ['sku' => $line['requested_sku'], 'reason' => 'sale_price_requires_review'];
-
-                continue;
+            $money = app(SupplierQuoteMoney::class)->parse($m[2], trim($m[3]), $message->id);
+            if (trim(mb_strtoupper($m[3])) === 'BYN' && ! in_array($request['price_basis'] ?? null, ['final_byn', 'final_unit_price'], true)) {
+                $money['cost_byn_gross'] = null;
+                $money['money_issue'] = 'final_price_required';
+                $money['conversion'] = ['state' => 'review'];
             }
-            $margin = ((float) $line['unit_price'] - $cost) / (float) $line['unit_price'] * 100;
-            if ($margin < (float) config('shop.order_management.minimum_margin_percent', 10)) {
-                $decisions[] = ['sku' => $line['requested_sku'], 'reason' => 'margin_requires_review'];
-
-                continue;
+            if ($money['money_issue']) {
+                $decisions[] = ['sku' => $line['requested_sku'], 'reason' => $money['money_issue']];
+            } elseif ($reason = $this->moneyReviewReason($line, $money)) {
+                $decisions[] = ['sku' => $line['requested_sku'], 'reason' => $reason];
             }
             if ((float) str_replace(',', '.', $m[1]) < (float) $line['quantity']) {
                 $decisions[] = ['sku' => $line['requested_sku'], 'reason' => 'partial_supply'];
             }
-            $confirmations[$line['product_id']] = ['sku' => $line['requested_sku'], 'quantity' => (float) str_replace(',', '.', $m[1]), 'cost_byn_gross' => $cost, 'date' => $m[3], 'message_id' => $message->id];
+            $confirmations[$line['product_id']] = $money + ['sku' => $line['requested_sku'], 'quantity' => (float) str_replace(',', '.', $m[1]), 'date' => $m[4], 'message_id' => $message->id];
         }
         if (preg_match('/частич/iu', $reply) && ! collect($decisions)->contains(fn ($d) => $d['reason'] === 'partial_supply')) {
             $decisions[] = ['sku' => 'Все позиции', 'reason' => 'partial_text_requires_review'];
         }
         $this->recordSupplierReply($draft, $message, $confirmations, $decisions);
+    }
+
+    private function moneyReviewReason(array $line, array $quote): ?string
+    {
+        if ((float) ($line['unit_price'] ?? 0) <= 0) {
+            return 'sale_price_requires_review';
+        }
+        $margin = ((float) $line['unit_price'] - $quote['cost_byn_gross']) / (float) $line['unit_price'] * 100;
+        return $margin < (float) config('shop.order_management.minimum_margin_percent', 10) ? 'margin_requires_review' : null;
+    }
+
+    /** Locks the owning card before any internal country or money approval. */
+    private function lockReview(int $caseId, int $version, User $actor): OfficeAssistantCase
+    {
+        $case = OfficeAssistantCase::findOrFail($caseId);
+        $thread = CrmMailThread::withTrashed()->lockForUpdate()->findOrFail($case->mail_thread_id);
+        $case = OfficeAssistantCase::lockForUpdate()->findOrFail($caseId);
+        $actor = $actor->fresh();
+        if (! $actor?->is_active || ! $actor->isManager() || ! $thread->mailbox?->isVisibleTo($actor)
+            || ! $this->ownership->owned($case, $thread) || app(AssistantConversationGuard::class)->inspect($thread)
+            || $case->version !== $version
+            || $case->drafts()->where('version', $version)->where('kind', 'customer_mail')->where('state', 'sent')->exists()) {
+            throw new RuntimeException('Проверка недоступна: изменились права, владелец, версия или пауза.');
+        }
+        return $case;
+    }
+
+    public function confirmSupplierCountry(int $caseId, int $version, int $draftId, string $country, string $evidence, User $actor): void
+    {
+        \Illuminate\Support\Facades\Validator::make(compact('country', 'evidence'), ['country' => 'required|in:belarus,foreign', 'evidence' => 'required|string|min:5|max:500'])->validate();
+        DB::transaction(function () use ($caseId, $version, $draftId, $country, $evidence, $actor) {
+            $case = $this->lockReview($caseId, $version, $actor);
+            $draft = $case->drafts()->where('version', $version)->where('kind', 'supplier_request')->lockForUpdate()->findOrFail($draftId);
+            if ($draft->state !== 'review' || $draft->mail_thread_id || $draft->approved_at || empty($draft->payload['body_template'])) {
+                throw new RuntimeException('Можно изменить только новый внутренний запрос до утверждения.');
+            }
+            $supplierId = $draft->payload['supplier_id'] ?? null;
+            \App\Models\Supplier::whereKey($supplierId)->where('is_active', true)->firstOrFail();
+            $profile = \App\Models\SupplierMailProfile::firstOrCreate(['supplier_id' => $supplierId], ['settings' => [], 'automatic_updates' => false]);
+            $profile = \App\Models\SupplierMailProfile::lockForUpdate()->findOrFail($profile->id);
+            $settings = $profile->settings;
+            $settings['assistant_country'] = ['classification' => $country, 'evidence' => trim($evidence), 'confirmed_by' => $actor->id, 'confirmed_at' => now()->toIso8601String()];
+            $profile->update(['settings' => $settings]);
+            $draft->update(['payload' => app(SupplierQuotePolicy::class)->request($draft->payload)]);
+            $this->event($case, 'supplier-country:'.$draft->id.':'.hash('sha256', json_encode($settings['assistant_country'])), 'supplier_country_confirmed', ['draft_id' => $draft->id, 'country' => $country], $actor->id);
+        }, 3);
+    }
+
+    public function confirmSupplierConversion(int $caseId, int $version, string $fingerprint, int $draftId, int $productId, float $rate, float $amount, string $evidence, User $actor): void
+    {
+        DB::transaction(function () use ($caseId, $version, $fingerprint, $draftId, $productId, $rate, $amount, $evidence, $actor) {
+            $case = $this->lockReview($caseId, $version, $actor);
+            if (! hash_equals(app(SupplierOfferCoverage::class)->fingerprint($case), $fingerprint)) {
+                throw new RuntimeException('Предложение изменилось. Обновите карточку.');
+            }
+            $draft = $case->drafts()->where('version', $version)->where('kind', 'supplier_request')->where('state', 'sent')->lockForUpdate()->findOrFail($draftId);
+            $payload = $case->payload;
+            $reply = $payload['supplier_replies'][(string) $draftId] ?? [];
+            $quote = $reply['confirmations'][$productId] ?? null;
+            $latest = CrmMailMessage::where('thread_id', $draft->mail_thread_id)->where('direction', 'incoming')->reorder()->latest('received_at')->latest('id')->value('id');
+            $line = collect($draft->payload['requested_lines'] ?? [])->firstWhere('product_id', $productId);
+            if (! $quote || ! $line || (int) $latest !== (int) ($reply['message_id'] ?? 0)
+                || (int) ($quote['source_message_id'] ?? 0) !== (int) $reply['message_id']
+                || app(SupplierQuoteMoney::class)->confirmed($quote)) {
+                throw new RuntimeException('Нужно актуальное предложение с неподтверждённым пересчётом.');
+            }
+            $quote = app(SupplierQuoteMoney::class)->approve($quote, $rate, $amount, $evidence, $actor);
+            $reply['confirmations'][$productId] = $quote;
+            $reply['decisions'] = array_values(array_filter($reply['decisions'] ?? [], fn ($d) => ! (($d['sku'] ?? null) === $line['requested_sku'] && in_array($d['reason'], ['exchange_rate_required', 'sale_price_requires_review', 'margin_requires_review'], true))));
+            if ($reason = $this->moneyReviewReason($line, $quote)) {
+                $reply['decisions'][] = ['sku' => $line['requested_sku'], 'reason' => $reason];
+            }
+            $payload['supplier_replies'][(string) $draftId] = $reply;
+            $case->update(['payload' => $payload]);
+            $this->event($case, 'supplier-conversion:'.$draftId.':'.$productId.':'.substr($fingerprint, 0, 20), 'supplier_conversion_confirmed', ['draft_id' => $draftId, 'product_id' => $productId, 'message_id' => $reply['message_id']], $actor->id);
+            // Selection is a separate explicit action: approving a rate never prepares or sends a customer letter.
+        }, 3);
     }
 
     private function recordSupplierReply(OfficeAssistantDraft $draft, CrmMailMessage $message, array $confirmations, array $decisions): void
