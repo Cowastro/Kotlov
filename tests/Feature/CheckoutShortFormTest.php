@@ -53,5 +53,7 @@ class CheckoutShortFormTest extends TestCase
         $order = Order::query()->latest('id')->firstOrFail();
         $this->assertSame('Гродненская область', $order->delivery_region);
         $this->assertSame('Лида', $order->delivery_city);
+        $this->assertSame('web_checkout', $order->intake_channel);
+        $this->assertNull($order->assistant_review);
     }
 }

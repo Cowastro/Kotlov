@@ -165,6 +165,10 @@ class OrderInfolist
                                 : ($record->assigned_to ?? null)),
                     ]),
 
+                ViewEntry::make('internal_assistant_review')->hiddenLabel()->columnSpanFull()
+                    ->visible(fn (Order $record): bool => auth()->user()?->isManager() && filled($record->assistant_review))
+                    ->view('filament.resources.orders.assistant-review'),
+
                 Section::make('Состояние в 1С')
                     ->icon('heroicon-o-arrows-right-left')
                     ->columnSpanFull()

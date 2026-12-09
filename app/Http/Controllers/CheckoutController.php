@@ -486,6 +486,7 @@ class CheckoutController extends Controller
             }
 
             $order = Order::create([
+                'intake_channel' => 'web_checkout',
                 'user_id' => Auth::id(),
                 'number' => Order::generateNumber(),
                 'status' => 'new',
