@@ -195,7 +195,7 @@ class OrderSupplierStockFreshnessTest extends TestCase
         $status = app(SupplierPriceFileStatus::class)->forSupplier($this->supplier);
         $this->assertSame(SupplierPriceFileStatus::NOT_APPLIED, $status['state']);
         $this->assertNull($status['applied_at']);
-        $this->assertStringContainsString('автоматически его не применит', app(SupplierPriceFileStatus::class)->describe($status));
+        $this->assertStringContainsString('Следующий прогон по расписанию сравнит отпечаток файла и применит его: 10.12.2026 09:00', app(SupplierPriceFileStatus::class)->describe($status));
         $this->assertSame('Принят файл поставщика 09.12.2026 08:58, его применение не подтверждено · остатки могут быть из прежнего файла',
             app(SupplierPriceFileStatus::class)->orderNote($this->supplier->id, '2026-12-08T06:00:00+00:00'));
 

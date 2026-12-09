@@ -91,7 +91,8 @@ final class SupplierPriceFileStatus
             'applied_at' => in_array($state, [self::APPLIED, self::PARTIAL], true) ? CarbonImmutable::parse($own->finished_at) : null,
             'last_run_at' => $lastRunAt,
             'last_run_sha256' => $last?->source_file_sha256,
-            'next_apply_at' => $state === self::PENDING ? $next : null,
+            // --if-new applies any file that differs from the last fully successful application.
+            'next_apply_at' => in_array($state, [self::PENDING, self::NOT_APPLIED, self::PARTIAL, self::UNKNOWN], true) ? $next : null,
         ];
     }
 
@@ -106,7 +107,7 @@ final class SupplierPriceFileStatus
             self::PARTIAL => $file.' Применён с ошибками или частично ('.$at($status['applied_at']).'): часть остатков может быть старой.',
             self::APPLYING => $file.' Сейчас идёт применение; результат ещё не подтверждён.',
             self::PENDING => $file.' Остатки ещё не применены. Применение по расписанию: '.$at($status['next_apply_at']).'.',
-            self::NOT_APPLIED => $file.' Применение этого файла журналом не подтверждено (прогон '.$at($status['last_run_at']).' применял другой файл или файл сменился во время прогона). Расписание с проверкой «новый файл» сравнивает только время и автоматически его не применит.',
+            self::NOT_APPLIED => $file.' Применение этого файла журналом не подтверждено (прогон '.$at($status['last_run_at']).' применял другой файл). Следующий прогон по расписанию сравнит отпечаток файла и применит его: '.$at($status['next_apply_at']).'.',
             default => $file.' Применён ли он, по журналу установить нельзя: у прогона '.$at($status['last_run_at']).' нет отпечатка файла.',
         };
     }

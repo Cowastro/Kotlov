@@ -6,10 +6,12 @@ use App\Models\Product;
 use App\Models\Supplier;
 use App\Models\SupplierProduct;
 use App\Models\SupplierSync;
+use App\Models\SupplierSyncRun;
 use App\Services\SupplierProductAvailabilityService;
 use App\Services\Suppliers\ChistyBeregPriceList;
 use App\Services\SupplierSyncJournalRecorder;
 use Illuminate\Console\Command;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 
@@ -29,7 +31,7 @@ class SyncChistyBeregCommand extends Command
 {
     protected $signature = 'supplier:sync-chisty-bereg
         {--file= : An xls instead of the last uploaded one}
-        {--if-new : Only when a file was uploaded after the last run (the scheduler checks daily at 09:00 Minsk time)}
+        {--if-new : Only when the file differs (SHA-256) from the last fully successful application (the scheduler checks daily at 09:00 Minsk time)}
         {--apply : Write offers, links, prices and stock}';
 
     protected $description = 'Sync stock and prices of Чистый берег from the daily xls';
@@ -38,19 +40,79 @@ class SyncChistyBeregCommand extends Command
 
     private const SUPPLIER_NAME = 'Чистый берег';
 
+    public const COMMAND = 'supplier:sync-chisty-bereg';
+
+    public const APPLY_LOCK = 'supplier:sync-chisty-bereg:apply';
+
     public function handle(): int
     {
-        $path = (string) ($this->option('file') ?: ChistyBeregPriceList::storedPath());
-        if ($this->option('if-new')) {
-            $lastRun = SupplierSync::query()->where('key', 'chisty_bereg_price')->value('last_run_at');
-            if ($path === '' || ! is_file($path) || ($lastRun && filemtime($path) <= strtotime((string) $lastRun))) {
-                app(SupplierSyncJournalRecorder::class)->skip('supplier:sync-chisty-bereg', $path === '' || ! is_file($path) ? 'Прайс ещё не загружен' : 'Нового прайса нет');
+        // One applying run at a time, also for a manual run next to the scheduled one.
+        $lock = $this->option('apply') ? Cache::lock(self::APPLY_LOCK, 3 * 3600) : null;
+        if ($lock && ! $lock->get()) {
+            app(SupplierSyncJournalRecorder::class)->skip(self::COMMAND, 'Идёт другой прогон применения');
+            $this->line('metric.chisty_bereg.locked=1');
+
+            return self::SUCCESS;
+        }
+        $copy = null;
+        try {
+            $path = (string) ($this->option('file') ?: ChistyBeregPriceList::storedPath());
+            if ($path === '' || ! is_file($path)) {
+                return $this->noFile();
+            }
+            // An immutable copy: a file uploaded meanwhile changes neither the import nor its recorded hash.
+            $bytes = (string) file_get_contents($path);
+            $sha = hash('sha256', $bytes);
+            if ($this->option('if-new') && $sha === self::lastAppliedSha256()) {
+                app(SupplierSyncJournalRecorder::class)->skip(self::COMMAND, 'Этот файл уже применён');
                 $this->line('metric.chisty_bereg.new_file=0');
 
                 return self::SUCCESS;
             }
+            $copy = tempnam(sys_get_temp_dir(), 'bereg').'.'.(pathinfo($path, PATHINFO_EXTENSION) ?: 'xls');
+            file_put_contents($copy, $bytes);
+            if ($this->option('apply')) {
+                app(SupplierSyncJournalRecorder::class)->attachSource(self::COMMAND, $copy, basename($path));
+            }
+            $this->line('metric.chisty_bereg.sha256='.$sha);
+
+            return $this->importFile($copy);
+        } finally {
+            if ($copy && is_file($copy)) {
+                @unlink($copy);
+            }
+            $lock?->release();
         }
-        $rows = $path !== '' && is_file($path) ? ChistyBeregPriceList::parse($path) : [];
+    }
+
+    /**
+     * SHA-256 of the file of the last fully successful application: an applying run (context.apply) with
+     * status success and exit code 0. A dry run, a failed or a partial run (exit code 1) does not count.
+     */
+    public static function lastAppliedSha256(): ?string
+    {
+        return SupplierSyncRun::query()->where('command', self::COMMAND)->where('status', 'success')->where('exit_code', 0)
+            ->whereNotNull('source_file_sha256')->orderByDesc('finished_at')->orderByDesc('id')->limit(50)->get(['context', 'source_file_sha256'])
+            ->first(fn (SupplierSyncRun $run): bool => ! empty(($run->context ?? [])['apply']))?->source_file_sha256;
+    }
+
+    private function noFile(): int
+    {
+        if ($this->option('if-new')) {
+            app(SupplierSyncJournalRecorder::class)->skip(self::COMMAND, 'Прайс ещё не загружен');
+            $this->line('metric.chisty_bereg.new_file=0');
+
+            return self::SUCCESS;
+        }
+        $this->line('metric.chisty_bereg.rows=0');
+        $this->error('Нет загруженного файла Чистого берега или в нём нет строк.');
+
+        return self::FAILURE;
+    }
+
+    private function importFile(string $path): int
+    {
+        $rows = ChistyBeregPriceList::parse($path);
         if ($rows === []) {
             $this->line('metric.chisty_bereg.rows=0');
             $this->error('Нет загруженного файла Чистого берега или в нём нет строк.');
@@ -79,7 +141,8 @@ class SyncChistyBeregCommand extends Command
             $this->line("metric.chisty_bereg.{$key}={$value}");
         }
 
-        return self::SUCCESS;
+        // Partial is not a successful application: the journal must not credit this file, so --if-new retries it.
+        return $stats['errors'] ? self::FAILURE : self::SUCCESS;
     }
 
     /** @return array{0:list<array<string,mixed>>,1:array<string,int>} */

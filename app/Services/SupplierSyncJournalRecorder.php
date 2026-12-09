@@ -117,7 +117,10 @@ class SupplierSyncJournalRecorder
             ]);
 
             $run = SupplierSyncRun::query()->find($active['run_id']);
-            $endHash = $this->firstSourceHash($active['source_candidates']);
+            if (! empty($active['source_attached'])) {
+                $run = null; // the imported copy is already archived with its own hash
+            }
+            $endHash = $run ? $this->firstSourceHash($active['source_candidates']) : null;
             if ($run && ($active['source_sha256_at_start'] ?? null) && $endHash !== $active['source_sha256_at_start']) {
                 // Replaced during the run: which file was applied is not provable, so no source is attached.
                 $run->forceFill(['context' => [...($run->context ?? []), 'source_changed_during_run' => true]])->save();
@@ -141,6 +144,25 @@ class SupplierSyncJournalRecorder
                 'updated_at' => now(),
             ]);
         }
+    }
+
+    /**
+     * The command imports from an immutable copy: archive exactly those bytes now, so the run's
+     * source_file_sha256 is the hash of the imported data, whatever happens to the uploaded file meanwhile.
+     */
+    public function attachSource(string $command, string $path, ?string $originalName = null): bool
+    {
+        $position = $this->findRunPosition($command);
+        if ($position === null || ! $this->tablesExist()) {
+            return false;
+        }
+        $run = SupplierSyncRun::query()->find($this->runs[$position]['run_id']);
+        if (! $run || ! $this->sourceArchive->archive($run, $path, $originalName)) {
+            return false;
+        }
+        $this->runs[$position]['source_attached'] = true;
+
+        return true;
     }
 
     /** A scheduled check did not perform an import: do not scan or advance the journal baseline. */

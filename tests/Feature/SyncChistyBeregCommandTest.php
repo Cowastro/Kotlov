@@ -105,7 +105,12 @@ class SyncChistyBeregCommandTest extends TestCase
         @unlink($path);
 
         $this->assertNotNull(ChistyBeregPriceList::storedPath());
+        // --if-new reads the journal of applied files: run it inside the journal as `php artisan` does.
+        $journal = app(\App\Services\SupplierSyncJournalRecorder::class);
+        $input = new \Symfony\Component\Console\Input\ArrayInput(['--apply' => true], new \Symfony\Component\Console\Input\InputDefinition([new \Symfony\Component\Console\Input\InputOption('apply')]));
+        $journal->start('supplier:sync-chisty-bereg', $input);
         $this->artisan('supplier:sync-chisty-bereg', ['--apply' => true, '--if-new' => true])->expectsOutputToContain('metric.chisty_bereg.offers=1')->assertSuccessful();
+        $journal->finish('supplier:sync-chisty-bereg', 0);
         $this->artisan('supplier:sync-chisty-bereg', ['--apply' => true, '--if-new' => true])->expectsOutputToContain('metric.chisty_bereg.new_file=0')->assertSuccessful();
     }
 
