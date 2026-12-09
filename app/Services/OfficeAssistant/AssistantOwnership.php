@@ -45,18 +45,21 @@ final class AssistantOwnership
         return $this->enabledFor($thread) && $this->isOpen($thread) && (int) $thread->assigned_user_id === (int) $case->assistant_id;
     }
 
-    public function claim(int $threadId): ?OfficeAssistantCase
+    public function claim(int $threadId, ?string $identityUnp = null): ?OfficeAssistantCase
     {
         if (! $this->running() && ! app(AssistantPilotScope::class)->thread($threadId)) {
             return null;
         }
 
-        return DB::transaction(function () use ($threadId) {
+        return DB::transaction(function () use ($threadId, $identityUnp) {
             $thread = CrmMailThread::withTrashed()->lockForUpdate()->find($threadId);
             if (! $thread || ! $this->enabledFor($thread) || ! $this->isOpen($thread) || $thread->order_id || $thread->supplier_order_request_id || $thread->commercialDocuments()->exists()) {
                 return null;
             }
             if (app(AssistantConversationGuard::class)->inspect($thread)) {
+                return null;
+            }
+            if (app(AssistantIntakeReview::class)->enabled() && app(AssistantIntakeReview::class)->existing($thread, $identityUnp)) {
                 return null;
             }
             $assistant = User::where('service_key', self::SERVICE_KEY)->where('is_active', false)->where('role', 'client')->first();
