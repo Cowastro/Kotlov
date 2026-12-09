@@ -41,16 +41,21 @@ class ChistyBeregIfNewByHashTest extends TestCase
         parent::tearDown();
     }
 
-    private function workbook(int $free): string
+    /** @param int|array<string,int> $free free stock of 00142022, or free stock per article */
+    private function workbook(int|array $free): string
     {
+        $free = is_int($free) ? ['00142022' => $free, '00142023' => 5] : $free;
+        $rows = [];
+        foreach ($free as $article => $value) {
+            $rows[] = [null, (string) $article, 'Баки', null, 'Кронштейн '.$article, 'кррб-'.$article, 'шт.', null, $value + 2, 2, $value, 12.7, 14.54];
+        }
         $book = new Spreadsheet;
         $book->getActiveSheet()->setTitle('Иерархия')->fromArray([['Отчет']]);
         $book->createSheet()->setTitle('Список')->fromArray([
             [null, 'Отчет', 'Цены сформированы без учета 125 Постановления'],
             [],
             [null, 'Код', 'Категория', 'Бренд', 'Номенклатура', 'Код производителя', 'Единица измерения', 'Кол-во в упаковке', 'Остаток', 'Резерв', 'Свободно', 'Цена ОПТ с НДC, BYN', 'РРЦ с НДС, BYN'],
-            [null, '00142022', 'Баки', null, 'Кронштейн настенный', 'кррб-3/4', 'шт.', null, $free + 2, 2, $free, 12.7, 14.54],
-            [null, '00142023', 'Баки', null, 'Кронштейн угловой', 'кррб-1', 'шт.', null, 5, 0, 5, 10, 12],
+            ...$rows,
         ]);
         $path = tempnam(sys_get_temp_dir(), 'cb').'.xls';
         (new Xls($book))->save($path);
@@ -135,10 +140,11 @@ class ChistyBeregIfNewByHashTest extends TestCase
         $journal = app(SupplierSyncJournalRecorder::class);
 
         // A dry run of A is journaled, but it is not an application.
-        $journal->start(SyncChistyBeregCommand::COMMAND, new ArrayInput([]));
+        $journal->start(SyncChistyBeregCommand::COMMAND, new ArrayInput([], new InputDefinition([new InputOption('apply')])));
         Artisan::call(SyncChistyBeregCommand::COMMAND);
         $journal->finish(SyncChistyBeregCommand::COMMAND, 0);
         $this->assertNull(SyncChistyBeregCommand::lastAppliedSha256());
+        $this->assertFalse($this->lastRun()->context['apply']);
 
         // Partial: one row fails to save → exit code 1, journal «failed», sync «partial».
         SupplierProduct::saving(function (SupplierProduct $offer): void {
@@ -180,5 +186,78 @@ class ChistyBeregIfNewByHashTest extends TestCase
         $this->assertSame(14, $this->free());
         // The lock is released after the run: a later run is not blocked.
         $this->assertTrue(Cache::lock(SyncChistyBeregCommand::APPLY_LOCK, 1)->get());
+    }
+
+    private function stock(): array
+    {
+        return SupplierProduct::query()->where('supplier_id', $this->supplier->id)->orderBy('supplier_article')->pluck('stock_quantity', 'supplier_article')->all();
+    }
+
+    public function test_a_after_a_partial_b_is_applied_again_and_only_then_skipped(): void
+    {
+        $aFree = ['00142022' => 14, '00142023' => 5, '00142024' => 8];
+        $bFree = ['00142022' => 3, '00142023' => 1, '00142024' => 2];
+        $aPath = $this->workbook($aFree);
+        $a = hash_file('sha256', $aPath);
+
+        Carbon::setTestNow('2026-12-09 06:00:00');
+        $this->accept($aPath);
+        $this->scheduled();
+        $this->assertSame($aFree, $this->stock());
+        $this->assertSame($a, SyncChistyBeregCommand::lastAppliedSha256());
+
+        // B writes part of its rows and fails on one: the offers now hold a mix of A and B.
+        SupplierProduct::saving(function (SupplierProduct $offer): void {
+            if ($offer->supplier_article === '00142023' && app()->bound('test.fail-row')) {
+                throw new \RuntimeException('row write failed');
+            }
+        });
+        app()->instance('test.fail-row', true);
+        Carbon::setTestNow('2026-12-09 07:00:00');
+        $this->accept($this->workbook($bFree));
+        $this->scheduled();
+        app()->forgetInstance('test.fail-row');
+        $this->assertSame('failed', $this->lastRun()->status);
+        $this->assertSame(['00142022' => 3, '00142023' => 5, '00142024' => 2], $this->stock());
+        $this->assertNull(SyncChistyBeregCommand::lastAppliedSha256());
+
+        // A uploaded again: its hash equals the last successful import, but a later run wrote data → apply A.
+        Carbon::setTestNow('2026-12-10 06:00:00');
+        $this->accept($aPath);
+        $output = $this->scheduled();
+        $this->assertStringNotContainsString('new_file=0', $output);
+        $this->assertStringContainsString('metric.chisty_bereg.offers=3', $output);
+        $this->assertSame('success', $this->lastRun()->status);
+        $this->assertSame($aFree, $this->stock());
+        $this->assertSame($a, SyncChistyBeregCommand::lastAppliedSha256());
+        $this->assertSame(SupplierPriceFileStatus::APPLIED, app(SupplierPriceFileStatus::class)->forSupplier($this->supplier)['state']);
+
+        // Repeating A: skipped, nothing written.
+        $before = SupplierProduct::query()->where('supplier_id', $this->supplier->id)->orderBy('id')->get()->map->getAttributes()->all();
+        Carbon::setTestNow('2026-12-11 06:00:00');
+        $this->assertStringContainsString('metric.chisty_bereg.new_file=0', $this->scheduled());
+        $this->assertSame('Этот файл уже применён', $this->lastRun()->context['skip_reason']);
+        $this->assertSame($before, SupplierProduct::query()->where('supplier_id', $this->supplier->id)->orderBy('id')->get()->map->getAttributes()->all());
+    }
+
+    public function test_a_run_that_may_have_written_blocks_the_skip_unless_it_provably_wrote_nothing(): void
+    {
+        Carbon::setTestNow('2026-12-09 06:00:00');
+        $a = $this->accept($this->workbook(14));
+        $this->scheduled();
+        $this->assertSame($a, SyncChistyBeregCommand::lastAppliedSha256());
+        $row = fn (array $attributes) => SupplierSyncRun::query()->create(['command' => SyncChistyBeregCommand::COMMAND, 'started_at' => now(), ...$attributes]);
+
+        // Provably nothing written: a skipped check and a dry run.
+        $row(['status' => 'skipped', 'finished_at' => now(), 'exit_code' => 0, 'context' => ['apply' => true, 'skip_reason' => 'Идёт другой прогон применения']]);
+        $row(['status' => 'success', 'finished_at' => now(), 'exit_code' => 0, 'context' => ['apply' => false]]);
+        $this->assertSame($a, SyncChistyBeregCommand::lastAppliedSha256());
+
+        // Cannot be excluded: an interrupted run, and an older row without the apply mark.
+        $interrupted = $row(['status' => 'running', 'context' => ['apply' => true]]);
+        $this->assertNull(SyncChistyBeregCommand::lastAppliedSha256());
+        $interrupted->delete();
+        $row(['status' => 'success', 'finished_at' => now(), 'exit_code' => 0, 'context' => []]);
+        $this->assertNull(SyncChistyBeregCommand::lastAppliedSha256());
     }
 }

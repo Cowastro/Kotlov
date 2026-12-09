@@ -165,6 +165,14 @@ class SupplierSyncJournalRecorder
         return true;
     }
 
+    /** The journal row of the run of this command in progress in this process, if any. */
+    public function activeRunId(string $command): ?int
+    {
+        $position = $this->findRunPosition($command);
+
+        return $position === null ? null : (int) $this->runs[$position]['run_id'];
+    }
+
     /** A scheduled check did not perform an import: do not scan or advance the journal baseline. */
     public function skip(string $command, string $reason): void
     {
@@ -436,7 +444,11 @@ class SupplierSyncJournalRecorder
     private function safeContext(InputInterface $input): array
     {
         $safe = [];
-        foreach (['sheet', 'brand', 'only-existing', 'only-linked', 'sync-retail-prices', 'apply'] as $name) {
+        // Whether a run applies is recorded either way, so a dry run is provably a run that wrote nothing.
+        if ($input->hasOption('apply')) {
+            $safe['apply'] = (bool) $input->getOption('apply');
+        }
+        foreach (['sheet', 'brand', 'only-existing', 'only-linked', 'sync-retail-prices'] as $name) {
             if ($input->hasOption($name)) {
                 $value = $input->getOption($name);
                 if ($value !== null && $value !== false && $value !== '') {

@@ -86,14 +86,28 @@ class SyncChistyBeregCommand extends Command
     }
 
     /**
-     * SHA-256 of the file of the last fully successful application: an applying run (context.apply) with
-     * status success and exit code 0. A dry run, a failed or a partial run (exit code 1) does not count.
+     * SHA-256 of the data the offers provably hold: the latest run that could have written is a fully
+     * successful application (context.apply, status success, exit code 0, archived source). Runs that
+     * provably wrote nothing — skipped checks and dry runs (context.apply = false) — are passed over. Any
+     * other later run (failed, partial, interrupted «running», or an older row without the apply mark) may
+     * have written part of another file, so there is no hash to skip by and the file is applied again.
      */
     public static function lastAppliedSha256(): ?string
     {
-        return SupplierSyncRun::query()->where('command', self::COMMAND)->where('status', 'success')->where('exit_code', 0)
-            ->whereNotNull('source_file_sha256')->orderByDesc('finished_at')->orderByDesc('id')->limit(50)->get(['context', 'source_file_sha256'])
-            ->first(fn (SupplierSyncRun $run): bool => ! empty(($run->context ?? [])['apply']))?->source_file_sha256;
+        $current = app(SupplierSyncJournalRecorder::class)->activeRunId(self::COMMAND);
+        $runs = SupplierSyncRun::query()->where('command', self::COMMAND)->where('status', '!=', 'skipped')
+            ->when($current, fn ($query) => $query->whereKeyNot($current))
+            ->orderByDesc('id')->limit(200)->get(['id', 'status', 'exit_code', 'context', 'source_file_sha256']);
+        foreach ($runs as $run) {
+            $apply = ($run->context ?? [])['apply'] ?? null;
+            if ($apply === false) {
+                continue; // a dry run writes nothing
+            }
+
+            return $apply === true && $run->status === 'success' && (int) $run->exit_code === 0 ? $run->source_file_sha256 : null;
+        }
+
+        return null;
     }
 
     private function noFile(): int
