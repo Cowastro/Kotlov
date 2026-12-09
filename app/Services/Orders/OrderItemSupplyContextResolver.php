@@ -10,6 +10,7 @@ use App\Models\OrderItem;
 use App\Models\ProductPurchasePriceSource;
 use App\Models\SupplierProduct;
 use App\Services\Integrations\OneCBridge\OneCStock;
+use Illuminate\Support\Carbon;
 use Illuminate\Support\Collection;
 
 class OrderItemSupplyContextResolver
@@ -319,6 +320,7 @@ class OrderItemSupplyContextResolver
             'source_label' => $source?->name,
             'integration_source_id' => $source?->id,
             'channel' => 'integration',
+            'integration_product_id' => $offer->id,
             'wholesale_price_label' => 'Оптовая цена с НДС',
             'price_tax_mode' => $offer->effectivePriceTaxMode(),
             'vat_rate' => $offer->effectiveVatRate(),
@@ -341,9 +343,15 @@ class OrderItemSupplyContextResolver
     /** @return array<string, mixed> */
     private function fromSupplierProduct(OrderItem $item, SupplierProduct $offer, int $candidateCount): array
     {
-        $available = $this->legacyAvailability($offer);
-        $quantity = $offer->stock_quantity !== null ? $this->stockQuantity((float) $offer->stock_quantity).' шт.' : null;
-        $label = match ($available) {
+        $missing = $offer->isMissingFromFeed();
+        // The integer column rounds a fractional «Свободно»; the file sync keeps the exact value and unit in stock_text.
+        $exact = $missing ? null : $offer->exactFileStock();
+        $stock = $missing ? null : ($exact['quantity'] ?? ($offer->stock_quantity !== null ? (float) $offer->stock_quantity : null));
+        $unit = $exact['unit'] ?? 'шт.';
+        // A row that left the supplier's file is not an explicit 0: unknown, to be clarified.
+        $available = $missing ? null : $this->legacyAvailability($offer, $stock);
+        $quantity = $stock !== null ? $this->stockQuantity($stock).' '.$unit : null;
+        $label = $missing ? 'Нет строки в последнем файле поставщика · уточнить' : match ($available) {
             true => $quantity ?? 'Есть в наличии по данным поставщика',
             false => 'Сейчас нет в наличии',
             default => $quantity !== null
@@ -360,10 +368,13 @@ class OrderItemSupplyContextResolver
             'source_label' => 'Старый канал поставщика',
             'integration_source_id' => null,
             'channel' => 'legacy',
+            'supplier_product_id' => $offer->id,
+            'supplier_article' => $offer->supplier_article,
+            'stock_unit' => $unit,
             'wholesale_price_label' => 'Закупочная цена · НДС не указан',
             'price_tax_mode' => 'unknown',
             'vat_rate' => null,
-            'stock_quantity' => $offer->stock_quantity !== null ? (float) $offer->stock_quantity : null,
+            'stock_quantity' => $stock,
             'stock_updated_at' => $offer->last_stock_synced_at
                 ?? $offer->last_synced_at
                 ?? $offer->updated_at,
@@ -526,8 +537,9 @@ class OrderItemSupplyContextResolver
     }
 
     /** A missing/faded confirmation is unknown, never evidence of zero stock. */
-    private function legacyAvailability(SupplierProduct $offer): ?bool
+    private function legacyAvailability(SupplierProduct $offer, ?float $quantity = null): ?bool
     {
+        $quantity ??= $offer->stock_quantity !== null ? (float) $offer->stock_quantity : null;
         if (! $offer->supplier?->is_active || ! $offer->supplier->usesLegacyChannel()) {
             return null;
         }
@@ -535,14 +547,14 @@ class OrderItemSupplyContextResolver
             return true;
         }
         $updatedAt = $offer->last_stock_synced_at ?? $offer->last_synced_at ?? $offer->updated_at;
-        if (! $updatedAt || $updatedAt->lt(now()->subHours(SupplierProduct::STALE_AFTER_HOURS)) || $offer->stock_quantity === null) {
+        if (! $updatedAt || $updatedAt->lt(now()->subHours(SupplierProduct::STALE_AFTER_HOURS)) || $quantity === null) {
             return null;
         }
-        if ((float) $offer->stock_quantity <= 0 && $offer->in_stock) {
-            return null; // Conflicting flags need clarification too.
+        if ($quantity <= 0 && $offer->in_stock) {
+            return null; // Conflicting flags (e.g. a fraction rounded to 0) need clarification too.
         }
 
-        return (float) $offer->stock_quantity > 0;
+        return $quantity > 0;
     }
 
     private function snapshotAvailability(OrderItem $item): ?bool
@@ -554,13 +566,73 @@ class OrderItemSupplyContextResolver
 
     public function currentAvailabilityForDisplay(OrderItem $item): array
     {
-        $check = $item->current_availability ?? [];
+        $check = $this->withNewerSupplierStock($item, $item->current_availability ?? []);
         if ($item->supply_channel === 'legacy' && ($check['is_available'] ?? null) === false && (float) ($check['stock_quantity'] ?? 0) > 0) {
             $check['is_available'] = null;
             $check['stock_label'] = 'По загрузке: '.$this->stockQuantity((float) $check['stock_quantity']).' шт. · наличие требует уточнения';
         }
 
         return $this->withOneCStock($item, $check);
+    }
+
+    /**
+     * A saved «Проверить наличие» result is a point-in-time check. When the same supplier's stock was updated
+     * after it, show the newer supplier data (read-only, nothing is saved) and keep the check's date as history.
+     */
+    private function withNewerSupplierStock(OrderItem $item, array $check): array
+    {
+        if ($check === [] || empty($check['supplier_id'])) {
+            return $check;
+        }
+        $item->loadMissing(['integrationProduct.source.supplier', 'supplierProduct.supplier', 'product.purchasePriceSources.supplier',
+            'product.integrationProducts.source.supplier.latestChannelTransition', 'product.supplierProducts.supplier.latestChannelTransition']);
+        if ($item->product?->manual_stock_management) {
+            return $check;
+        }
+        $live = $this->resolveCurrentSource($item);
+        $liveAt = $live['stock_updated_at'] ?? null;
+        $savedAt = $check['source_updated_at'] ?? $item->current_availability_checked_at;
+        if (! $liveAt || (int) ($live['supplier_id'] ?? 0) !== (int) $check['supplier_id']
+            || ($savedAt && ! Carbon::parse($liveAt)->gt(Carbon::parse($savedAt)))) {
+            return $check;
+        }
+        if (! $this->sameStockRow($item, $check, $live)) {
+            // Newer data exists, but not provably for the row that was checked: keep the check, say so.
+            return $check + ['newer_unconfirmed_row' => true, 'newer_source_updated_at' => Carbon::parse($liveAt)->toIso8601String()];
+        }
+
+        return array_replace($check, [
+            'source_label' => $live['source_label'] ?? $check['source_label'] ?? null,
+            'stock_quantity' => $live['stock_quantity'] ?? null,
+            'stock_label' => $live['stock_label'] ?? null,
+            'is_available' => $live['is_available'] ?? null,
+            'source_updated_at' => Carbon::parse($liveAt)->toIso8601String(),
+            'checked_source_updated_at' => $check['source_updated_at'] ?? null,
+            'newer_than_check' => true,
+        ]);
+    }
+
+    /**
+     * The newer data must be for the same row and channel the check was made on: same channel and offer id
+     * when the check recorded them; for older checks without them, only the offer the order line itself is bound to.
+     */
+    private function sameStockRow(OrderItem $item, array $check, array $live): bool
+    {
+        $channel = $live['channel'] ?? null;
+        $key = match ($channel) {
+            'legacy' => 'supplier_product_id',
+            'integration' => 'integration_product_id',
+            default => null,
+        };
+        if (! $key || empty($live[$key])) {
+            return false;
+        }
+        if (array_key_exists('channel', $check) || array_key_exists($key, $check)) {
+            return ($check['channel'] ?? null) === $channel && (int) ($check[$key] ?? 0) === (int) $live[$key];
+        }
+
+        return ($check['stock_source'] ?? null) === null
+            && (int) ($channel === 'legacy' ? $item->supplier_product_id : $item->integration_product_id) === (int) $live[$key];
     }
 
     /** Keep the captured purchasing source and price; own availability comes from the exact 1C link. */

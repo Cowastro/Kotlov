@@ -49,11 +49,14 @@ class SupplierSyncJournalRecorder
 
         $supplierCode = self::COMMAND_SUPPLIER_CODES[$command] ?? null;
         $supplierName = $supplierCode ? DB::table('suppliers')->where('code', $supplierCode)->value('name') : null;
+        $candidates = $this->sourceCandidates((string) $command, $input);
+        // The file the run starts with: a file replaced during the run must not be credited to it.
+        $startHash = $this->firstSourceHash($candidates);
         $run = SupplierSyncRun::query()->create([
             'command' => $command,
             'status' => 'running',
             'started_at' => now(),
-            'context' => $this->safeContext($input),
+            'context' => $this->safeContext($input) + ($startHash ? ['source_sha256_at_start' => $startHash] : []),
             'supplier_names' => $supplierName,
         ]);
 
@@ -62,7 +65,8 @@ class SupplierSyncJournalRecorder
             'run_id' => (int) $run->id,
             'supplier_name' => $supplierName,
             'started_at' => microtime(true),
-            'source_candidates' => $this->sourceCandidates((string) $command, $input),
+            'source_candidates' => $candidates,
+            'source_sha256_at_start' => $startHash,
         ];
     }
 
@@ -113,6 +117,12 @@ class SupplierSyncJournalRecorder
             ]);
 
             $run = SupplierSyncRun::query()->find($active['run_id']);
+            $endHash = $this->firstSourceHash($active['source_candidates']);
+            if ($run && ($active['source_sha256_at_start'] ?? null) && $endHash !== $active['source_sha256_at_start']) {
+                // Replaced during the run: which file was applied is not provable, so no source is attached.
+                $run->forceFill(['context' => [...($run->context ?? []), 'source_changed_during_run' => true]])->save();
+                $run = null;
+            }
             if ($run) {
                 try {
                     $this->sourceArchive->archiveFirst($run, $active['source_candidates']);
@@ -404,7 +414,7 @@ class SupplierSyncJournalRecorder
     private function safeContext(InputInterface $input): array
     {
         $safe = [];
-        foreach (['sheet', 'brand', 'only-existing', 'only-linked', 'sync-retail-prices'] as $name) {
+        foreach (['sheet', 'brand', 'only-existing', 'only-linked', 'sync-retail-prices', 'apply'] as $name) {
             if ($input->hasOption($name)) {
                 $value = $input->getOption($name);
                 if ($value !== null && $value !== false && $value !== '') {
@@ -414,6 +424,19 @@ class SupplierSyncJournalRecorder
         }
 
         return $safe;
+    }
+
+    private function firstSourceHash(array $candidates): ?string
+    {
+        foreach ($candidates as $candidate) {
+            if (is_string($candidate) && is_file($candidate) && is_readable($candidate)) {
+                $hash = hash_file('sha256', $candidate);
+
+                return is_string($hash) ? $hash : null;
+            }
+        }
+
+        return null;
     }
 
     /** @return array<int, string> */
