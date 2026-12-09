@@ -220,7 +220,8 @@ class AssistantIntakeReviewTest extends TestCase
         OneCReference::create(['kind' => 'counterparty', 'ref_key' => $key, 'description' => 'Fixture', 'inn' => '123456789', 'synced_at' => now()]);
         OneCReference::create(['kind' => 'order', 'ref_key' => 'bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb', 'description' => 'ONEC-SYNTH', 'code' => now()->format('Y-m-d\\TH:i:s'), 'data' => ['counterparty' => $key, 'items' => []], 'synced_at' => now()]);
         $this->startPilot();
-        $m = $this->incoming("Просим рассчитать:\nPUMP-50;2", ['crm_counterparty_id' => $buyer->id]);
+        $m = $this->incoming("Просим рассчитать:\nPUMP-50;2", ['crm_counterparty_id' => $buyer->id],
+            ['metadata' => ['attachments' => [['name' => 'unreadable.jpg', 'path' => 'crm-mail-attachments/missing.jpg']]]]);
         app(FiveMessagePilot::class)->process($this->actor);
         $r = CrmMailAssessment::sole()->payload['intake_review'];
         $this->assertTrue($r['blocked']);

@@ -58,6 +58,12 @@ final class AssistantIntakeReview
             'external' => ['status' => 'not_requested', 'results' => []],
             'existing_orders' => [], 'onec' => ['state' => 'identity_required', 'complete' => false],
             'evidence' => [], 'unp' => null, 'blocked' => false];
+        $knownUnp = $thread->counterparty?->unp;
+        $result['unp'] = preg_match('/^\d{9}$/D', (string) $knownUnp) ? $knownUnp : null;
+        $result = $this->checkExisting($result, $thread);
+        if ($result['blocked']) {
+            return $result;
+        }
         try {
             $sources = app(AssistantInput::class)->sources($message);
         } catch (\Throwable) {
@@ -95,24 +101,9 @@ final class AssistantIntakeReview
             $text .= "\n".$file['text'];
         }
         $result['unp'] = preg_match('/^\d{9}$/D', (string) $identity) ? $identity : null;
-        $result['existing_orders'] = $this->existing($thread, $result['unp']);
-        $result['blocked'] = (bool) $result['existing_orders'];
+        $result = $this->checkExisting($result, $thread);
         if ($result['blocked']) {
-            $result['question'] = 'Уже есть заказ этого контрагента. Сверьте позиции с менеджером, прежде чем готовить повторное предложение.';
-
             return $result;
-        }
-        $actor = User::find(DB::table('office_assistant_pilots')->where('id', 1)->value('actor_id'));
-        if ($result['unp'] && $actor) {
-            $result['onec'] = app(OneCInquiryDocuments::class)->preview($thread->id, [
-                'unp' => $result['unp'], 'from' => now()->subDays(30)->format('Y-m-d'), 'to' => now()->format('Y-m-d'),
-            ], $actor);
-            if ($result['onec']['rows']) {
-                $result['blocked'] = true;
-                $result['question'] = 'Найден документ в сохранённом срезе 1С. Сверьте строки, количество и актуальность с менеджером.';
-
-                return $result;
-            }
         }
         if (preg_match('/(?:шильдик|маркировк).{0,70}(?:не\s*чита|неразбор|не\s*вид)|(?:не\s*чита|неразбор).{0,70}(?:шильдик|маркировк)/isu', $text)) {
             $result['question'] = 'Пришлите чёткое фото шильдика или перепишите производителя, точную модель и параметры насоса. По нечитаемой маркировке совместимость и наличие определить нельзя.';
@@ -219,6 +210,31 @@ final class AssistantIntakeReview
             $result['draft'] = ['kind' => 'customer_mail', 'recipient' => $thread->participant_email, 'subject' => 'По вашему запросу',
                 'body' => "Здравствуйте!\nПо вашему запросу: ".$product->name.' ['.$sku.'] — '.$qty.' '.($product->unit ?: 'шт.').'.'.($price > 0 && $product->currency === 'BYN' && ! $product->requires_price_confirmation ? ' Предварительная цена — '.number_format($price, 2, ',', ' ').' BYN за единицу.' : ' Цену уточнит менеджер.')."\nНаличие на момент оформления и срок получения подтвердит менеджер.\n\nОтдел продаж KOTLOV.BY"];
             $result['question'] = 'Проверьте срок получения и фактическую доступность у рекомендованного поставщика перед отправкой.';
+        }
+
+        return $result;
+    }
+
+    private function checkExisting(array $result, CrmMailThread $thread): array
+    {
+        $result['existing_orders'] = $this->existing($thread, $result['unp']);
+        $result['blocked'] = (bool) $result['existing_orders'];
+        if ($result['blocked']) {
+            $result['question'] = 'Уже есть заказ этого контрагента. Сверьте позиции с менеджером, прежде чем готовить повторное предложение.';
+
+            return $result;
+        }
+        $actor = User::find(DB::table('office_assistant_pilots')->where('id', 1)->value('actor_id'));
+        if ($result['unp'] && $actor) {
+            $result['onec'] = app(OneCInquiryDocuments::class)->preview($thread->id, [
+                'unp' => $result['unp'], 'from' => now()->subDays(30)->format('Y-m-d'), 'to' => now()->format('Y-m-d'),
+            ], $actor);
+            if ($result['onec']['rows']) {
+                $result['blocked'] = true;
+                $result['question'] = 'Найден документ в сохранённом срезе 1С. Сверьте строки, количество и актуальность с менеджером.';
+
+                return $result;
+            }
         }
 
         return $result;
