@@ -361,11 +361,11 @@ class CrmMailThreadResource extends Resource
                             default => '#9ca3af',
                         };
 
-                        return new HtmlString('<span style="white-space:nowrap;font-weight:600;color:'.$color.'">'.e($record->replyWaitingLabel()).'</span>');
+                        return new HtmlString('<span style="white-space:normal;font-weight:600;color:'.$color.'">'.e($record->replyWaitingLabel()).'</span>');
                     })
                     ->tooltip(fn (CrmMailThread $record): string => ($record->assignedUser?->name ?: 'Ответственный не назначен')
                         .(! $record->trashed() && ! in_array($record->status, ['draft', 'closed', 'spam'], true) ? ' · Нажмите, чтобы назначить менеджера' : '')
-                        .($record->reply_waiting_since ? ' · Без ответа с '.$record->reply_waiting_since->timezone('Europe/Minsk')->format('d.m.Y H:i') : ''))
+                        .($record->reply_waiting_since ? ' · Нет исходящего в этой переписке после входящего от '.$record->reply_waiting_since->timezone('Europe/Minsk')->format('d.m.Y H:i') : ''))
                     ->limit(24)
                     ->width('7.5rem')
                     ->grow(false)
