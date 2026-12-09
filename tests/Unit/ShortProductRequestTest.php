@@ -29,6 +29,19 @@ class ShortProductRequestTest extends TestCase
         }
     }
 
+    public function test_single_list_marker_does_not_change_the_product_or_quantity(): void
+    {
+        foreach (['-', '- '] as $marker) {
+            $request = (new ShortProductRequest)->inspect($marker.'Реле потока CALEFFI 626 в количестве 1 шт.');
+            $this->assertNotNull($request);
+            $this->assertSame('Реле потока CALEFFI 626', $request['name']);
+            $this->assertSame(1.0, $request['quantity']);
+        }
+        foreach (['--Реле потока CALEFFI 626 в количестве 1 шт.', '-Не реле потока CALEFFI 626 в количестве 1 шт.', "-Реле потока CALEFFI 626 в количестве 1 шт.\n-Насос MODEL-50 — 2 шт."] as $ambiguous) {
+            $this->assertNull((new ShortProductRequest)->inspect($ambiguous));
+        }
+    }
+
     public function test_cyrillic_product_name_is_preserved_as_valid_unicode(): void
     {
         $request = (new ShortProductRequest)->inspect('Фильтр — 2 шт.');

@@ -14,7 +14,7 @@ final class ShortProductRequest
         if (mb_strlen($text) > 400 || preg_match('/прайс|price\s*list|остатк|рассылк|предлагаем|акци|скидк|сотруднич|дилер|в\s+наличии|отписаться|BYN|RUB|EUR|USD|цена|стоимость|УНП|IBAN|БИК|телефон|https?:|@|\+\d/iu', $text)) {
             return null;
         }
-        if (! preg_match('/^(?<name>(?:реле\s+потока|насос[\pL]*|клапан[\pL]*|затвор[\pL]*|кран[\pL]*|фильтр[\pL]*)\b[\pL\pN ._\/()"−-]{0,240}?)\s*(?:в\s+количестве\s*|[—–:;,-]|\R\s*(?:количество\s*:)?\s*)?\s*(?<quantity>\d+(?:[.,]\d+)?)\s*(?:шт\.?|штук[аи]?|pcs)\s*[.!?]?\s*$/iuD', trim($text), $m)) {
+        if (! preg_match('/^(?:-\h*)?(?<name>(?:реле\s+потока|насос[\pL]*|клапан[\pL]*|затвор[\pL]*|кран[\pL]*|фильтр[\pL]*)\b[\pL\pN ._\/()"−-]{0,240}?)\s*(?:в\s+количестве\s*|[—–:;,-]|\R\s*(?:количество\s*:)?\s*)?\s*(?<quantity>\d+(?:[.,]\d+)?)\s*(?:шт\.?|штук[аи]?|pcs)\s*[.!?]?\s*$/iuD', trim($text), $m)) {
             return null;
         }
         $quantity = (float) str_replace(',', '.', $m['quantity']);
