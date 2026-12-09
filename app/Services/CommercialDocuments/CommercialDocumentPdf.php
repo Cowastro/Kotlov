@@ -3,6 +3,7 @@
 namespace App\Services\CommercialDocuments;
 
 use App\Models\CommercialDocument;
+use App\Support\ProductCanonicalUrl;
 use chillerlan\QRCode\QRCode;
 use Dompdf\Dompdf;
 use Dompdf\Options;
@@ -13,13 +14,23 @@ class CommercialDocumentPdf
 {
     public function render(CommercialDocument $document): string
     {
-        $document->loadMissing(['items', 'manager', 'sourceDocument']);
+        $document->loadMissing(['items.product.category', 'manager', 'sourceDocument']);
         $portalLink = $document->portalLinks()
             ->whereNull('revoked_at')
             ->where('expires_at', '>', now())
             ->latest('id')
             ->first();
         $portalUrl = $portalLink ? app(CommercialDocumentPortal::class)->url($portalLink) : null;
+        $productCards = [];
+        if ($document->type === 'quote') {
+            foreach ($document->items as $item) {
+                $url = $item->product ? ProductCanonicalUrl::publicUrl($item->product) : null;
+                $qr = $url ? $this->qrDataUri($url) : null;
+                if ($qr) {
+                    $productCards[$item->id] = ['url' => $url, 'qr' => $qr];
+                }
+            }
+        }
         $options = new Options;
         $options->set('defaultFont', 'DejaVu Sans');
         $options->set('isRemoteEnabled', false);
@@ -31,6 +42,7 @@ class CommercialDocumentPdf
             'seller' => $this->sellerDetails($document),
             'logo' => $this->logoDataUri(),
             'amountWords' => $this->amountWords((float) $document->total),
+            'productCards' => $productCards,
             'portalUrl' => $portalUrl,
             'portalQr' => $portalUrl ? $this->qrDataUri($portalUrl) : null,
         ])->render(), 'UTF-8');
