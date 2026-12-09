@@ -5,6 +5,7 @@ namespace App\Services\Suppliers;
 use Carbon\CarbonImmutable;
 use Illuminate\Support\Facades\Storage;
 use PhpOffice\PhpSpreadsheet\IOFactory;
+use PhpOffice\PhpSpreadsheet\Reader\IReadFilter;
 use PhpOffice\PhpSpreadsheet\Shared\OLERead;
 
 /**
@@ -65,6 +66,45 @@ class ChistyBeregPriceList
         }
 
         return $rows;
+    }
+
+    /** Columns the import relies on: a file without one of them would silently write zeros. */
+    public const REQUIRED_COLUMNS = ['Код', 'Категория', 'Бренд', 'Номенклатура', 'Код производителя', 'Единица измерения', 'Остаток', 'Резерв', 'Свободно', 'Цена ОПТ с НДС, BYN', 'РРЦ с НДС, BYN'];
+
+    /**
+     * Schema check without loading the whole workbook: the header row of «Список» in its first rows.
+     * Returns the missing required columns (НДC with a Latin C counts as НДС); all of them when there is no such sheet.
+     *
+     * @return list<string>
+     */
+    public static function missingColumns(string $path): array
+    {
+        try {
+            $reader = IOFactory::createReaderForFile($path);
+            if (! in_array(self::SHEET, $reader->listWorksheetNames($path), true)) {
+                return self::REQUIRED_COLUMNS;
+            }
+            $reader->setReadDataOnly(true);
+            $reader->setLoadSheetsOnly([self::SHEET]);
+            $reader->setReadFilter(new class implements IReadFilter
+            {
+                public function readCell(string $columnAddress, int $row, string $worksheetName = ''): bool
+                {
+                    return $row <= 12;
+                }
+            });
+            $sheet = $reader->load($path)->getSheetByName(self::SHEET);
+        } catch (\Throwable) {
+            return self::REQUIRED_COLUMNS;
+        }
+        foreach ($sheet?->toArray(null, false, false, false) ?? [] as $cells) {
+            $cells = array_map(fn ($cell) => is_string($cell) ? str_replace('НДC', 'НДС', trim((string) preg_replace('/\s+/u', ' ', $cell))) : $cell, $cells);
+            if (in_array('Код', $cells, true) && in_array('Номенклатура', $cells, true)) {
+                return array_values(array_diff(self::REQUIRED_COLUMNS, $cells));
+            }
+        }
+
+        return self::REQUIRED_COLUMNS;
     }
 
     /**
