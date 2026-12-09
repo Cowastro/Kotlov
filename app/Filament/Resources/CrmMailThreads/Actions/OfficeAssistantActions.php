@@ -93,6 +93,38 @@ final class OfficeAssistantActions
             });
     }
 
+    public static function selectSupply(): Action
+    {
+        return Action::make('selectSupplierOffers')->label('Выбрать предложения')->icon('heroicon-o-check-circle')
+            ->visible(function (CrmMailThread $record): bool {
+                $case = OfficeAssistantCase::where('mail_thread_id', $record->id)->first();
+                return $case && auth()->user()?->isManager() && app(AssistantOwnership::class)->owned($case, $record)
+                    && $case->drafts()->where('kind', 'supplier_request')->where('version', $case->version)->count() > 1;
+            })
+            ->modalHeading('Выбранный комплект поставки — без отправки')
+            ->modalDescription('Выберите альтернативу целиком или несколько подтверждённых частей. Проверяется весь комплект; количество заказа не меняется.')
+            ->fillForm(function (CrmMailThread $record): array {
+                $case = OfficeAssistantCase::where('mail_thread_id', $record->id)->firstOrFail();
+                return ['version' => $case->version, 'evidence' => app(AppServicesOfficeAssistantSupplierOfferCoverage::class)->fingerprint($case), 'draft_ids' => $case->payload['selected_supplier_draft_ids'] ?? []];
+            })
+            ->schema([
+                Hidden::make('version')->required(), Hidden::make('evidence')->required(),
+                Select::make('draft_ids')->label('Предложения поставщиков')->multiple()->required()->options(function (CrmMailThread $record): array {
+                    $case = OfficeAssistantCase::where('mail_thread_id', $record->id)->firstOrFail();
+                    return $case->drafts()->where('version', $case->version)->where('kind', 'supplier_request')->where('state', 'sent')->get()->mapWithKeys(fn ($d) => [$d->id => 'Запрос №'.$d->id.' · '.($d->payload['recipient'] ?? 'без адресата').' · '.collect($case->payload['supplier_replies'][(string) $d->id]['confirmations'] ?? [])->sum('quantity').' шт. подтверждено'])->all();
+                }),
+            ])->modalSubmitActionLabel('Проверить выбранный комплект')
+            ->action(function (CrmMailThread $record, array $data): void {
+                $case = OfficeAssistantCase::where('mail_thread_id', $record->id)->firstOrFail();
+                try {
+                    app(AssistantWorkflow::class)->selectSupplierOffers($case->id, (int) $data['version'], $data['evidence'], $data['draft_ids'], auth()->user());
+                    Notification::make()->success()->title('Комплект проверен. Внутренние черновики готовы к проверке')->send();
+                } catch (RuntimeException $e) {
+                    Notification::make()->warning()->title('Комплект не выбран')->body($e->getMessage())->send();
+                }
+            });
+    }
+
     public static function review(): Action
     {
         return Action::make('reviewVirtualAssistant')->label('Проверить подготовленное')->icon('heroicon-o-document-check')

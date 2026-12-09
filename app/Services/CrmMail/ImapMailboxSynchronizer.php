@@ -120,10 +120,11 @@ class ImapMailboxSynchronizer
                 $hasSpamHeaders = ! $isBlockedDomain && ! $isBlockedSender && ! $inReplyTo
                     && $this->hasSpamHeaders((string) @imap_fetchheader($imap, $messageNumber), $fromEmail);
 
+                $supplierEnvelope = app(\App\Services\OfficeAssistant\SupplierReplyLink::class)->inspect(new CrmMailMessage(['mailbox_id' => $mailbox->id, 'from_email' => $fromEmail, 'in_reply_to' => $inReplyTo, 'subject' => $subject, 'text_body' => $bodies['text'], 'metadata' => ['references' => $header->references ?? null]]));
                 $meaning = null;
                 if (config('mail_intent.enabled') && ! $mailbox->isPersonal() && ! $mailbox->isServiceMailbox() && ! $isBlockedDomain && ! $isBlockedSender) {
                     $previous = $this->threadResolver->resolve($mailbox, $fromEmail, null, $inReplyTo, $subject, $header->references ?? null);
-                    $candidate = new CrmMailMessage(['thread_id' => $previous?->id, 'mailbox_id' => $mailbox->id, 'direction' => 'incoming', 'from_email' => $fromEmail, 'subject' => $subject, 'text_body' => $bodies['text'], 'html_body' => $bodies['html'], 'received_at' => $this->parseDate($header->date ?? null, $header->udate ?? null), 'in_reply_to' => $inReplyTo, 'metadata' => ['attachments' => $attachments]]);
+                    $candidate = new CrmMailMessage(['thread_id' => $previous?->id, 'mailbox_id' => $mailbox->id, 'direction' => 'incoming', 'from_email' => $fromEmail, 'subject' => $subject, 'text_body' => $bodies['text'], 'html_body' => $bodies['html'], 'received_at' => $this->parseDate($header->date ?? null, $header->udate ?? null), 'in_reply_to' => $inReplyTo, 'metadata' => ['attachments' => $attachments, 'references' => $header->references ?? null]]);
                     $meaning = app(MailMeaning::class)->inspect($candidate);
                     $meaning['source_was_closed'] = $previous && $previous->status === 'closed';
                 }
@@ -142,7 +143,7 @@ class ImapMailboxSynchronizer
                     [$counterparty, $contact] = $this->leadMatcher->resolve(
                         $fromEmail,
                         $fromName,
-                        $mailbox->create_leads && ! $hasSpamHeaders && (! $meaning || $meaning['category'] === 'customer_request'),
+                        $mailbox->create_leads && ! $supplierEnvelope['candidate_thread_ids'] && ! $hasSpamHeaders && (! $meaning || $meaning['category'] === 'customer_request'),
                     );
                 }
                 $isAutomaticSpam = $isBlockedDomain || ($hasSpamHeaders && ! $counterparty && ! $contact);
@@ -150,7 +151,7 @@ class ImapMailboxSynchronizer
 
                 $message = DB::transaction(function () use (
                     $mailbox, $uid, $header, $fromEmail, $fromName, $subject, $messageId,
-                    $inReplyTo, $bodies, $attachments, $counterparty, $contact, $isSpam, $isAutomaticSpam, $meaning
+                    $inReplyTo, $bodies, $attachments, $counterparty, $contact, $isSpam, $isAutomaticSpam, $meaning, $supplierEnvelope
                 ): CrmMailMessage {
                     // Serialize persistence for one mailbox and repeat the identity
                     // check under the lock. This closes the race between two manual or
@@ -175,9 +176,11 @@ class ImapMailboxSynchronizer
                         $header->references ?? null,
                     );
 
+                    $supplierLink = app(\App\Services\OfficeAssistant\SupplierReplyLink::class)->inspect(new CrmMailMessage(['thread_id' => $thread?->id, 'mailbox_id' => $mailbox->id, 'from_email' => $fromEmail, 'in_reply_to' => $inReplyTo, 'subject' => $subject, 'text_body' => $bodies['text'], 'metadata' => ['references' => $header->references ?? null]]));
+
                     if (($meaning['category'] ?? null) === 'supplier_reply' && ($meaning['reply_thread_id'] ?? null)) {
                         $linkedReply = CrmMailThread::whereKey($meaning['reply_thread_id'])->where('mailbox_id', $mailbox->id)->whereHas('mailbox', fn ($q) => $q->where('is_enabled', true)->whereDoesntHave('users'))->first();
-                        if ($linkedReply) {
+                        if ($linkedReply && (! \App\Models\OfficeAssistantDraft::where('kind', 'supplier_request')->where('mail_thread_id', $linkedReply->id)->exists() || (int) $thread?->id === (int) $linkedReply->id)) {
                             $thread = $linkedReply;
                         }
                     }
@@ -189,9 +192,9 @@ class ImapMailboxSynchronizer
                     );
 
                     if (! $thread) {
-                        $ambiguousSubject = ! $isAutomaticSpam && $this->threadResolver->hasAmbiguousSubject(
+                        $ambiguousSubject = ! $isAutomaticSpam && ($supplierEnvelope['candidate_thread_ids'] || $this->threadResolver->hasAmbiguousSubject(
                             $mailbox, $fromEmail, $counterparty?->id, $subject,
-                        );
+                        ));
                         $thread = CrmMailThread::withTrashed()->firstOrCreate(
                             [
                                 'mailbox_id' => $mailbox->id,
@@ -207,7 +210,7 @@ class ImapMailboxSynchronizer
                                 'participant_name' => $fromName,
                                 'participant_email' => $fromEmail,
                                 'assigned_user_id' => $previousClientThread?->assigned_user_id,
-                                'sales_stage' => $isSpam || ($meaning && $meaning['category'] !== 'customer_request') ? null : 'new_inquiry',
+                                'sales_stage' => $supplierEnvelope['candidate_thread_ids'] || $isSpam || ($meaning && $meaning['category'] !== 'customer_request') ? null : 'new_inquiry',
                                 'manager_note' => $ambiguousSubject
                                     ? 'Письмо с общей темой нескольких запросов. Связь с конкретным письмом не определена: проверьте, к какой закупке оно относится.'
                                     : null,
@@ -243,6 +246,8 @@ class ImapMailboxSynchronizer
                         'received_at' => $receivedAt,
                         'metadata' => [
                             'size' => $header->Size ?? null,
+                            'references' => $header->references ?? null,
+                            'supplier_link_review' => $supplierLink,
                             'attachments' => $attachments,
                             'attachments_scanned_at' => now()->toIso8601String(),
                             'closed_prior_to_ingest' => (bool) ($meaning['source_was_closed'] ?? false),

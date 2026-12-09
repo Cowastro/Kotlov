@@ -88,6 +88,7 @@ class ViewCrmMailThread extends ViewRecord
             OfficeAssistantActions::reviewMeaning(),
             OfficeAssistantActions::start()->extraAttributes(['class' => 'crm-thread-action crm-thread-action--assistant']),
             OfficeAssistantActions::reanalyse()->extraAttributes(['class' => 'crm-thread-action crm-thread-action--assistant']),
+            OfficeAssistantActions::selectSupply()->extraAttributes(['class' => 'crm-thread-action crm-thread-action--assistant']),
             OfficeAssistantActions::review()->extraAttributes(['class' => 'crm-thread-action crm-thread-action--assistant']),
             Action::make('reservationDesk')->label('К резервам')->icon('heroicon-o-archive-box')->color('gray')
                 ->url(fn (): string => SupplierReservations::getUrl())

@@ -5,6 +5,8 @@ namespace App\Services\CrmMail;
 use App\Models\CrmMailbox;
 use App\Models\CrmMailMessage;
 use App\Models\CrmMailThread;
+use App\Models\OfficeAssistantDraft;
+use App\Services\OfficeAssistant\SupplierReplyLink;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Collection;
 
@@ -25,6 +27,10 @@ class CrmMailThreadResolver
             ...array_reverse($referenceIds),
         ]));
 
+        $supplierLink = app(SupplierReplyLink::class)->inspect(new CrmMailMessage(['mailbox_id' => $mailbox->id, 'from_email' => $participantEmail, 'in_reply_to' => $inReplyTo, 'subject' => $subject, 'metadata' => ['references' => $references]]));
+        if (count($supplierLink['candidate_thread_ids']) > 1) {
+            return null;
+        }
         foreach ($parentIds as $parentId) {
             $message = CrmMailMessage::query()
                 ->where('mailbox_id', $mailbox->id)
@@ -50,7 +56,8 @@ class CrmMailThreadResolver
 
     public function hasAmbiguousSubject(CrmMailbox $mailbox, string $email, ?int $counterpartyId, string $subject): bool
     {
-        return $this->subjectMatches($mailbox, $email, $counterpartyId, $subject)->count() > 1;
+        return $this->subjectMatches($mailbox, $email, $counterpartyId, $subject)->count() > 1
+            || CrmMailThread::where('mailbox_id', $mailbox->id)->whereRaw('LOWER(participant_email) = ?', [mb_strtolower(trim($email))])->whereIn('id', OfficeAssistantDraft::where('kind', 'supplier_request')->whereNotNull('mail_thread_id')->select('mail_thread_id'))->exists();
     }
 
     private function subjectMatches(CrmMailbox $mailbox, string $email, ?int $counterpartyId, string $subject): Collection
@@ -78,6 +85,7 @@ class CrmMailThreadResolver
         return CrmMailThread::query()
             ->where('mailbox_id', $mailbox->id)
             ->where('status', '!=', 'spam')
+            ->whereNotIn('id', OfficeAssistantDraft::where('kind', 'supplier_request')->whereNotNull('mail_thread_id')->select('mail_thread_id'))
             ->where(function (Builder $query) use ($counterpartyId, $email): void {
                 if ($counterpartyId) {
                     $query->where('crm_counterparty_id', $counterpartyId);

@@ -507,7 +507,8 @@ class OfficeAssistantTest extends TestCase
         [$case,$mail] = $this->supplierRequest();
         $reply = $this->message($mail, 'SKU-001;2;40;BYN с НДС;'.now()->addDay()->toDateString().';подтверждено', ['from_email' => 'wrong@example.test', 'in_reply_to' => 'request-fixture@example.test']);
         app(AssistantWorkflow::class)->message($reply->id);
-        $this->assertSame('waiting_supplier', $case->fresh()->state);
+        $this->assertSame('manager_decision', $case->fresh()->state);
+        $this->assertSame('reply_link_requires_review', array_values($case->fresh()->payload['supplier_replies'])[0]['decisions'][0]['reason']);
         $this->assertSame(1, $case->drafts()->count());
     }
 
