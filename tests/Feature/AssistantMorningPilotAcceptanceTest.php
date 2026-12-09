@@ -116,6 +116,22 @@ class AssistantMorningPilotAcceptanceTest extends TestCase
         $this->assertSame($assessments, DB::table('crm_mail_assessments')->count());
     }
 
+    public function test_only_the_exact_21vek_domain_and_its_subdomains_are_excluded(): void
+    {
+        $this->artisan('crm:assistant-pilot', ['--prepare' => true, '--actor' => $this->actor->id])->assertSuccessful();
+        $this->travel(1)->minutes();
+        $exact = $this->incoming('Уведомление о заказе', ' Orders@21VEK.by ');
+        $sub = $this->incoming('Уведомление о заказе', 'noreply@mail.21vek.by');
+        $lookalike = $this->incoming('Нужны 2 штуки: термометр AFRISO 63802.', 'client@my21vek.by');
+        $lookalikeSub = $this->incoming('Нужны 2 штуки: термометр AFRISO 63802.', 'client@shop.not21vek.by');
+
+        $this->assertSame(2, app(\App\Services\OfficeAssistant\FiveMessagePilot::class)->process($this->actor));
+        $taken = DB::table('office_assistant_pilot_entries')->pluck('message_id')->map(fn ($id) => (int) $id)->sort()->values()->all();
+        $this->assertSame([$lookalike->id, $lookalikeSub->id], $taken);
+        $this->assertDatabaseMissing('crm_mail_assessments', ['message_id' => $exact->id]);
+        $this->assertDatabaseMissing('crm_mail_assessments', ['message_id' => $sub->id]);
+    }
+
     public function test_process_refuses_without_global_pause(): void
     {
         $this->artisan('crm:assistant-pilot', ['--prepare' => true, '--actor' => $this->actor->id])->assertSuccessful();
