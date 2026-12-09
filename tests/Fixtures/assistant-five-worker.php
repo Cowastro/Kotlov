@@ -57,6 +57,15 @@ if (($argv[2] ?? '') === 'seed') {
         usleep(10000);
     }
     echo json_encode(['processed' => app(FiveMessagePilot::class)->process($actor)]);
+} elseif (($argv[2] ?? '') === 'move') {
+    while (microtime(true) < (float) ($argv[3] ?? 0)) {
+        usleep(10000);
+    }
+    try {
+        echo json_encode(['moved' => app(FiveMessagePilot::class)->moveBoundary($actor, true)['applied']]);
+    } catch (RuntimeException $e) {
+        echo json_encode(['moved' => false, 'refused' => true]);
+    }
 } else {
-    echo json_encode(['used' => (int) DB::table('office_assistant_pilots')->value('used_count'), 'slots' => DB::table('office_assistant_pilot_entries')->orderBy('slot')->pluck('slot')->map(fn ($x) => (int) $x)->all(), 'unique_messages' => DB::table('office_assistant_pilot_entries')->distinct()->count('message_id'), 'assessments' => CrmMailAssessment::count(), 'cases' => OfficeAssistantCase::count(), 'running' => app(AssistantOwnership::class)->running()]);
+    echo json_encode(['used' => (int) DB::table('office_assistant_pilots')->value('used_count'), 'slots' => DB::table('office_assistant_pilot_entries')->orderBy('slot')->pluck('slot')->map(fn ($x) => (int) $x)->all(), 'unique_messages' => DB::table('office_assistant_pilot_entries')->distinct()->count('message_id'), 'assessments' => CrmMailAssessment::count(), 'cases' => OfficeAssistantCase::count(), 'running' => app(AssistantOwnership::class)->running(), 'after_message_id' => (int) DB::table('office_assistant_pilots')->value('after_message_id'), 'max_message_id' => (int) CrmMailMessage::max('id'), 'min_entry_message_id' => (int) DB::table('office_assistant_pilot_entries')->min('message_id')]);
 }
