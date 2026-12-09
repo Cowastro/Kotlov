@@ -117,7 +117,10 @@ class SupplierSyncJournalRecorder
             ]);
 
             $run = SupplierSyncRun::query()->find($active['run_id']);
-            $endHash = $this->firstSourceHash($active['source_candidates']);
+            if (! empty($active['source_attached'])) {
+                $run = null; // the imported copy is already archived with its own hash
+            }
+            $endHash = $run ? $this->firstSourceHash($active['source_candidates']) : null;
             if ($run && ($active['source_sha256_at_start'] ?? null) && $endHash !== $active['source_sha256_at_start']) {
                 // Replaced during the run: which file was applied is not provable, so no source is attached.
                 $run->forceFill(['context' => [...($run->context ?? []), 'source_changed_during_run' => true]])->save();
@@ -141,6 +144,41 @@ class SupplierSyncJournalRecorder
                 'updated_at' => now(),
             ]);
         }
+    }
+
+    /**
+     * The command imports from an immutable copy: archive exactly those bytes now, so the run's
+     * source_file_sha256 is the hash of the imported data, whatever happens to the uploaded file meanwhile.
+     */
+    public function attachSource(string $command, string $path, ?string $originalName = null): bool
+    {
+        $position = $this->findRunPosition($command);
+        if ($position === null || ! $this->tablesExist()) {
+            return false;
+        }
+        $run = SupplierSyncRun::query()->find($this->runs[$position]['run_id']);
+        if (! $run || ! $this->sourceArchive->archive($run, $path, $originalName)) {
+            return false;
+        }
+        $this->runs[$position]['source_attached'] = true;
+
+        return true;
+    }
+
+    /** Add facts the command established (e.g. the price date) to the context of its run in progress. */
+    public function annotate(string $command, array $facts): void
+    {
+        $id = $this->activeRunId($command);
+        $run = $id && $this->tablesExist() ? SupplierSyncRun::query()->find($id) : null;
+        $run?->forceFill(['context' => [...($run->context ?? []), ...array_filter($facts, fn ($value) => $value !== null)]])->save();
+    }
+
+    /** The journal row of the run of this command in progress in this process, if any. */
+    public function activeRunId(string $command): ?int
+    {
+        $position = $this->findRunPosition($command);
+
+        return $position === null ? null : (int) $this->runs[$position]['run_id'];
     }
 
     /** A scheduled check did not perform an import: do not scan or advance the journal baseline. */
@@ -414,7 +452,11 @@ class SupplierSyncJournalRecorder
     private function safeContext(InputInterface $input): array
     {
         $safe = [];
-        foreach (['sheet', 'brand', 'only-existing', 'only-linked', 'sync-retail-prices', 'apply'] as $name) {
+        // Whether a run applies is recorded either way, so a dry run is provably a run that wrote nothing.
+        if ($input->hasOption('apply')) {
+            $safe['apply'] = (bool) $input->getOption('apply');
+        }
+        foreach (['sheet', 'brand', 'only-existing', 'only-linked', 'sync-retail-prices'] as $name) {
             if ($input->hasOption($name)) {
                 $value = $input->getOption($name);
                 if ($value !== null && $value !== false && $value !== '') {

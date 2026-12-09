@@ -2,20 +2,27 @@
 
 namespace Tests\Feature;
 
+use App\Console\Commands\SyncChistyBeregCommand;
 use App\Filament\Resources\Suppliers\Pages\ViewSupplier;
+use App\Filament\Resources\Suppliers\RelationManagers\SupplierProductsRelationManager;
 use App\Models\Brand;
 use App\Models\Category;
 use App\Models\Product;
 use App\Models\Supplier;
 use App\Models\SupplierProduct;
+use App\Models\SupplierSyncRun;
 use App\Models\User;
 use App\Services\Suppliers\ChistyBeregPriceList;
+use App\Services\SupplierSyncJournalRecorder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Storage;
 use Livewire\Livewire;
 use PhpOffice\PhpSpreadsheet\Spreadsheet;
 use PhpOffice\PhpSpreadsheet\Writer\Xls;
+use Symfony\Component\Console\Input\ArrayInput;
+use Symfony\Component\Console\Input\InputDefinition;
+use Symfony\Component\Console\Input\InputOption;
 use Tests\TestCase;
 
 class SyncChistyBeregCommandTest extends TestCase
@@ -105,15 +112,23 @@ class SyncChistyBeregCommandTest extends TestCase
         @unlink($path);
 
         $this->assertNotNull(ChistyBeregPriceList::storedPath());
+        // --if-new reads the journal of applied files: run it inside the journal as `php artisan` does.
+        // The journal was confirmed once by the operator (a proven application of an earlier price).
+        SupplierSyncRun::query()->create(['command' => 'supplier:sync-chisty-bereg', 'status' => 'success', 'exit_code' => 0,
+            'started_at' => '2026-12-01 06:00:00', 'finished_at' => '2026-12-01 06:01:00', 'context' => ['apply' => true, 'price_date' => '2026-12-01T03:28:00+00:00']]);
+        $journal = app(SupplierSyncJournalRecorder::class);
+        $input = new ArrayInput(['--apply' => true], new InputDefinition([new InputOption('apply')]));
+        $journal->start('supplier:sync-chisty-bereg', $input);
         $this->artisan('supplier:sync-chisty-bereg', ['--apply' => true, '--if-new' => true])->expectsOutputToContain('metric.chisty_bereg.offers=1')->assertSuccessful();
+        $journal->finish('supplier:sync-chisty-bereg', 0);
         $this->artisan('supplier:sync-chisty-bereg', ['--apply' => true, '--if-new' => true])->expectsOutputToContain('metric.chisty_bereg.new_file=0')->assertSuccessful();
     }
 
     public function test_the_one_card_of_the_brand_with_the_same_model_is_suggested_not_linked(): void
     {
         $this->assertSame(
-            \App\Console\Commands\SyncChistyBeregCommand::modelKey('Насос циркуляционный IMP Pumps GHN 25/60-180', 'imppumps'),
-            \App\Console\Commands\SyncChistyBeregCommand::modelKey('Циркуляционный насос IMP PUMPS GHN 25/60-180', 'imppumps'),
+            SyncChistyBeregCommand::modelKey('Насос циркуляционный IMP Pumps GHN 25/60-180', 'imppumps'),
+            SyncChistyBeregCommand::modelKey('Циркуляционный насос IMP PUMPS GHN 25/60-180', 'imppumps'),
         );
         $category = Category::query()->create(['name' => 'Насосы', 'slug' => 'tsirkulyatsionnyie', 'is_active' => true]);
         $imp = Brand::query()->create(['name' => 'IMP Pumps', 'slug' => 'imp-pumps-cb', 'is_active' => true]);
@@ -134,7 +149,7 @@ class SyncChistyBeregCommandTest extends TestCase
         $admin = User::factory()->create(['role' => 'admin', 'is_active' => true]);
         $supplier = Supplier::query()->where('code', 'chisty_bereg')->firstOrFail();
         Livewire::actingAs($admin)
-            ->test(\App\Filament\Resources\Suppliers\RelationManagers\SupplierProductsRelationManager::class, ['ownerRecord' => $supplier, 'pageClass' => ViewSupplier::class])
+            ->test(SupplierProductsRelationManager::class, ['ownerRecord' => $supplier, 'pageClass' => ViewSupplier::class])
             ->filterTable('match_status', 'suggested')
             ->assertCanSeeTableRecords([$offer])
             ->callTableAction('confirmSuggestion', $offer);
