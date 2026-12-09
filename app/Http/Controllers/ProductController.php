@@ -24,11 +24,12 @@ use App\Support\Catalog\HouseholdPumpFacts;
 use App\Support\Catalog\PumpCatalog;
 use App\Support\Catalog\RadiatorCatalog;
 use App\Support\Catalog\WaterHeaterCatalog;
+use App\Support\ProductCanonicalUrl;
 use Illuminate\Support\Facades\Log;
 
 class ProductController extends Controller
 {
-    private const CANONICAL_BASE = 'https://kotlov.by';
+    private const CANONICAL_BASE = ProductCanonicalUrl::BASE;
 
     public function show(string $category, string $productOrSubcategory, ?string $product = null)
     {
@@ -82,7 +83,7 @@ class ProductController extends Controller
             abort(404);
         }
 
-        $canonicalPath = '/'.$productCategory->slug.'/'.$product->slug;
+        $canonicalPath = ProductCanonicalUrl::path($product);
         $currentPath = '/'.trim(request()->path(), '/');
 
         if ($currentPath !== $canonicalPath && ! request()->attributes->get('allow_single_slug_product')) {
@@ -276,7 +277,7 @@ class ProductController extends Controller
         // Product data is shared by all city subdomains. The primary-domain
         // canonical prevents every city host from competing with the same card.
         $canonicalBase = self::CANONICAL_BASE;
-        $canonical = $canonicalBase.'/'.$productCategory->slug.'/'.$product->slug;
+        $canonical = $canonicalBase.$canonicalPath;
 
         $firstImage = $product->imageUrl(0);
         $ogImageRaw = $firstImage ?: asset('img/og/kotlov-default.jpg');

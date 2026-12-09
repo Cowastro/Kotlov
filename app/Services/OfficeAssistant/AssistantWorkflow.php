@@ -3,6 +3,7 @@
 namespace App\Services\OfficeAssistant;
 
 use App\Jobs\OfficeAssistant\ProcessAssistantMessage;
+use App\Models\CrmMailAssessment;
 use App\Models\CrmMailMessage;
 use App\Models\CrmMailThread;
 use App\Models\OfficeAssistantCase;
@@ -86,10 +87,59 @@ final class AssistantWorkflow
         if ($header->direction !== 'incoming') {
             return;
         }
-        $case = $this->ownership->claim($header->thread_id);
-        if ($case) {
-            $this->prepare($case->id, CrmMailMessage::findOrFail($messageId));
+        $priorCase = OfficeAssistantCase::where('mail_thread_id', $header->thread_id)->first();
+        if ($priorCase && ($priorCase->processed_message_id ?? 0) >= $messageId) {
+            return;
         }
+        $intake = app(AssistantIntakeReview::class);
+        if ($intake->enabled()) {
+            $owner = $source->fresh()->assigned_user_id;
+            $assistantId = User::where('service_key', AssistantOwnership::SERVICE_KEY)->value('id');
+            if ($owner && (int) $owner !== (int) $assistantId && (int) $owner !== (int) config('office_assistant.former_manager_id')) {
+                return;
+            }
+        }
+        $review = $intake->enabled() ? $intake->inspect(CrmMailMessage::findOrFail($messageId)) : null;
+        if ($review) {
+            $assessment = CrmMailAssessment::where('message_id', $messageId)->firstOrFail();
+            $assessment->update(['payload' => array_replace($assessment->payload, ['intake_review' => $review])]);
+            if ($review['blocked']) {
+                return;
+            }
+        }
+        $case = $this->ownership->claim($header->thread_id, $review['unp'] ?? null);
+        if ($case) {
+            if ($review) {
+                $this->prepareIntake($case->id, CrmMailMessage::findOrFail($messageId), $review);
+            } else {
+                $this->prepare($case->id, CrmMailMessage::findOrFail($messageId));
+            }
+        }
+    }
+
+    /** Only the existing local five-message trial may enter this draft-only path. */
+    private function prepareIntake(int $caseId, CrmMailMessage $message, array $review): void
+    {
+        DB::transaction(function () use ($caseId, $message, $review) {
+            $case = OfficeAssistantCase::findOrFail($caseId);
+            $thread = CrmMailThread::withTrashed()->lockForUpdate()->findOrFail($case->mail_thread_id);
+            $case = OfficeAssistantCase::lockForUpdate()->findOrFail($caseId);
+            if (! app(AssistantIntakeReview::class)->enabled() || ! $this->mayPrepare($case, $thread, $message, null)
+                || ! $message->isLatestInThread() || app(AssistantIntakeReview::class)->existing($thread, $review['unp'])) {
+                return;
+            }
+            $version = $case->processed_message_id ? $case->version + 1 : $case->version;
+            $case->drafts()->whereIn('state', ['review', 'mail_draft'])->update(['state' => 'superseded']);
+            $case->update(['version' => $version, 'processed_message_id' => $message->id,
+                'input_hash' => hash('sha256', $message->text_body ?? ''), 'attempts' => $case->attempts + 1,
+                'state' => $review['draft']['kind'] === 'supplier_request' ? 'supplier_review' : 'manager_decision',
+                'payload' => ['intake_review' => $review, 'documents' => $review['documents'], 'review_questions' => []],
+                'last_error' => null, 'next_control_at' => now()->addDay()]);
+            DB::table('crm_mail_threads')->where('id', $thread->id)->where('assigned_user_id', $case->assistant_id)
+                ->update(['follow_up_note' => $review['question'], 'next_follow_up_at' => now()->addDay(), 'updated_at' => now()]);
+            $this->draft($case, 'intake', $review['draft']['kind'], $review['draft']);
+            $this->event($case, 'input:'.$case->id.':'.$message->id, 'intake_prepared', ['message_id' => $message->id, 'version' => $version]);
+        }, 3);
     }
 
     public function start(int $threadId, User $actor): ?OfficeAssistantCase

@@ -35,7 +35,8 @@
     <div class="flex items-start gap-3 rounded-xl bg-danger-50 px-4 py-3 text-danger-900 ring-1 ring-danger-200 dark:bg-danger-950/30 dark:text-danger-200 dark:ring-danger-800">
         <x-filament::icon icon="heroicon-o-exclamation-circle" class="mt-0.5 h-5 w-5 shrink-0" />
         <div class="min-w-0">
-            <p class="font-semibold">КП разрешено без подтверждённой входной цены</p>
+            <p class="font-semibold">Перед отправкой проверьте входную цену</p>
+            <p class="mt-1 text-sm">Предупреждение не блокирует подготовку КП. Решение об отправке принимает менеджер.</p>
             <ul class="mt-1.5 list-disc space-y-1 ps-5 text-sm">
                 @foreach($warnings as $warning)
                     <li>{{ $warning }}</li>

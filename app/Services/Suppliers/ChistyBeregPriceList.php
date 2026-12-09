@@ -2,8 +2,10 @@
 
 namespace App\Services\Suppliers;
 
+use Carbon\CarbonImmutable;
 use Illuminate\Support\Facades\Storage;
 use PhpOffice\PhpSpreadsheet\IOFactory;
+use PhpOffice\PhpSpreadsheet\Shared\OLERead;
 
 /**
  * «Остатки и цены Чистого берега на ДДММГГГГ.xls» — sent every morning. The flat sheet «Список»:
@@ -63,6 +65,75 @@ class ChistyBeregPriceList
         }
 
         return $rows;
+    }
+
+    /**
+     * When the supplier's system produced the file: the «last saved» (else «created») time the 1C export
+     * writes into the workbook's own properties (OLE SummaryInformation for .xls, docProps/core.xml for .xlsx).
+     * Upload and file-system times are not the price date. Null when the file carries no such time or it is
+     * implausible (before 2020 or more than a day ahead): such a file must not be applied automatically.
+     */
+    public static function priceDate(string $path): ?CarbonImmutable
+    {
+        try {
+            $head = (string) @file_get_contents($path, false, null, 0, 8);
+            $date = match (true) {
+                $head === hex2bin('d0cf11e0a1b11ae1') => self::oleSavedAt($path), // OLE compound file (.xls)
+                str_starts_with($head, hex2bin('504b0304')) => self::xlsxSavedAt($path), // zip (.xlsx)
+                default => null,
+            };
+        } catch (\Throwable) {
+            $date = null;
+        }
+        if ($date && ($date->year < 2020 || $date->gt(CarbonImmutable::now()->addDay()))) {
+            $date = null;
+        }
+
+        return $date;
+    }
+
+    private static function oleSavedAt(string $path): ?CarbonImmutable
+    {
+        $ole = new OLERead;
+        $ole->read($path);
+        $stream = $ole->summaryInformation === null ? null : $ole->getStream($ole->summaryInformation);
+        if (! $stream || strlen($stream) < 48) {
+            return null;
+        }
+        $u32 = fn (int $at): int => $at + 4 <= strlen($stream) ? unpack('V', substr($stream, $at, 4))[1] : 0;
+        $section = $u32(44);
+        $count = $u32($section + 4);
+        $times = [];
+        for ($i = 0; $i < min($count, 64); $i++) {
+            $id = $u32($section + 8 + $i * 8);
+            $at = $section + $u32($section + 12 + $i * 8);
+            // PIDSI_CREATE_DTM = 12, PIDSI_LASTSAVE_DTM = 13, type VT_FILETIME = 0x40
+            if (in_array($id, [12, 13], true) && $u32($at) === 0x40 && $at + 12 <= strlen($stream)) {
+                $filetime = $u32($at + 4) + $u32($at + 8) * 4294967296;
+                if ($filetime > 0) {
+                    $times[$id] = CarbonImmutable::createFromTimestampUTC(intdiv($filetime, 10000000) - 11644473600);
+                }
+            }
+        }
+
+        return $times[13] ?? $times[12] ?? null;
+    }
+
+    private static function xlsxSavedAt(string $path): ?CarbonImmutable
+    {
+        $zip = new \ZipArchive;
+        if ($zip->open($path) !== true) {
+            return null;
+        }
+        $core = (string) $zip->getFromName('docProps/core.xml');
+        $zip->close();
+        foreach (['modified', 'created'] as $tag) {
+            if (preg_match('~<dcterms:'.$tag.'[^>]*>([^<]+)</dcterms:'.$tag.'>~', $core, $m)) {
+                return CarbonImmutable::parse(trim($m[1]))->utc();
+            }
+        }
+
+        return null;
     }
 
     public static function store(string $uploadedPath): void

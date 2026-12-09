@@ -13,9 +13,12 @@ final class OfficeAuditReport
 
     public function __construct(public readonly OfficeAuditOptions $options) {}
 
-    public function read(string $name, Builder $query, array $columns, ?string $timeColumn = 'updated_at'): Collection
+    /** @param  array{0: string, 1: string}|null  $dateBounds  half-open [from, to) local dates for a DATE column */
+    public function read(string $name, Builder $query, array $columns, ?string $timeColumn = 'updated_at', ?array $dateBounds = null): Collection
     {
-        if ($timeColumn !== null) {
+        if ($timeColumn !== null && $dateBounds !== null) {
+            $query->where($timeColumn, '>=', $dateBounds[0])->where($timeColumn, '<', $dateBounds[1]);
+        } elseif ($timeColumn !== null) {
             $query->whereBetween($timeColumn, [$this->options->since, $this->options->until]);
         }
         $rows = $query->limit($this->options->limit + 1)->get($columns);

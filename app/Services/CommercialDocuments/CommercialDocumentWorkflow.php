@@ -525,7 +525,7 @@ class CommercialDocumentWorkflow
 
             $revision = $document->replicate([
                 'number', 'status', 'revision_of_id', 'revision_number', 'created_by',
-                'outcome_reason', 'outcome_note', 'sent_at', 'accepted_at', 'closed_at',
+                'outcome_reason', 'outcome_note', 'sent_at', 'sent_mail_message_id', 'accepted_at', 'closed_at',
             ]);
             $revision->fill([
                 'number' => $root->number,
@@ -561,7 +561,7 @@ class CommercialDocumentWorkflow
             $invoice = $quote->replicate([
                 'number', 'type', 'status', 'source_document_id', 'created_by', 'manager_id',
                 'crm_mail_thread_id', 'revision_of_id', 'revision_number', 'outcome_reason', 'outcome_note',
-                'sent_at', 'accepted_at', 'closed_at',
+                'sent_at', 'sent_mail_message_id', 'accepted_at', 'closed_at',
             ]);
             $invoice->fill([
                 'number' => CommercialDocument::nextNumber('invoice'),
@@ -591,6 +591,13 @@ class CommercialDocumentWorkflow
     {
         if (! filter_var((string) $document->client_email, FILTER_VALIDATE_EMAIL)) {
             throw new RuntimeException('Сначала укажите email клиента в карточке документа.');
+        }
+
+        if ($document->sent_mail_message_id && $document->mailThread?->mailbox?->isVisibleTo($user)) {
+            return $document->mailThread;
+        }
+        if ($document->status === 'draft' && app(CommercialDocumentSentMail::class)->candidates($document, $user)->isNotEmpty()) {
+            throw new RuntimeException('Уже найдено отправленное письмо с PDF этого КП. Нажмите «Уже отправлено — связать письмо», повторная отправка не нужна.');
         }
 
         // The create form persists relationship repeaters after the parent

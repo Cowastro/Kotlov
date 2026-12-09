@@ -115,6 +115,7 @@ class ViewCrmMailThread extends ViewRecord
                 }),
             Action::make('take')
                 ->label('Взять в работу')->icon('heroicon-o-hand-raised')->color('warning')
+                ->tooltip('Перед ответом нажмите эту кнопку, чтобы закрепить заявку за собой. Если уже ответили, повторно отправлять письмо не нужно.')
                 ->extraAttributes(['class' => 'crm-thread-action crm-thread-action--take'])
                 ->visible(fn (): bool => $this->canTakeThread())
                 ->action(function (): void {

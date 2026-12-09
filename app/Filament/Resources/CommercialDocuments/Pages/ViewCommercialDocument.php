@@ -13,6 +13,7 @@ use App\Services\CommercialContracts\ClientContractTemplateGenerator;
 use App\Services\CommercialContracts\CommercialContractGenerator;
 use App\Services\CommercialDocuments\CommercialDocumentPortal;
 use App\Services\CommercialDocuments\CommercialDocumentReadiness;
+use App\Services\CommercialDocuments\CommercialDocumentSentMail;
 use App\Services\CommercialDocuments\CommercialDocumentWorkflow;
 use App\Services\Pricing\ConfirmedPurchasePriceService;
 use Filament\Actions\Action;
@@ -158,7 +159,7 @@ class ViewCommercialDocument extends ViewRecord
                 ->label('Открыть переписку')
                 ->icon('heroicon-o-envelope-open')
                 ->color('gray')
-                ->visible(fn (): bool => $this->record->mailThread !== null)
+                ->visible(fn (): bool => (bool) $this->record->mailThread?->mailbox?->isVisibleTo(auth()->user()))
                 ->url(fn (): string => CrmMailThreadResource::getUrl('view', [
                     'record' => $this->record->mailThread,
                 ])),
@@ -168,6 +169,7 @@ class ViewCommercialDocument extends ViewRecord
                 ->color('gray')
                 ->visible(fn (): bool => $this->record->status === 'draft'),
             DeleteAction::make()
+                ->visible(fn (): bool => CommercialDocumentResource::canDelete($this->record))
                 ->label('Удалить черновик')
                 ->icon('heroicon-o-trash')
                 ->modalHeading(fn (): string => 'Удалить '.$this->record->number.'?')
@@ -480,7 +482,36 @@ class ViewCommercialDocument extends ViewRecord
                 ->icon('heroicon-o-folder-open')
                 ->color('gray')
                 ->button(),
+            Action::make('link_sent_mail')
+                ->label('Уже отправлено — связать письмо')
+                ->icon('heroicon-o-link')
+                ->color('gray')
+                ->visible(fn (): bool => $this->record->type === 'quote'
+                    && in_array($this->record->status, ['draft', 'sent'], true)
+                    && ! $this->record->sent_mail_message_id)
+                ->modalHeading('Связать уже отправленное КП')
+                ->modalDescription('Найдены только доступные вам исходящие письма нужному клиенту с PDF именно этого номера и редакции КП. Проверьте отправку. Нового письма не будет.')
+                ->schema([
+                    Select::make('message_id')->label('Отправленное письмо')
+                        ->options(fn (): array => app(CommercialDocumentSentMail::class)->options($this->record, auth()->user()))
+                        ->required()->native(false)
+                        ->helperText('Если письма нет, проверьте, что отправка уже загружена в CRM. Одного совпадения темы недостаточно.'),
+                    Toggle::make('verified')->label('Проверил: клиенту отправлен PDF этого КП')
+                        ->accepted()->required(),
+                ])
+                ->modalSubmitActionLabel('Связать без отправки')
+                ->action(function (array $data): void {
+                    try {
+                        app(CommercialDocumentSentMail::class)->link($this->record, (int) $data['message_id'], auth()->user());
+                        $this->record->refresh();
+                        Notification::make()->success()->title('Отправленное письмо связано с КП')
+                            ->body('Дата реальной отправки сохранена. Повторного письма нет.')->send();
+                    } catch (Throwable $exception) {
+                        Notification::make()->danger()->title('Не удалось связать письмо')->body($exception->getMessage())->send();
+                    }
+                }),
             Action::make('mail')
+                ->visible(fn (): bool => ! $this->record->sent_mail_message_id)
                 ->label('Подготовить письмо')
                 ->icon('heroicon-o-envelope')
                 ->color('primary')
