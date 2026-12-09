@@ -20,7 +20,7 @@ final class ShortProductRequest
         if ($quantity <= 0 || $quantity > 100000 || floor($quantity) !== $quantity) {
             return null;
         }
-        $name = trim(preg_replace('/\s+/u', ' ', $m['name']), " \t\n\r\0\x0B—–-");
+        $name = preg_replace('/^[\s—–-]+|[\s—–-]+$/u', '', preg_replace('/\s+/u', ' ', $m['name']));
         $detail = preg_match('/^реле\s+потока\b/iu', $name)
             ? 'полный артикул и размер/тип присоединения'
             : 'полный артикул и точное исполнение';
