@@ -230,6 +230,49 @@ class SupplierPriceDiffTest extends TestCase
         Queue::assertNothingPushed();
     }
 
+    public function test_duplicates_and_unknown_articles_do_not_inflate_coverage(): void
+    {
+        foreach (['A1', 'A2', 'A3', 'A4'] as $article) {
+            $this->offer($article, null, 100, true);
+        }
+        $this->offer('G1', null, 100, false, '2026-12-01 10:00:00', 'BYN', ['stock_quantity' => 0, 'stock_text' => 'Нет в файле поставщика']);
+        // 8 rows ≥ 5 offers, but only one known article: A1 five times and three articles the base does not know.
+        $rows = array_merge(array_fill(0, 5, ['article' => 'A1', 'price' => 100]), [['article' => 'N1', 'price' => 1], ['article' => 'N2', 'price' => 1], ['article' => 'N3', 'price' => 1]]);
+        $import = $this->version($rows);
+        $before = $this->snapshot();
+        $r = $this->diff(['import_id' => $import]);
+        $this->assertSame($before, $this->snapshot());
+        $this->assertSame(8, $r['version']['staged_rows']);
+        $this->assertSame([
+            'base_source' => 'current_offers', 'base_unique_articles' => 4, 'base_excluded_zeroed_for_absence' => 1,
+            'version_unique_articles' => 4, 'covered_base_articles' => 1, 'version_articles_not_in_base' => 3,
+            'percent' => 25.0, 'threshold_percent' => 50.0, 'below_threshold' => true, 'note' => 'threshold_is_a_signal_not_proof_of_completeness',
+        ], $r['coverage']);
+        $this->assertContains('partial_file', $r['blocking_flags']);
+
+        // Covering every known article passes the threshold but is still only «review_required», never proof.
+        $full = $this->version([['article' => 'A1', 'price' => 100], ['article' => 'A1', 'price' => 100], ['article' => 'A2', 'price' => 100],
+            ['article' => 'A3', 'price' => 100], ['article' => 'A4', 'price' => 100]], 'pending', null, '2026-12-08 11:00:00');
+        $r = $this->diff(['import_id' => $full, 'previous_id' => $import]);
+        $this->assertSame([100.0, false], [$r['coverage']['percent'], $r['coverage']['below_threshold']]);
+        $this->assertNotContains('partial_file', $r['flags']);
+        $this->assertNotSame('ready', $r['apply_readiness']);
+
+        $this->assertSame(0, Artisan::call('supplier:price-diff', ['supplier' => 'diff-fixture', '--import-id' => (string) $import]));
+        $this->assertStringContainsString('1 из 4 уникальных артикулов = 25%', Artisan::output());
+    }
+
+    public function test_coverage_falls_back_to_previous_version_and_is_unavailable_without_a_base(): void
+    {
+        $first = $this->version([['article' => 'A1', 'price' => 100]]);
+        $r = $this->diff(['import_id' => $first]);
+        $this->assertNull($r['coverage']['percent']);
+        $this->assertContains('coverage_unavailable', $r['flags']);
+        $this->assertNotContains('partial_file', $r['flags']);
+        $second = $this->version([['article' => 'A1', 'price' => 100], ['article' => 'A1', 'price' => 100], ['article' => 'B1', 'price' => 1]], 'pending', null, '2026-12-08 11:00:00');
+        $this->assertSame(['previous_version', 100.0], [$this->diff(['import_id' => $second])['coverage']['base_source'], $this->diff(['import_id' => $second])['coverage']['percent']]);
+    }
+
     public function test_empty_failed_and_unfinished_versions_are_blocked(): void
     {
         $this->offer('A1', null, 100, true);

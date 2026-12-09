@@ -137,7 +137,7 @@ final class SupplierPriceDiff
         }
 
         $staged = $rows->count();
-        $baseline = max($current->count(), $previousRows->count());
+        $coverage = $this->coverage($byArticle->keys(), $current, $previousRows, $partial);
         $hash = $this->contentHash($rows);
         $previousHash = $previous ? $this->contentHash($previousRows) : null;
         $concurrent = (clone $imports)->where('id', '<>', $import->id)->whereIn('status', ['pending', 'processing'])->orderBy('id')->pluck('id')->all();
@@ -150,7 +150,8 @@ final class SupplierPriceDiff
             'import_not_ready' => $import->status === 'processing',
             'empty_version' => $staged === 0,
             'staging_incomplete' => (int) $import->total_rows !== $staged,
-            'partial_file' => $staged > 0 && $baseline > 0 && $staged < $baseline * $partial / 100,
+            'partial_file' => $staged > 0 && $coverage['below_threshold'] === true,
+            'coverage_unavailable' => $coverage['percent'] === null,
             'same_content_as_previous' => $previousRows->isNotEmpty() && $hash === $previousHash,
             'mixed_currency' => count($currencies) > 1,
             'mixed_rate' => count($rates) > 1,
@@ -185,6 +186,7 @@ final class SupplierPriceDiff
                 'distinct_articles' => $byArticle->count(), 'rows_with_quantity' => $rows->whereNotNull('stock_qty')->count(), 'content_sha256' => $hash, 'currencies' => $currencies, 'rates' => $rates],
             'baseline' => ['current_offers' => $current->count(), 'previous_import_id' => $previous?->id, 'previous_staged_rows' => $previousRows->count(),
                 'previous_content_sha256' => $previousHash, 'concurrent_import_ids' => $concurrent, 'offers_changed_after_staging' => $changedAfter],
+            'coverage' => $coverage,
             'thresholds' => ['jump_percent' => $jump, 'partial_percent' => $partial, 'detail_limit_per_category' => $limit],
             'counts' => array_map('count', $buckets),
             'flags' => $flags,
@@ -194,6 +196,27 @@ final class SupplierPriceDiff
             'not_recorded_in_staging' => ['file_bytes_hash', 'unit_of_measure', 'vat_included', 'pack_size'],
             'details' => $details,
         ];
+    }
+
+    /**
+     * Share of the available base found in the version, by unique articles. Duplicate rows and articles
+     * the base does not know do not raise it. Base: current offers (except those already zeroed for leaving
+     * the feed), or the previous version when there are no offers. A threshold is a signal, not proof of completeness.
+     */
+    private function coverage(Collection $versionArticles, Collection $current, Collection $previousRows, float $threshold): array
+    {
+        $version = $versionArticles->map(fn ($a) => (string) $a)->filter(fn ($a) => $a !== '')->unique();
+        $offers = $current->filter(fn ($o) => $this->currentQuantityState($o) !== 'derived_from_absence')->keys()->map(fn ($a) => (string) $a)->filter(fn ($a) => $a !== '');
+        [$source, $base] = $offers->isNotEmpty()
+            ? ['current_offers', $offers]
+            : ($previousRows->isNotEmpty() ? ['previous_version', $previousRows->map(fn ($r) => trim((string) $r->article))->filter(fn ($a) => $a !== '')->unique()] : [null, collect()]);
+        $covered = $base->intersect($version)->count();
+        $percent = $base->isEmpty() ? null : round($covered / $base->count() * 100, 2);
+
+        return ['base_source' => $source, 'base_unique_articles' => $base->count(), 'base_excluded_zeroed_for_absence' => $current->count() - $offers->count(),
+            'version_unique_articles' => $version->count(), 'covered_base_articles' => $covered, 'version_articles_not_in_base' => $version->diff($base)->count(),
+            'percent' => $percent, 'threshold_percent' => $threshold, 'below_threshold' => $percent === null ? null : $percent < $threshold,
+            'note' => 'threshold_is_a_signal_not_proof_of_completeness'];
     }
 
     private const IMPORT_COLUMNS = ['id', 'supplier_id', 'filename', 'total_rows', 'status', 'imported_at', 'created_at'];

@@ -47,11 +47,17 @@ php artisan supplier:price-diff berezka --import-id=42 --previous-id=40 --jump-p
 
 Ограничение: `supplier:import --col-qty` сейчас не сохраняет количество в staging (читает колонку не из той части строки), поэтому у версий из него `stock_qty` пуст и сравнение будет «недоступно». Команда импорта этим PR не меняется.
 
+## Покрытие и неполный файл
+
+Блок `coverage` считается по **уникальным** артикулам, а не по строкам. База — текущие предложения поставщика; предложения, которым синхронизация уже записала «нет в файле», в неё не входят (`base_excluded_zeroed_for_absence`). Если предложений нет, база — предыдущая версия, если нет и её — `coverage_unavailable`. Показываются: уникальные артикулы базы и версии, сколько артикулов базы нашлось в версии, сколько артикулов версии базе неизвестны, процент и порог.
+
+Повторы строк и неизвестные базе артикулы покрытие не увеличивают. `partial_file` ставится, когда процент ниже `--partial-percent`. Порог — сигнал для проверки, а не доказательство полноты: покрытие 100% лишь значит, что все известные артикулы на месте, и итог по-прежнему `review_required`.
+
 ## Флаги и блокировка
 
 Блокируют применение: `import_failed`, `import_not_ready`, `empty_version`, `staging_incomplete` (строк меньше или больше заявленного), `partial_file`, `mixed_currency`, `concurrent_imports` (другая pending/processing версия того же поставщика), `baseline_changed_after_staging` (предложения изменены после создания версии), `non_positive_prices`, `link_conflicts`, `currency_mismatch`, `duplicate_article_conflicts`.
 
-Требуют внимания, но не блокируют: `quantity_changes`, `quantity_not_comparable`, `same_content_as_previous` (тот же `content_sha256`, что у предыдущей версии), `mixed_rate`, `retail_overwrite_risk`, `unmatched_rows`, `name_only_matches`, `price_jumps`, `duplicate_articles`.
+Требуют внимания, но не блокируют: `coverage_unavailable`, `quantity_changes`, `quantity_not_comparable`, `same_content_as_previous` (тот же `content_sha256`, что у предыдущей версии), `mixed_rate`, `retail_overwrite_risk`, `unmatched_rows`, `name_only_matches`, `price_jumps`, `duplicate_articles`.
 
 `content_sha256` считается по нормализованным строкам staging: артикул, цена, валюта, курс, наличие, количество. Это не хеш байтов файла: `supplier:import` его не сохраняет. Единица измерения, НДС и кратность упаковки в staging тоже не записываются. Они перечислены в `not_recorded_in_staging` и требуют ручной сверки.
 

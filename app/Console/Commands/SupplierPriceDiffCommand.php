@@ -56,6 +56,10 @@ final class SupplierPriceDiffCommand extends Command
         $this->line('Только чтение. Diff не применяет цены и не разрешает их применение.');
         $this->line("Версия #{$v['import_id']} ({$v['status']}): строк {$v['staged_rows']} из заявленных {$v['declared_rows']}, артикулов {$v['distinct_articles']}, sha256 ".substr($v['content_sha256'], 0, 12));
         $this->line('База: предложений '.$result['baseline']['current_offers'].', предыдущая версия '.($result['baseline']['previous_import_id'] ?? '—'));
+        $c = $result['coverage'];
+        $this->line($c['percent'] === null
+            ? 'Покрытие: недоступно — нет базы для сравнения'
+            : "Покрытие базы ({$c['base_source']}): {$c['covered_base_articles']} из {$c['base_unique_articles']} уникальных артикулов = {$c['percent']}%; порог {$c['threshold_percent']}% — сигнал, не доказательство полноты. В версии {$c['version_unique_articles']} уникальных, вне базы {$c['version_articles_not_in_base']}.");
         $this->table(['Категория', 'Строк'], collect($result['counts'])->map(fn ($n, $k) => [$k, $n])->values()->all());
         $this->line('Флаги: '.($result['flags'] === [] ? '—' : implode(', ', $result['flags'])));
         $this->line('Готовность: '.$result['apply_readiness'].($result['blocking_flags'] !== [] ? ' ('.implode(', ', $result['blocking_flags']).')' : ''));
