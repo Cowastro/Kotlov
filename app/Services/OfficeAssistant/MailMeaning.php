@@ -2,6 +2,7 @@
 
 namespace App\Services\OfficeAssistant;
 
+use App\Jobs\Suppliers\ApplyBeregMailStock;
 use App\Models\CrmMailAssessment;
 use App\Models\CrmMailbox;
 use App\Models\CrmMailMessage;
@@ -11,6 +12,7 @@ use App\Models\Supplier;
 use App\Models\SupplierMailProfile;
 use App\Models\User;
 use App\Services\Suppliers\BeregMailPrice;
+use App\Services\Suppliers\BeregMailStockImport;
 use App\Services\Suppliers\SafeMailWorkbook;
 use Illuminate\Support\Facades\Storage;
 use PhpOffice\PhpSpreadsheet\IOFactory;
@@ -80,6 +82,12 @@ final class MailMeaning
         $buy = $buy || (bool) preg_match('/(?:please\s+)?(?:send|issue|prepare|provide)\s+(?:(?:us|me)\s+)?(?:(?:a|an)\s+)?(?:quote|quotation|invoice)\b|\bwe\s+need\s+\d/iu', $new);
         $marketing = (bool) preg_match('/(?:предлагаем|акци[яию]|распродажа|скидк|рассылк|отписаться|специальное предложение|unsubscribe|opt[ -]?out|view this (?:email|message) as (?:a )?webpage)/iu', $new);
         $cooperation = (bool) preg_match('/(?:сотрудничеств|стать\s+(?:дилер|партн[её]р)|дилерск\pL*\s+(?:сеть|услов)|поставляем|производим|производитель|оптов\pL*\s+постав)/iu', $new);
+        // A terse literal product + explicit quantity can be an inquiry without a buying verb.
+        // Known supplier traffic and spreadsheets cannot enter this fallback.
+        if (! $buy && ! $supplier && ! $tables && ! $marketing && ! $cooperation
+            && app(ShortProductRequest::class)->inspect($new)) {
+            $buy = true;
+        }
         foreach (['cancellation' => '/(?:отмен\pL*\s+(?:заказ|резерв)|снять\s+резерв)/iu', 'complaint' => '/(?<!\pL)(?:рекламаци\pL*|возврат(?:а|у|ом|е)?|брак(?:а|ом|ованный)?|претензи\pL*)(?!\pL)/iu'] as $kind => $regex) {
             if (preg_match($regex, $new)) {
                 $add($kind, 'new_text', $new);
@@ -192,7 +200,12 @@ final class MailMeaning
         if ($previewOnly && ($entry = app(AssistantPilotScope::class)->entryId()) && ($assessment->payload['pilot_entry_id'] ?? null) !== $entry) {
             $assessment->update(['payload' => array_replace($assessment->payload, ['pilot_entry_id' => $entry])]);
         }
-        if (! $previewOnly && $assessment->wasRecentlyCreated && config('mail_intent.enabled') && config('mail_intent.automatic_price_updates') && $result['price_preview']) {
+        // Exact supplier, mailbox, sender and daily attachment name; the job checks date, schema and version itself.
+        if (! $previewOnly && $assessment->wasRecentlyCreated && BeregMailStockImport::enabled()
+            && is_array(app(BeregMailStockImport::class)->eligible($message))) {
+            // The daily stock file goes to the standard import and journal; the separate mail apply below stays off for it.
+            ApplyBeregMailStock::dispatch($message->id)->afterCommit();
+        } elseif (! $previewOnly && $assessment->wasRecentlyCreated && config('mail_intent.enabled') && config('mail_intent.automatic_price_updates') && $result['price_preview']) {
             $profile = SupplierMailProfile::where('supplier_id', $result['supplier_id'])->first();
             if ($profile?->automatic_updates && $profile->approved_by && $result['price_preview']['state'] === 'preview') {
                 try {

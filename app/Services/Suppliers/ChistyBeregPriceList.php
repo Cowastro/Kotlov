@@ -3,8 +3,10 @@
 namespace App\Services\Suppliers;
 
 use Carbon\CarbonImmutable;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Storage;
 use PhpOffice\PhpSpreadsheet\IOFactory;
+use PhpOffice\PhpSpreadsheet\Reader\IReadFilter;
 use PhpOffice\PhpSpreadsheet\Shared\OLERead;
 
 /**
@@ -48,8 +50,14 @@ class ChistyBeregPriceList
             if (! preg_match('/^\d{5,}$/', $code) || $name === '') {
                 continue;
             }
+            $price = $cell('Цена ОПТ с НДC, BYN') ?? $cell('Цена ОПТ с НДС, BYN');
+            // An empty cell is not an explicit zero: the number() below would turn it into 0. «Резерв» is
+            // empty for most rows of real files and is not required.
+            $blank = array_keys(array_filter(['Остаток' => $cell('Остаток'), 'Свободно' => $cell('Свободно'), 'Цена ОПТ с НДС, BYN' => $price, 'РРЦ с НДС, BYN' => $cell('РРЦ с НДС, BYN')],
+                fn ($value) => $value === null || trim((string) $value) === ''));
             $rows[] = [
                 'code' => $code,
+                'blank' => $blank,
                 'category' => (string) $cell('Категория'),
                 'brand' => (string) $cell('Бренд'),
                 'name' => $name,
@@ -59,12 +67,51 @@ class ChistyBeregPriceList
                 'stock' => self::number($cell('Остаток')),
                 'reserve' => self::number($cell('Резерв')),
                 'free' => self::number($cell('Свободно')),
-                'wholesale' => round(self::number($cell('Цена ОПТ с НДC, BYN') ?? $cell('Цена ОПТ с НДС, BYN')), 2),
+                'wholesale' => round(self::number($price), 2),
                 'rrc' => round(self::number($cell('РРЦ с НДС, BYN')), 2),
             ];
         }
 
         return $rows;
+    }
+
+    /** Columns the import relies on: a file without one of them would silently write zeros. */
+    public const REQUIRED_COLUMNS = ['Код', 'Категория', 'Бренд', 'Номенклатура', 'Код производителя', 'Единица измерения', 'Остаток', 'Резерв', 'Свободно', 'Цена ОПТ с НДС, BYN', 'РРЦ с НДС, BYN'];
+
+    /**
+     * Schema check without loading the whole workbook: the header row of «Список» in its first rows.
+     * Returns the missing required columns (НДC with a Latin C counts as НДС); all of them when there is no such sheet.
+     *
+     * @return list<string>
+     */
+    public static function missingColumns(string $path): array
+    {
+        try {
+            $reader = IOFactory::createReaderForFile($path);
+            if (! in_array(self::SHEET, $reader->listWorksheetNames($path), true)) {
+                return self::REQUIRED_COLUMNS;
+            }
+            $reader->setReadDataOnly(true);
+            $reader->setLoadSheetsOnly([self::SHEET]);
+            $reader->setReadFilter(new class implements IReadFilter
+            {
+                public function readCell(string $columnAddress, int $row, string $worksheetName = ''): bool
+                {
+                    return $row <= 12;
+                }
+            });
+            $sheet = $reader->load($path)->getSheetByName(self::SHEET);
+        } catch (\Throwable) {
+            return self::REQUIRED_COLUMNS;
+        }
+        foreach ($sheet?->toArray(null, false, false, false) ?? [] as $cells) {
+            $cells = array_map(fn ($cell) => is_string($cell) ? str_replace('НДC', 'НДС', trim((string) preg_replace('/\s+/u', ' ', $cell))) : $cell, $cells);
+            if (in_array('Код', $cells, true) && in_array('Номенклатура', $cells, true)) {
+                return array_values(array_diff(self::REQUIRED_COLUMNS, $cells));
+            }
+        }
+
+        return self::REQUIRED_COLUMNS;
     }
 
     /**
@@ -139,6 +186,29 @@ class ChistyBeregPriceList
     public static function store(string $uploadedPath): void
     {
         Storage::disk('local')->put(self::FILE, (string) file_get_contents($uploadedPath));
+    }
+
+    /**
+     * Put the file on the supplier card unless the card already holds a newer price: an upload made while
+     * the assistant was applying an older mail file is not overwritten. Same date with other bytes keeps the
+     * card's file too (the newer one cannot be told). Returns whether the file was stored.
+     */
+    public static function storeUnlessNewer(string $path): bool
+    {
+        return (bool) Cache::lock('chisty-bereg:card-file', 30)->block(30, function () use ($path): bool {
+            $current = self::storedPath();
+            if ($current && hash_file('sha256', $current) === hash_file('sha256', $path)) {
+                return true;
+            }
+            $ours = self::priceDate($path);
+            $theirs = $current ? self::priceDate($current) : null;
+            if ($current && (! $ours || ($theirs && $theirs->gte($ours)))) {
+                return false;
+            }
+            self::store($path);
+
+            return true;
+        });
     }
 
     public static function storedPath(): ?string

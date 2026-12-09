@@ -34,7 +34,8 @@ class SyncChistyBeregCommand extends Command
     protected $signature = 'supplier:sync-chisty-bereg
         {--file= : An xls instead of the last uploaded one}
         {--if-new : Only when the file differs (SHA-256) from the last fully successful application (the scheduler checks daily at 09:00 Minsk time)}
-        {--apply : Write offers, links, prices and stock}';
+        {--apply : Write offers, links, prices and stock}
+        {--strict-numbers : Reject the whole file before any write when a required number cell is empty (mail import)}';
 
     protected $description = 'Sync stock and prices of Чистый берег from the daily xls';
 
@@ -45,6 +46,11 @@ class SyncChistyBeregCommand extends Command
     public const COMMAND = 'supplier:sync-chisty-bereg';
 
     public const APPLY_LOCK = 'supplier:sync-chisty-bereg:apply';
+
+    /** Completeness of an automatic file against the confirmed previous snapshot (see incompleteReason). */
+    public const MIN_ROWS_RATIO = 0.94;
+
+    public const MAX_VANISHED_SHARE = 0.06;
 
     public function handle(): int
     {
@@ -58,44 +64,56 @@ class SyncChistyBeregCommand extends Command
         }
         $reserved = $copy = null;
         $journal = app(SupplierSyncJournalRecorder::class);
+        $code = self::FAILURE;
         try {
-            $path = (string) ($this->option('file') ?: ChistyBeregPriceList::storedPath());
-            if ($path === '' || ! is_file($path)) {
-                return $this->noFile();
-            }
-            // An immutable copy: a file uploaded meanwhile changes neither the import nor its recorded hash.
-            // tempnam() creates the reserved name itself; the copy with the extension is a second file — both are removed.
-            $bytes = (string) file_get_contents($path);
-            $sha = hash('sha256', $bytes);
-            $reserved = tempnam(sys_get_temp_dir(), 'bereg');
-            $copy = $reserved.'.'.(strtolower(pathinfo($path, PATHINFO_EXTENSION)) ?: 'xls');
-            file_put_contents($copy, $bytes);
-            // The date the supplier's system produced the price, from the workbook itself — not the upload time.
-            $priceDate = ChistyBeregPriceList::priceDate($copy);
-            $this->line('metric.chisty_bereg.price_date='.($priceDate ? $priceDate->setTimezone('Europe/Minsk')->format('Y-m-d\TH:i') : 'unknown'));
-            if ($this->option('if-new') && ($reason = $this->ifNewSkipReason($sha, $priceDate)) !== null) {
-                $journal->annotate(self::COMMAND, ['price_date' => $priceDate?->toIso8601String(), 'source_sha256' => $sha]);
-                $journal->skip(self::COMMAND, $reason);
-                $this->line('metric.chisty_bereg.new_file=0');
-                $this->line('Пропуск: '.$reason);
-
-                return self::SUCCESS;
-            }
-            if ($this->option('apply')) {
-                $journal->attachSource(self::COMMAND, $copy, basename($path));
-                $journal->annotate(self::COMMAND, ['price_date' => $priceDate?->toIso8601String()]);
-            }
-            $this->line('metric.chisty_bereg.sha256='.$sha);
-
-            return $this->importFile($copy);
+            return $code = $this->applyOnce($journal, $reserved, $copy);
         } finally {
             foreach ([$copy, $reserved] as $temporary) {
                 if ($temporary && is_file($temporary)) {
                     @unlink($temporary);
                 }
             }
+            // The outcome is in the journal BEFORE the lock is released: a run waiting for the lock
+            // (the mail job or the 09:00 schedule) must already see «applied» for these bytes, not a
+            // «running» row that proves nothing. The later finish of `php artisan` is then a no-op.
+            if ($lock) {
+                $journal->finish(self::COMMAND, $code);
+            }
             $lock?->release();
         }
+    }
+
+    private function applyOnce(SupplierSyncJournalRecorder $journal, ?string &$reserved, ?string &$copy): int
+    {
+        $path = (string) ($this->option('file') ?: ChistyBeregPriceList::storedPath());
+        if ($path === '' || ! is_file($path)) {
+            return $this->noFile();
+        }
+        // An immutable copy: a file uploaded meanwhile changes neither the import nor its recorded hash.
+        // tempnam() creates the reserved name itself; the copy with the extension is a second file — both are removed.
+        $bytes = (string) file_get_contents($path);
+        $sha = hash('sha256', $bytes);
+        $reserved = tempnam(sys_get_temp_dir(), 'bereg');
+        $copy = $reserved.'.'.(strtolower(pathinfo($path, PATHINFO_EXTENSION)) ?: 'xls');
+        file_put_contents($copy, $bytes);
+        // The date the supplier's system produced the price, from the workbook itself — not the upload time.
+        $priceDate = ChistyBeregPriceList::priceDate($copy);
+        $this->line('metric.chisty_bereg.price_date='.($priceDate ? $priceDate->setTimezone('Europe/Minsk')->format('Y-m-d\TH:i') : 'unknown'));
+        if ($this->option('if-new') && ($reason = $this->ifNewSkipReason($sha, $priceDate)) !== null) {
+            $journal->annotate(self::COMMAND, ['price_date' => $priceDate?->toIso8601String(), 'source_sha256' => $sha]);
+            $journal->skip(self::COMMAND, $reason);
+            $this->line('metric.chisty_bereg.new_file=0');
+            $this->line('Пропуск: '.$reason);
+
+            return self::SUCCESS;
+        }
+        if ($this->option('apply')) {
+            $journal->attachSource(self::COMMAND, $copy, basename($path));
+            $journal->annotate(self::COMMAND, ['price_date' => $priceDate?->toIso8601String()]);
+        }
+        $this->line('metric.chisty_bereg.sha256='.$sha);
+
+        return $this->importFile($copy, $sha);
     }
 
     /** Why the scheduled run must not apply this file automatically; null when it should be applied. */
@@ -168,6 +186,55 @@ class SyncChistyBeregCommand extends Command
         return null;
     }
 
+    /**
+     * The file is complete enough to apply automatically, compared with the confirmed previous full snapshot:
+     * the source the last proven application archived, or — when that cannot be read — the supplier's offers
+     * in stock now (exactly what the import would zero). Daily files lose 2–5 % of articles over up to a week
+     * (real files 29.10–09.12); a truncated export loses far more. Null when it may be applied.
+     *
+     * @param  list<array<string,mixed>>  $rows
+     */
+    private function incompleteReason(array $rows): ?string
+    {
+        $codes = array_flip(array_map('strval', array_column($rows, 'code')));
+        [$baseline, $source] = self::confirmedSnapshot();
+        $total = count($baseline);
+        if ($total === 0) {
+            return null; // nothing in stock that could be zeroed
+        }
+        $vanished = count(array_diff_key($baseline, $codes));
+        if (count($codes) < (int) ceil($total * self::MIN_ROWS_RATIO)) {
+            return sprintf('Файл неполный: %d артикулов, в подтверждённом снимке (%s) — %d. Автоматически не применяется, остатки и цены не изменены', count($codes), $source, $total);
+        }
+        if ($vanished > (int) floor($total * self::MAX_VANISHED_SHARE)) {
+            return sprintf('Файл неполный: пропали %d из %d артикулов подтверждённого снимка (%s), допустимо до %d %%. Автоматически не применяется, остатки и цены не изменены', $vanished, $total, $source, (int) round(self::MAX_VANISHED_SHARE * 100));
+        }
+
+        return null;
+    }
+
+    /**
+     * Articles of the confirmed previous full snapshot, keyed by code, and where they come from.
+     *
+     * @return array{0: array<string,int>, 1: string}
+     */
+    public static function confirmedSnapshot(): array
+    {
+        $current = app(SupplierSyncJournalRecorder::class)->activeRunId(self::COMMAND);
+        $run = SupplierSyncRun::query()->where('command', self::COMMAND)->where('status', 'success')->where('exit_code', 0)
+            ->when($current, fn ($query) => $query->whereKeyNot($current))
+            ->orderByDesc('id')->limit(200)->get(['id', 'context', 'source_file_path'])
+            ->first(fn (SupplierSyncRun $run): bool => (($run->context ?? [])['apply'] ?? null) === true && empty(($run->context ?? [])['skip_reason']));
+        $archived = $run?->source_file_path ? Storage::disk('local')->path($run->source_file_path) : null;
+        if ($archived && is_file($archived) && ($rows = ChistyBeregPriceList::parse($archived)) !== []) {
+            return [array_flip(array_map('strval', array_column($rows, 'code'))), 'прогон #'.$run->id];
+        }
+        $supplier = Supplier::query()->where('code', self::SUPPLIER_CODE)->value('id');
+        $inStock = $supplier ? SupplierProduct::query()->where('supplier_id', $supplier)->where('in_stock', true)->pluck('supplier_article')->map(fn ($code) => (string) $code)->all() : [];
+
+        return [array_flip($inStock), 'остатки в наличии'];
+    }
+
     private function noFile(): int
     {
         if ($this->option('if-new')) {
@@ -182,7 +249,7 @@ class SyncChistyBeregCommand extends Command
         return self::FAILURE;
     }
 
-    private function importFile(string $path): int
+    private function importFile(string $path, string $sha = ''): int
     {
         $rows = ChistyBeregPriceList::parse($path);
         if ($rows === []) {
@@ -190,6 +257,33 @@ class SyncChistyBeregCommand extends Command
             $this->error('Нет загруженного файла Чистого берега или в нём нет строк.');
 
             return self::FAILURE;
+        }
+
+        // An empty required number would be written as 0: the mail import rejects such a file before any write.
+        if ($this->option('apply') && $this->option('strict-numbers') && ($blank = array_values(array_filter($rows, fn ($row) => ($row['blank'] ?? []) !== []))) !== []) {
+            $first = $blank[0];
+            $reason = sprintf('Пустые обязательные числовые ячейки в %d строках (первая: %s — %s). Пустая ячейка не равна нулю: файл не применён, остатки и цены не изменены',
+                count($blank), $first['code'], implode(', ', $first['blank']));
+            $journal = app(SupplierSyncJournalRecorder::class);
+            $journal->annotate(self::COMMAND, ['rejected' => 'blank_numbers']);
+            $journal->skip(self::COMMAND, $reason);
+            $this->line('metric.chisty_bereg.blank_numbers='.count($blank));
+            $this->line('Пропуск: '.$reason);
+
+            return self::SUCCESS;
+        }
+        // Rows missing from the file are zeroed below: an automatic run first checks the file is complete.
+        if ($this->option('apply') && $this->option('if-new') && ($reason = $this->incompleteReason($rows)) !== null) {
+            $journal = app(SupplierSyncJournalRecorder::class);
+            $journal->annotate(self::COMMAND, ['incomplete' => true]);
+            $journal->skip(self::COMMAND, $reason);
+            $this->line('metric.chisty_bereg.incomplete=1');
+            $this->line('Пропуск: '.$reason);
+
+            return self::SUCCESS;
+        }
+        if ($this->option('apply')) {
+            app(SupplierSyncJournalRecorder::class)->annotate(self::COMMAND, ['articles' => count(array_unique(array_column($rows, 'code')))]);
         }
 
         $supplier = $this->option('apply') ? $this->supplier() : Supplier::query()->where('code', self::SUPPLIER_CODE)->first();

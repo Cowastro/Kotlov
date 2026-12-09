@@ -9,6 +9,7 @@ use App\Models\CrmMailMessage;
 use App\Models\CrmMailThread;
 use App\Models\Product;
 use App\Models\Supplier;
+use App\Models\SupplierMailProfile;
 use App\Models\SupplierProduct;
 use App\Models\User;
 use App\Services\OfficeAssistant\AssistantOwnership;
@@ -216,5 +217,63 @@ class AssistantSelectedPreviewTest extends TestCase
         $this->assertStringNotContainsString('PRIVATE', $row['draft']['body']);
         $this->assertStringNotContainsString('BYSECRET', $row['draft']['body']);
         $this->assertSame('buyer_details', $row['review']['documents'][0]['role']);
+    }
+
+    public function test_terse_product_quantity_without_buying_verb_gets_specific_variant_question(): void
+    {
+        $m = $this->incoming('Реле потока CALEFFI 626, 2 шт.');
+        $row = $this->preview([$m->thread_id])['items'][0];
+        $this->assertSame('preview', $row['state']);
+        $this->assertSame('customer_mail', $row['draft']['kind']);
+        $this->assertSame(['name' => 'Реле потока CALEFFI 626', 'quantity' => 2], $row['review']['requested_description']);
+        $this->assertSame("Здравствуйте!\nДля подбора 2 шт. «Реле потока CALEFFI 626» уточните полный артикул и размер/тип присоединения (либо пришлите фото маркировки), чтобы выбрать подходящий вариант.\n\nОтдел продаж KOTLOV.BY", $row['draft']['body']);
+        $this->assertStringContainsString('полный артикул', $row['question']);
+        $this->assertStringContainsString('присоединения', $row['question']);
+        $this->assertStringContainsString('CALEFFI 626', $row['draft']['body']);
+        $this->assertStringNotContainsString('в наличии', $row['draft']['body']);
+        $this->assertSame([], $row['review']['offers']);
+    }
+
+    public function test_terse_product_in_supplier_price_or_only_in_quote_is_not_a_new_request(): void
+    {
+        $supplier = Supplier::create(['name' => 'Fixture supplier', 'code' => 'terse-fixture', 'is_active' => true]);
+        SupplierMailProfile::create(['supplier_id' => $supplier->id, 'settings' => ['sender_emails' => ['supplier@example.test']]]);
+        $price = $this->incoming("Прайс поставщика\nРеле потока CALEFFI 626 — 2 шт. 50 BYN", [], ['from_email' => 'supplier@example.test']);
+        $knownBare = $this->incoming('Реле потока CALEFFI 626 — 2 шт.', [], ['from_email' => 'supplier@example.test']);
+        $quoted = $this->incoming("Спасибо.\nFrom: old@example.test\nРеле потока CALEFFI 626 — 2 шт.");
+        $ad = $this->incoming("Предлагаем по акции!\nРеле потока CALEFFI 626 — 2 шт.");
+        $result = $this->preview([$price->thread_id, $knownBare->thread_id, $quoted->thread_id, $ad->thread_id]);
+        foreach ($result['items'] as $row) {
+            $this->assertSame('skipped', $row['state']);
+            $this->assertNull($row['draft']);
+        }
+    }
+
+    public function test_terse_request_does_not_override_active_owner_or_an_existing_reply(): void
+    {
+        $owned = $this->incoming('Реле потока CALEFFI 626 — 2 шт.', ['assigned_user_id' => $this->actor->id]);
+        $answered = $this->incoming('Реле потока CALEFFI 626 — 2 шт.');
+        CrmMailMessage::create(['thread_id' => $answered->thread_id, 'mailbox_id' => $this->box->id, 'direction' => 'outgoing',
+            'from_email' => $this->box->email, 'to' => [['email' => 'client@example.test']], 'text_body' => 'Ответ уже отправлен',
+            'message_id' => 'terse-reply@example.test', 'sent_by_user_id' => $this->actor->id, 'sent_at' => now()->addSecond()]);
+        $rows = $this->preview([$owned->thread_id, $answered->thread_id])['items'];
+        $this->assertStringContainsString('сотрудник', $rows[0]['reason']);
+        $this->assertStringContainsString('ответил', $rows[1]['reason']);
+        foreach ($rows as $row) {
+            $this->assertSame('skipped', $row['state']);
+            $this->assertNull($row['draft']);
+        }
+    }
+
+    public function test_terse_product_does_not_hide_conflicting_specification_attachment(): void
+    {
+        Storage::disk('local')->put('crm-mail-attachments/spec.txt', 'Реле потока CALEFFI 626 — 5 шт.');
+        $m = $this->incoming('Реле потока CALEFFI 626 — 2 шт.', [], [
+            'metadata' => ['attachments' => [['name' => 'spec.txt', 'path' => 'crm-mail-attachments/spec.txt']]],
+        ]);
+        $row = $this->preview([$m->thread_id])['items'][0];
+        $this->assertStringContainsString('в письме 2 шт.', $row['question']);
+        $this->assertStringContainsString('5 шт.', $row['question']);
+        $this->assertNull($row['review']['recommended']);
     }
 }
