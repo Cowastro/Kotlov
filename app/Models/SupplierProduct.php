@@ -13,6 +13,11 @@ class SupplierProduct extends Model
 
     public const STOCK_STATUS_ALWAYS_AVAILABLE = 'always_available';
 
+    public const STOCK_STATUS_MISSING_FROM_FEED = 'missing_from_feed';
+
+    /** Written by file syncs (Чистый берег) for a row that left the supplier's file: the 0 is not the supplier's number. */
+    public const STOCK_TEXT_MISSING_FROM_FILE = 'Нет в файле поставщика';
+
     protected $fillable = [
         'supplier_id',
         'supplier_sync_id',
@@ -137,6 +142,11 @@ class SupplierProduct extends Model
         return $this->stock_quantity !== null
             && $confirmedAt !== null
             && $confirmedAt->gte(($now ?? now())->copy()->subHours(self::STALE_AFTER_HOURS));
+    }
+
+    public function isMissingFromFeed(): bool
+    {
+        return $this->stock_status === self::STOCK_STATUS_MISSING_FROM_FEED || $this->stock_text === self::STOCK_TEXT_MISSING_FROM_FILE;
     }
 
     public function confirmsAvailability(?CarbonInterface $now = null): bool

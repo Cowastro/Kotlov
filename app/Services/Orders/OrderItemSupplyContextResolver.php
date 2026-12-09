@@ -10,6 +10,7 @@ use App\Models\OrderItem;
 use App\Models\ProductPurchasePriceSource;
 use App\Models\SupplierProduct;
 use App\Services\Integrations\OneCBridge\OneCStock;
+use Illuminate\Support\Carbon;
 use Illuminate\Support\Collection;
 
 class OrderItemSupplyContextResolver
@@ -341,9 +342,11 @@ class OrderItemSupplyContextResolver
     /** @return array<string, mixed> */
     private function fromSupplierProduct(OrderItem $item, SupplierProduct $offer, int $candidateCount): array
     {
-        $available = $this->legacyAvailability($offer);
-        $quantity = $offer->stock_quantity !== null ? $this->stockQuantity((float) $offer->stock_quantity).' шт.' : null;
-        $label = match ($available) {
+        $missing = $offer->isMissingFromFeed();
+        // A row that left the supplier's file is not an explicit 0: unknown, to be clarified.
+        $available = $missing ? null : $this->legacyAvailability($offer);
+        $quantity = ! $missing && $offer->stock_quantity !== null ? $this->stockQuantity((float) $offer->stock_quantity).' шт.' : null;
+        $label = $missing ? 'Нет строки в последнем файле поставщика · уточнить' : match ($available) {
             true => $quantity ?? 'Есть в наличии по данным поставщика',
             false => 'Сейчас нет в наличии',
             default => $quantity !== null
@@ -363,7 +366,7 @@ class OrderItemSupplyContextResolver
             'wholesale_price_label' => 'Закупочная цена · НДС не указан',
             'price_tax_mode' => 'unknown',
             'vat_rate' => null,
-            'stock_quantity' => $offer->stock_quantity !== null ? (float) $offer->stock_quantity : null,
+            'stock_quantity' => ! $missing && $offer->stock_quantity !== null ? (float) $offer->stock_quantity : null,
             'stock_updated_at' => $offer->last_stock_synced_at
                 ?? $offer->last_synced_at
                 ?? $offer->updated_at,
@@ -554,13 +557,46 @@ class OrderItemSupplyContextResolver
 
     public function currentAvailabilityForDisplay(OrderItem $item): array
     {
-        $check = $item->current_availability ?? [];
+        $check = $this->withNewerSupplierStock($item, $item->current_availability ?? []);
         if ($item->supply_channel === 'legacy' && ($check['is_available'] ?? null) === false && (float) ($check['stock_quantity'] ?? 0) > 0) {
             $check['is_available'] = null;
             $check['stock_label'] = 'По загрузке: '.$this->stockQuantity((float) $check['stock_quantity']).' шт. · наличие требует уточнения';
         }
 
         return $this->withOneCStock($item, $check);
+    }
+
+    /**
+     * A saved «Проверить наличие» result is a point-in-time check. When the same supplier's stock was updated
+     * after it, show the newer supplier data (read-only, nothing is saved) and keep the check's date as history.
+     */
+    private function withNewerSupplierStock(OrderItem $item, array $check): array
+    {
+        if ($check === [] || empty($check['supplier_id'])) {
+            return $check;
+        }
+        $item->loadMissing(['integrationProduct.source.supplier', 'supplierProduct.supplier', 'product.purchasePriceSources.supplier',
+            'product.integrationProducts.source.supplier.latestChannelTransition', 'product.supplierProducts.supplier.latestChannelTransition']);
+        if ($item->product?->manual_stock_management) {
+            return $check;
+        }
+        $live = $this->resolveCurrentSource($item);
+        $liveAt = $live['stock_updated_at'] ?? null;
+        $savedAt = $check['source_updated_at'] ?? $item->current_availability_checked_at;
+        if (! $liveAt || (int) ($live['supplier_id'] ?? 0) !== (int) $check['supplier_id']
+            || ($savedAt && ! Carbon::parse($liveAt)->gt(Carbon::parse($savedAt)))) {
+            return $check;
+        }
+
+        return array_replace($check, [
+            'source_label' => $live['source_label'] ?? $check['source_label'] ?? null,
+            'stock_quantity' => $live['stock_quantity'] ?? null,
+            'stock_label' => $live['stock_label'] ?? null,
+            'is_available' => $live['is_available'] ?? null,
+            'source_updated_at' => Carbon::parse($liveAt)->toIso8601String(),
+            'checked_source_updated_at' => $check['source_updated_at'] ?? null,
+            'newer_than_check' => true,
+        ]);
     }
 
     /** Keep the captured purchasing source and price; own availability comes from the exact 1C link. */
