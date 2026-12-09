@@ -3,6 +3,7 @@
 namespace Tests\Feature;
 
 use App\Console\Commands\SyncChistyBeregCommand;
+use App\Models\Product;
 use App\Models\Supplier;
 use App\Models\SupplierProduct;
 use App\Models\SupplierSyncRun;
@@ -34,6 +35,14 @@ class ChistyBeregIfNewByHashTest extends TestCase
         parent::setUp();
         Storage::fake('local');
         $this->supplier = Supplier::query()->where('code', 'chisty_bereg')->firstOrFail();
+        $this->confirmedBaseline();
+    }
+
+    /** A journal already confirmed once by the operator: a proven application of the 01.12 price. */
+    private function confirmedBaseline(): SupplierSyncRun
+    {
+        return SupplierSyncRun::query()->create(['command' => SyncChistyBeregCommand::COMMAND, 'status' => 'success', 'exit_code' => 0,
+            'started_at' => '2026-12-01 06:00:00', 'finished_at' => '2026-12-01 06:01:00', 'context' => ['apply' => true, 'price_date' => '2026-12-01T03:28:00+00:00']]);
     }
 
     protected function tearDown(): void
@@ -303,33 +312,94 @@ class ChistyBeregIfNewByHashTest extends TestCase
         @unlink($empty);
     }
 
-    public function test_first_scheduled_run_with_the_old_journal_reapplies_once_and_respects_the_archived_price_date(): void
+    /** What the operator runs once, through `php artisan`, with the verified original: a manual application. */
+    private function operatorConfirms(string $verifiedOriginal): string
     {
+        $input = new ArrayInput(['--apply' => true, '--file' => $verifiedOriginal], new InputDefinition([
+            new InputOption('file', null, InputOption::VALUE_REQUIRED), new InputOption('apply'), new InputOption('if-new')]));
+        $journal = app(SupplierSyncJournalRecorder::class);
+        $journal->start(SyncChistyBeregCommand::COMMAND, $input);
+        $code = Artisan::call(SyncChistyBeregCommand::COMMAND, ['--apply' => true, '--file' => $verifiedOriginal]);
+        $output = Artisan::output();
+        $journal->finish(SyncChistyBeregCommand::COMMAND, $code);
+
+        return $output;
+    }
+
+    public function test_unknown_journal_does_not_let_yesterdays_file_overwrite_todays_stock(): void
+    {
+        SupplierSyncRun::query()->delete(); // the old journal, before this change
         Carbon::setTestNow('2026-12-09 06:00:00');
         $todayPath = $this->workbook(9, '2026-12-09 03:28:00');
-        // Old journal: the last run applied today's file but has no apply mark and no price date in its context.
+        $yesterdayPath = $this->workbook(14, '2026-12-08 03:28:00');
+        // Today's stock is in the offers (applied before the deploy).
+        Artisan::call(SyncChistyBeregCommand::COMMAND, ['--apply' => true, '--file' => $todayPath]);
+        $this->assertSame(9, $this->free());
+        $offers = fn () => SupplierProduct::query()->where('supplier_id', $this->supplier->id)->orderBy('id')->get()->map->getAttributes()->all();
+        $prices = fn () => Product::query()->orderBy('id')->pluck('price', 'id')->all();
+
+        // Old successful run without the apply mark, its archive no longer readable …
         $old = SupplierSyncRun::query()->create(['command' => SyncChistyBeregCommand::COMMAND, 'status' => 'success', 'exit_code' => 0,
             'started_at' => now(), 'finished_at' => now(), 'context' => []]);
         app(SupplierSyncSourceArchive::class)->archive($old, $todayPath, 'latest.xls');
-        $this->assertEquals(Carbon::parse('2026-12-09 03:28:00'), SyncChistyBeregCommand::appliedPriceDate());
+        Storage::disk('local')->delete($old->fresh()->source_file_path);
+        // … and a newer legacy dry run without the apply mark whose archive (yesterday's file) is readable.
+        $dry = SupplierSyncRun::query()->create(['command' => SyncChistyBeregCommand::COMMAND, 'status' => 'success', 'exit_code' => 0,
+            'started_at' => now()->addMinute(), 'finished_at' => now()->addMinute(), 'context' => []]);
+        app(SupplierSyncSourceArchive::class)->archive($dry, $yesterdayPath, 'latest.xls');
+        $this->assertNull(SyncChistyBeregCommand::appliedPriceDate()); // a dry run is no proof of the stock
 
-        // Yesterday's file in storage: older than the archived applied one → not applied.
+        // Yesterday's file is uploaded: the scheduled run skips it with a clear reason and writes nothing.
         Carbon::setTestNow('2026-12-09 08:00:00');
-        $this->accept($this->workbook(14, '2026-12-08 03:28:00'));
+        $this->accept($yesterdayPath);
+        $beforeOffers = $offers();
+        $beforePrices = $prices();
         Carbon::setTestNow('2026-12-10 06:00:00');
-        $this->scheduled();
-        $this->assertStringStartsWith('Файл старше применённого', $this->lastRun()->context['skip_reason']);
-        $this->assertNull($this->free());
-
-        // Today's file in storage: same hash as the old run, but the old row cannot prove it wrote only that → applied once.
+        $output = $this->scheduled();
+        $this->assertStringContainsString('metric.chisty_bereg.new_file=0', $output);
+        $this->assertSame('skipped', $this->lastRun()->status);
+        $this->assertStringStartsWith('Дата последнего применения не подтверждена журналом — автоматически не применяется', $this->lastRun()->context['skip_reason']);
+        $this->assertStringContainsString('--apply --file=<проверенный оригинал>', $this->lastRun()->context['skip_reason']);
+        $this->assertSame($beforeOffers, $offers());
+        $this->assertSame($beforePrices, $prices());
+        $this->assertSame(9, $this->free());
+        $this->assertSame(SupplierPriceFileStatus::UNCONFIRMED, app(SupplierPriceFileStatus::class)->forSupplier($this->supplier)['state']);
+        // Today's file is not applied automatically either until the operator confirms.
         $this->accept($todayPath);
         Carbon::setTestNow('2026-12-10 06:30:00');
-        $this->assertStringContainsString('metric.chisty_bereg.offers=2', $this->scheduled());
+        $this->scheduled();
+        $this->assertStringStartsWith('Дата последнего применения не подтверждена', $this->lastRun()->context['skip_reason']);
+
+        // One-time operator confirmation with the verified original (today's export).
+        Carbon::setTestNow('2026-12-10 07:00:00');
+        $this->assertStringContainsString('metric.chisty_bereg.price_date=2026-12-09T06:28', $this->operatorConfirms($todayPath));
+        $this->assertSame(['apply' => true, 'price_date' => '2026-12-09T03:28:00+00:00'], collect($this->lastRun()->context)->only(['apply', 'price_date'])->all());
+        $this->assertEquals(Carbon::parse('2026-12-09 03:28:00'), SyncChistyBeregCommand::appliedPriceDate());
         $this->assertSame(9, $this->free());
-        $this->assertSame('2026-12-09T03:28:00+00:00', $this->lastRun()->context['price_date']);
+
+        // From now on the scheduled run decides by itself: yesterday's file is older → skipped; today's → already applied.
+        $this->accept($yesterdayPath);
         Carbon::setTestNow('2026-12-11 06:00:00');
         $this->scheduled();
+        $this->assertStringStartsWith('Файл старше применённого', $this->lastRun()->context['skip_reason']);
+        $this->assertSame(9, $this->free());
+        $this->accept($todayPath);
+        Carbon::setTestNow('2026-12-11 06:30:00');
+        $this->scheduled();
         $this->assertSame('Этот файл уже применён', $this->lastRun()->context['skip_reason']);
+    }
+
+    public function test_a_proven_application_with_a_readable_archive_gives_the_date_and_without_it_none(): void
+    {
+        SupplierSyncRun::query()->delete();
+        Carbon::setTestNow('2026-12-09 06:00:00');
+        $path = $this->workbook(9, '2026-12-09 03:28:00');
+        $run = SupplierSyncRun::query()->create(['command' => SyncChistyBeregCommand::COMMAND, 'status' => 'success', 'exit_code' => 0,
+            'started_at' => now(), 'finished_at' => now(), 'context' => ['apply' => true]]);
+        app(SupplierSyncSourceArchive::class)->archive($run, $path, 'latest.xls');
+        $this->assertEquals(Carbon::parse('2026-12-09 03:28:00'), SyncChistyBeregCommand::appliedPriceDate());
+        Storage::disk('local')->delete($run->fresh()->source_file_path);
+        $this->assertNull(SyncChistyBeregCommand::appliedPriceDate());
     }
 
     public function test_temporary_copies_are_removed_after_applied_and_skipped_runs(): void

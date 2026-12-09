@@ -105,7 +105,12 @@ class SyncChistyBeregCommand extends Command
             return 'Дата прайса в файле не определена — автоматически не применяется';
         }
         $applied = self::appliedPriceDate();
-        if ($applied && $priceDate->lt($applied)) {
+        if (! $applied) {
+            // Without a proven date of what the offers hold, an older file could overwrite newer stock.
+            return 'Дата последнего применения не подтверждена журналом — автоматически не применяется. '
+                .'Нужно разовое подтверждение оператором: supplier:sync-chisty-bereg --apply --file=<проверенный оригинал>';
+        }
+        if ($priceDate->lt($applied)) {
             $at = fn (CarbonImmutable $date) => $date->setTimezone('Europe/Minsk')->format('d.m.Y H:i');
 
             return 'Файл старше применённого: прайс от '.$at($priceDate).', применён прайс от '.$at($applied);
@@ -115,8 +120,10 @@ class SyncChistyBeregCommand extends Command
     }
 
     /**
-     * The price date of the last fully successful application (not a dry run, success, exit code 0):
-     * recorded in its context, or read from the source the journal archived for it (older runs).
+     * The proven price date of the stock the offers hold: the latest fully successful run that provably
+     * applied (context.apply === true, success, exit code 0), with its price date recorded in the context
+     * or readable from the source the journal archived for it. Older journal rows without the apply mark
+     * prove nothing (a dry run looks the same), and neither does a run whose source cannot be read: null.
      */
     public static function appliedPriceDate(): ?CarbonImmutable
     {
@@ -124,7 +131,7 @@ class SyncChistyBeregCommand extends Command
         $run = SupplierSyncRun::query()->where('command', self::COMMAND)->where('status', 'success')->where('exit_code', 0)
             ->when($current, fn ($query) => $query->whereKeyNot($current))
             ->orderByDesc('id')->limit(200)->get(['id', 'context', 'source_file_path'])
-            ->first(fn (SupplierSyncRun $run): bool => (($run->context ?? [])['apply'] ?? null) !== false && empty(($run->context ?? [])['skip_reason']));
+            ->first(fn (SupplierSyncRun $run): bool => (($run->context ?? [])['apply'] ?? null) === true && empty(($run->context ?? [])['skip_reason']));
         if (! $run) {
             return null;
         }

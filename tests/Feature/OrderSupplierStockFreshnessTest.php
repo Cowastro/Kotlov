@@ -48,6 +48,8 @@ class OrderSupplierStockFreshnessTest extends TestCase
         Storage::fake('local');
         $this->supplier = Supplier::query()->firstOrCreate(['code' => 'chisty_bereg'], ['name' => 'Чистый берег']);
         $this->supplier->update(['is_active' => true]);
+        // A journal already confirmed once by the operator: a proven application of the 01.12 price.
+        $this->journalRun(null, '2026-12-01 06:00:00');
     }
 
     protected function tearDown(): void
@@ -111,7 +113,7 @@ class OrderSupplierStockFreshnessTest extends TestCase
     }
 
     /** A journal row as the existing recorder writes it for an applying run. */
-    private function journalRun(?string $sha, string $finishedAt, string $status = 'success', int $exit = 0, array $context = ['apply' => true]): SupplierSyncRun
+    private function journalRun(?string $sha, string $finishedAt, string $status = 'success', int $exit = 0, array $context = ['apply' => true, 'price_date' => '2026-12-01T03:28:00+00:00']): SupplierSyncRun
     {
         return SupplierSyncRun::query()->create(['command' => 'supplier:sync-chisty-bereg', 'status' => $status, 'exit_code' => $exit, 'started_at' => Carbon::parse($finishedAt)->subMinutes(5),
             'finished_at' => $finishedAt, 'context' => $context, 'source_file_sha256' => $sha]);
@@ -249,11 +251,12 @@ class OrderSupplierStockFreshnessTest extends TestCase
             new InputOption('file', null, InputOption::VALUE_REQUIRED), new InputOption('apply'), new InputOption('if-new')]));
         $journal = app(SupplierSyncJournalRecorder::class);
         $journal->start('supplier:sync-chisty-bereg', $input);
+        $journal->annotate('supplier:sync-chisty-bereg', ['price_date' => '2026-12-09T05:00:00+00:00']); // as the command records it
         $b = $this->acceptFile('2026-12-09 06:00:00', 'file B'); // uploaded through the card during the run
         $this->syncRecord('updated', '2026-12-09 06:00:05');
         $journal->finish('supplier:sync-chisty-bereg', 0);
 
-        $run = SupplierSyncRun::query()->where('command', 'supplier:sync-chisty-bereg')->sole();
+        $run = SupplierSyncRun::query()->where('command', 'supplier:sync-chisty-bereg')->latest('id')->first();
         $this->assertNull($run->source_file_sha256);
         $this->assertTrue($run->context['source_changed_during_run']);
         $this->assertTrue($run->context['apply']);
@@ -263,6 +266,7 @@ class OrderSupplierStockFreshnessTest extends TestCase
         // Unchanged file during a run: identity recorded, state applied.
         Carbon::setTestNow('2026-12-09 07:00:00');
         $journal->start('supplier:sync-chisty-bereg', $input);
+        $journal->annotate('supplier:sync-chisty-bereg', ['price_date' => '2026-12-09T06:00:00+00:00']);
         $this->syncRecord('updated', '2026-12-09 07:00:05');
         $journal->finish('supplier:sync-chisty-bereg', 0);
         $this->assertSame($b, SupplierSyncRun::query()->latest('id')->first()->source_file_sha256);

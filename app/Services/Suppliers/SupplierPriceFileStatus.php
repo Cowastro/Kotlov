@@ -42,6 +42,9 @@ final class SupplierPriceFileStatus
     /** The price date is older than that of the applied file: the scheduled run does not apply it. */
     public const OLDER = 'older';
 
+    /** The journal cannot prove the price date of the applied stock: the scheduled run waits for an operator. */
+    public const UNCONFIRMED = 'unconfirmed';
+
     /** supplier code => sync key, command and daily apply time (Europe/Minsk) of the existing schedule */
     private const FILE_SUPPLIERS = [
         'chisty_bereg' => ['sync' => 'chisty_bereg_price', 'command' => 'supplier:sync-chisty-bereg', 'apply_at' => '09:00'],
@@ -83,7 +86,9 @@ final class SupplierPriceFileStatus
             $state = $own->status === 'success' && (int) $own->exit_code === 0 && $sync?->last_status === 'updated' ? self::APPLIED : self::PARTIAL;
         } elseif (! $priceDate) {
             $state = self::UNDATED;
-        } elseif ($appliedPriceDate && $priceDate->lt($appliedPriceDate)) {
+        } elseif (! $appliedPriceDate) {
+            $state = self::UNCONFIRMED;
+        } elseif ($priceDate->lt($appliedPriceDate)) {
             $state = self::OLDER;
         } elseif ($own) {
             $state = self::NOT_APPLIED; // a later run applied another file
@@ -129,6 +134,7 @@ final class SupplierPriceFileStatus
             self::PENDING => $file.' Остатки ещё не применены. Применение по расписанию: '.$at($status['next_apply_at']).'.',
             self::NOT_APPLIED => $file.' Применение этого файла журналом не подтверждено (прогон '.$at($status['last_run_at']).' применял другой файл). Следующий прогон по расписанию сравнит отпечаток файла и применит его: '.$at($status['next_apply_at']).'.',
             self::UNDATED => $file.' В файле нет даты прайса (свойства книги), поэтому по расписанию он не применяется. Проверьте файл; применить можно только вручную.',
+            self::UNCONFIRMED => $file.' Журнал не подтверждает дату применённых остатков, поэтому по расписанию файл не применяется. Нужно разовое подтверждение оператором по проверенному оригиналу.',
             self::OLDER => $file.' Прайс от '.$at($status['price_date']).' старше применённого (прайс от '.$at($status['applied_price_date']).'), по расписанию он не применяется.',
             default => $file.' Применён ли он, по журналу установить нельзя: у прогона '.$at($status['last_run_at']).' нет отпечатка файла.',
         };
@@ -154,6 +160,7 @@ final class SupplierPriceFileStatus
             self::APPLYING => 'Файл поставщика '.$at.' сейчас применяется · данные могут измениться',
             self::NOT_APPLIED => 'Принят файл поставщика '.$at.', его применение не подтверждено · остатки могут быть из прежнего файла',
             self::UNDATED => 'Принят файл поставщика '.$at.' без даты прайса · автоматически не применяется',
+            self::UNCONFIRMED => 'Принят файл поставщика '.$at.' · не применяется до подтверждения оператором',
             self::OLDER => 'Принят более старый прайс поставщика ('.$at.') · не применяется, остатки из более нового',
             default => 'Принят файл поставщика '.$at.', применён ли он — неизвестно · остатки могут быть из прежнего файла',
         };
