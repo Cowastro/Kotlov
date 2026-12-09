@@ -15,15 +15,22 @@ use App\Models\SupplierSyncRun;
 use App\Services\OfficeAssistant\MailMeaning;
 use App\Services\Suppliers\BeregMailStockImport;
 use App\Services\Suppliers\ChistyBeregPriceList;
+use App\Services\SupplierSyncJournalRecorder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Carbon;
+use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Facades\Queue;
 use Illuminate\Support\Facades\Storage;
 use PhpOffice\PhpSpreadsheet\Spreadsheet;
 use PhpOffice\PhpSpreadsheet\Writer\Xls;
+use Symfony\Component\Console\Input\ArrayInput;
+use Symfony\Component\Console\Input\InputDefinition;
+use Symfony\Component\Console\Input\InputOption;
+use Symfony\Component\Console\Output\BufferedOutput;
 use Tests\TestCase;
 
 /** From the letter to the journal: the assistant hands the daily XLS to the standard import. */
@@ -48,7 +55,8 @@ class BeregMailStockImportTest extends TestCase
         $this->box = CrmMailbox::create(['name' => 'Закупки', 'email' => 'zakupki@kotlov.test', 'username' => 'fixture', 'is_enabled' => true]);
         SupplierMailProfile::create(['supplier_id' => $this->supplier->id, 'settings' => ['sender_emails' => ['ex@bereg.by']]]);
         config(['mail_intent.enabled' => true, 'mail_intent.bereg_stock_import' => true, 'mail_intent.automatic_price_updates' => false,
-            'mail_intent.bereg_stock_mailboxes' => ['zakupki@kotlov.test']]);
+            'mail_intent.bereg_stock_mailboxes' => ['zakupki@kotlov.test'], 'office_assistant.enabled' => true]);
+        DB::table('office_assistant_controls')->where('id', 1)->update(['paused' => false]);
         // The journal confirmed once by the operator: a proven application of the 01.12 price.
         SupplierSyncRun::query()->create(['command' => SyncChistyBeregCommand::COMMAND, 'status' => 'success', 'exit_code' => 0,
             'started_at' => '2026-12-01 06:00:00', 'finished_at' => '2026-12-01 06:01:00', 'context' => ['apply' => true, 'price_date' => '2026-12-01T03:28:00+00:00']]);
@@ -99,7 +107,7 @@ class BeregMailStockImportTest extends TestCase
     private function receive(CrmMailMessage $message): array
     {
         app(MailMeaning::class)->record($message);
-        Queue::assertPushedOn('office-assistant', ApplyBeregMailStock::class, fn ($job) => $job->messageId === $message->id);
+        Queue::assertPushedOn(ApplyBeregMailStock::QUEUE, ApplyBeregMailStock::class, fn ($job) => $job->messageId === $message->id);
         (new ApplyBeregMailStock($message->id))->handle(app(BeregMailStockImport::class));
 
         return CrmMailAssessment::query()->where('message_id', $message->id)->firstOrFail()->payload['stock_import'];
@@ -245,5 +253,209 @@ class BeregMailStockImportTest extends TestCase
         app(MailMeaning::class)->record($off);
         Queue::assertNotPushed(ApplyBeregMailStock::class, fn ($job) => $job->messageId === $off->id);
         $this->assertSame(['state' => 'disabled'], app(BeregMailStockImport::class)->run($off));
+    }
+
+    /** @return array<string,int> 40 articles in stock, as a full daily file lists them. */
+    private function articles(int $from = 0, int $count = 40): array
+    {
+        $free = [];
+        for ($i = $from; $i < $from + $count; $i++) {
+            $free[sprintf('0014%04d', $i)] = 3 + $i % 7;
+        }
+
+        return $free;
+    }
+
+    private function offers(): array
+    {
+        return SupplierProduct::query()->orderBy('id')->get()->map(fn ($offer) => collect($offer->getAttributes())->except(['updated_at'])->all())->all();
+    }
+
+    /** The 09:00 schedule in another process: its own journal, as `php artisan` gives it. */
+    private function scheduled(): SupplierSyncRun
+    {
+        $outer = app(SupplierSyncJournalRecorder::class);
+        app()->instance(SupplierSyncJournalRecorder::class, $journal = app()->build(SupplierSyncJournalRecorder::class));
+        try {
+            $journal->start(SyncChistyBeregCommand::COMMAND, new ArrayInput(['--apply' => true, '--if-new' => true], new InputDefinition([
+                new InputOption('file', null, InputOption::VALUE_REQUIRED),
+                new InputOption('apply'), new InputOption('if-new')])));
+            $id = $journal->activeRunId(SyncChistyBeregCommand::COMMAND);
+            $code = Artisan::call(SyncChistyBeregCommand::COMMAND, ['--apply' => true, '--if-new' => true], new BufferedOutput);
+            $journal->finish(SyncChistyBeregCommand::COMMAND, $code);
+        } finally {
+            app()->instance(SupplierSyncJournalRecorder::class, $outer);
+        }
+
+        return SupplierSyncRun::query()->findOrFail($id);
+    }
+
+    private function cardFile(string $bytes): void
+    {
+        Storage::disk('local')->put(ChistyBeregPriceList::FILE, $bytes);
+    }
+
+    public function test_fresh_truncated_file_with_right_columns_changes_nothing_and_a_full_file_applies_automatically(): void
+    {
+        Carbon::setTestNow('2026-12-08 05:00:00');
+        $this->assertSame('applied', $this->receive($this->letter($this->workbook($this->articles(), '2026-12-08 03:28:00'), 'Остатки и цены Чистого берега на 08122026.xls'))['state']);
+        $before = $this->offers();
+
+        // Next morning the export broke off after 10 rows: right columns, right date, new hash.
+        Carbon::setTestNow('2026-12-09 05:00:00');
+        $truncated = $this->workbook(array_slice($this->articles(), 0, 10, true), '2026-12-09 03:28:00', ['00140001' => 99.9]);
+        $result = $this->receive($this->letter($truncated, 'Остатки и цены Чистого берега на 09122026.xls'));
+        $this->assertSame('incomplete', $result['state']);
+        $this->assertTrue($result['exception']);
+        $this->assertStringStartsWith('Файл неполный: 10 артикулов, в подтверждённом снимке', $result['reason']);
+        $this->assertSame($before, $this->offers(), 'neither stock nor prices changed');
+        $this->assertTrue((bool) CrmMailAssessment::query()->latest('id')->value('action_required'));
+        // The schedule with the same file on the card does not apply it either.
+        $this->cardFile($truncated);
+        $this->assertSame('skipped', $this->scheduled()->status);
+        $this->assertSame($before, $this->offers());
+
+        // Within the norm: 2 of 40 articles sold out (5 %), one price changed — applied without anybody.
+        Carbon::setTestNow('2026-12-09 07:00:00');
+        $full = array_slice($this->articles(), 2, null, true);
+        $result = $this->receive($this->letter($this->workbook($full, '2026-12-09 06:28:00', ['00140005' => 13.4]), 'Остатки и цены Чистого берега на 09122026.xls'));
+        $this->assertSame('applied', $result['state']);
+        $this->assertFalse($result['exception']);
+        $this->assertSame(38, $result['processed']);
+        $this->assertSame(1, $result['purchase_price_changes']);
+        $this->assertSame(0, (int) SupplierProduct::query()->where('supplier_article', '00140000')->value('stock_quantity'));
+        $this->assertFalse((bool) CrmMailAssessment::query()->latest('id')->value('action_required'));
+    }
+
+    public function test_more_than_the_allowed_share_vanished_is_incomplete(): void
+    {
+        $this->receive($this->letter($this->workbook($this->articles(), '2026-12-09 03:28:00'), 'Остатки и цены Чистого берега на 09122026.xls'));
+        $before = $this->offers();
+        Carbon::setTestNow('2026-12-09 07:00:00');
+        // 3 of 40 gone (7.5 %) and 3 new ones: the row count alone (40/40) would pass.
+        $result = $this->receive($this->letter($this->workbook($this->articles(3, 40), '2026-12-09 06:28:00'), 'Остатки и цены Чистого берега на 09122026.xls'));
+        $this->assertSame('incomplete', $result['state']);
+        $this->assertStringContainsString('пропали 3 из 40', $result['reason']);
+        $this->assertSame($before, $this->offers());
+    }
+
+    public function test_mail_and_schedule_in_parallel_apply_same_bytes_once_and_the_journal_is_written_before_the_lock_is_released(): void
+    {
+        $bytes = $this->workbook($this->articles(), '2026-12-09 03:28:00');
+        $this->cardFile($bytes); // the manager also uploaded the same file
+        $lockHeldAtSuccess = null;
+        // The journal writes the outcome with a query update: watch the statement itself.
+        DB::listen(function ($query) use (&$lockHeldAtSuccess): void {
+            if ($lockHeldAtSuccess === null && str_starts_with(strtolower($query->sql), 'update "supplier_sync_runs"') && in_array('success', $query->bindings, true)) {
+                $probe = Cache::lock(SyncChistyBeregCommand::APPLY_LOCK, 5);
+                $lockHeldAtSuccess = ! $probe->get();
+                if (! $lockHeldAtSuccess) {
+                    $probe->release();
+                }
+            }
+        });
+        $during = null;
+        SupplierProduct::saving(function () use (&$during): void {
+            $during ??= $this->scheduled(); // the 09:00 run starts while the mail import is writing
+        });
+
+        $result = $this->receive($this->letter($bytes, 'Остатки и цены Чистого берега на 09122026.xls'));
+
+        $this->assertSame('applied', $result['state']);
+        $this->assertTrue($lockHeldAtSuccess, 'success is journalled while the lock is still held');
+        $this->assertSame('skipped', $during->status);
+        $this->assertSame('Идёт другой прогон применения', $during->context['skip_reason']);
+        // Right after: the schedule sees these bytes as applied.
+        $after = $this->scheduled();
+        $this->assertSame('Этот файл уже применён', $after->context['skip_reason']);
+        $sha = hash('sha256', $bytes);
+        $this->assertSame(1, SupplierSyncRun::query()->where('status', 'success')->where('source_file_sha256', $sha)->count(), 'one application for the same bytes');
+    }
+
+    public function test_newer_upload_during_the_mail_import_is_not_overwritten_and_is_applied_next(): void
+    {
+        $mail = $this->workbook($this->articles(), '2026-12-09 03:28:00');
+        $newer = $this->workbook($this->articles(), '2026-12-09 06:40:00', ['00140007' => 15.2]);
+        $uploaded = false;
+        SupplierProduct::saving(function () use (&$uploaded, $newer): void {
+            if (! $uploaded) {
+                $uploaded = true;
+                ChistyBeregPriceList::store($this->tempFile($newer)); // the manager uploads a later file meanwhile
+            }
+        });
+
+        $result = $this->receive($this->letter($mail, 'Остатки и цены Чистого берега на 09122026.xls'));
+
+        $this->assertSame('applied', $result['state']);
+        $this->assertSame('newer_kept', $result['card_file']);
+        $this->assertSame(hash('sha256', $newer), hash_file('sha256', ChistyBeregPriceList::storedPath()));
+        Carbon::setTestNow('2026-12-09 07:00:00');
+        $next = $this->scheduled();
+        $this->assertSame('success', $next->status);
+        $this->assertSame(hash('sha256', $newer), $next->source_file_sha256);
+        $this->assertSame('15.2', (string) (float) SupplierProduct::query()->where('supplier_article', '00140007')->value('price'));
+    }
+
+    private function tempFile(string $bytes): string
+    {
+        $path = tempnam(sys_get_temp_dir(), 'cbu').'.xls';
+        file_put_contents($path, $bytes);
+        $this->beforeApplicationDestroyed(fn () => @unlink($path));
+
+        return $path;
+    }
+
+    public function test_job_runs_on_its_own_connection_longer_than_the_import_and_respects_the_global_pause(): void
+    {
+        $job = new ApplyBeregMailStock(1);
+        $this->assertSame('supplier-mail', $job->connection);
+        $this->assertSame('supplier-mail', $job->queue);
+        $this->assertLessThan(config('queue.connections.supplier-mail.retry_after'), $job->timeout);
+        $this->assertGreaterThan(config('queue.connections.database.retry_after'), $job->timeout, 'why the default connection is not used');
+
+        $message = $this->letter($this->workbook($this->articles(), '2026-12-09 03:28:00'), 'Остатки и цены Чистого берега на 09122026.xls');
+        app(MailMeaning::class)->record($message);
+        $pilot = (array) DB::table('office_assistant_pilots')->where('id', 1)->first();
+
+        // Paused assistant: the job waits, nothing is imported, the pause stays.
+        DB::table('office_assistant_controls')->where('id', 1)->update(['paused' => true]);
+        $job = (new ApplyBeregMailStock($message->id))->withFakeQueueInteractions();
+        $job->handle(app(BeregMailStockImport::class));
+        $job->assertReleased(ApplyBeregMailStock::RETRY_SECONDS);
+        $this->assertSame(1, $this->runs());
+        $this->assertTrue((bool) DB::table('office_assistant_controls')->where('id', 1)->value('paused'));
+
+        // Resumed but another run holds the lock: released again, not an exception.
+        DB::table('office_assistant_controls')->where('id', 1)->update(['paused' => false]);
+        $lock = Cache::lock(SyncChistyBeregCommand::APPLY_LOCK, 600);
+        $lock->get();
+        $job = (new ApplyBeregMailStock($message->id))->withFakeQueueInteractions();
+        $job->handle(app(BeregMailStockImport::class));
+        $job->assertReleased(ApplyBeregMailStock::RETRY_SECONDS);
+        $this->assertFalse((bool) CrmMailAssessment::query()->where('message_id', $message->id)->value('action_required'));
+        $lock->release();
+
+        // Free: applied once; the pilot's five-letter limit and the pause are untouched.
+        $job = (new ApplyBeregMailStock($message->id))->withFakeQueueInteractions();
+        $job->handle(app(BeregMailStockImport::class));
+        $job->assertNotReleased();
+        $this->assertSame('applied', CrmMailAssessment::query()->where('message_id', $message->id)->firstOrFail()->payload['stock_import']['state']);
+        $this->assertEquals($pilot, (array) DB::table('office_assistant_pilots')->where('id', 1)->first());
+        $this->assertFalse((bool) DB::table('office_assistant_controls')->where('id', 1)->value('paused'));
+        $this->assertGreaterThan(now()->addHours(5), $job->retryUntil());
+
+        // Gave up (crash or busy past retryUntil): a person gets it.
+        $other = $this->letter($this->workbook($this->articles(), '2026-12-09 04:00:00'), 'Остатки и цены Чистого берега на 09122026.xls');
+        app(MailMeaning::class)->record($other);
+        (new ApplyBeregMailStock($other->id))->failed(new \RuntimeException('timeout'));
+        $this->assertTrue((bool) CrmMailAssessment::query()->where('message_id', $other->id)->value('action_required'));
+    }
+
+    public function test_pilot_preview_does_not_queue_the_import(): void
+    {
+        $message = $this->letter($this->workbook($this->articles(), '2026-12-09 03:28:00'), 'Остатки и цены Чистого берега на 09122026.xls');
+        app(MailMeaning::class)->record($message, previewOnly: true);
+        Queue::assertNotPushed(ApplyBeregMailStock::class);
+        $this->assertSame(1, $this->runs());
     }
 }

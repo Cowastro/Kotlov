@@ -198,7 +198,7 @@ final class MailMeaning
         if (! $previewOnly && $assessment->wasRecentlyCreated && BeregMailStockImport::enabled()
             && is_array(app(BeregMailStockImport::class)->eligible($message))) {
             // The daily stock file goes to the standard import and journal; the separate mail apply below stays off for it.
-            ApplyBeregMailStock::dispatch($message->id)->onQueue('office-assistant')->afterCommit();
+            ApplyBeregMailStock::dispatch($message->id)->afterCommit();
         } elseif (! $previewOnly && $assessment->wasRecentlyCreated && config('mail_intent.enabled') && config('mail_intent.automatic_price_updates') && $result['price_preview']) {
             $profile = SupplierMailProfile::where('supplier_id', $result['supplier_id'])->first();
             if ($profile?->automatic_updates && $profile->approved_by && $result['price_preview']['state'] === 'preview') {

@@ -3,6 +3,7 @@
 namespace App\Services\Suppliers;
 
 use Carbon\CarbonImmutable;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Storage;
 use PhpOffice\PhpSpreadsheet\IOFactory;
 use PhpOffice\PhpSpreadsheet\Reader\IReadFilter;
@@ -179,6 +180,29 @@ class ChistyBeregPriceList
     public static function store(string $uploadedPath): void
     {
         Storage::disk('local')->put(self::FILE, (string) file_get_contents($uploadedPath));
+    }
+
+    /**
+     * Put the file on the supplier card unless the card already holds a newer price: an upload made while
+     * the assistant was applying an older mail file is not overwritten. Same date with other bytes keeps the
+     * card's file too (the newer one cannot be told). Returns whether the file was stored.
+     */
+    public static function storeUnlessNewer(string $path): bool
+    {
+        return (bool) Cache::lock('chisty-bereg:card-file', 30)->block(30, function () use ($path): bool {
+            $current = self::storedPath();
+            if ($current && hash_file('sha256', $current) === hash_file('sha256', $path)) {
+                return true;
+            }
+            $ours = self::priceDate($path);
+            $theirs = $current ? self::priceDate($current) : null;
+            if ($current && (! $ours || ($theirs && $theirs->gte($ours)))) {
+                return false;
+            }
+            self::store($path);
+
+            return true;
+        });
     }
 
     public static function storedPath(): ?string

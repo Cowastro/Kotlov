@@ -17,6 +17,7 @@ use Illuminate\Support\Facades\DB;
 use Symfony\Component\Console\Input\ArrayInput;
 use Symfony\Component\Console\Input\InputDefinition;
 use Symfony\Component\Console\Input\InputOption;
+use Symfony\Component\Console\Output\BufferedOutput;
 
 /**
  * The virtual assistant takes the daily «Остатки и цены Чистого берега на ДДММГГГГ.xls» from the mail and
@@ -131,8 +132,10 @@ final class BeregMailStockImport
         $code = 1;
         $output = '';
         try {
-            $code = Artisan::call(SyncChistyBeregCommand::COMMAND, $options);
-            $output = Artisan::output();
+            // Own buffer: Artisan::output() is shared and could hold another call's output.
+            $buffer = new BufferedOutput;
+            $code = Artisan::call(SyncChistyBeregCommand::COMMAND, $options, $buffer);
+            $output = $buffer->fetch();
         } catch (\Throwable $e) {
             $output = 'Ошибка импорта: '.$e->getMessage();
         } finally {
@@ -142,7 +145,8 @@ final class BeregMailStockImport
         $result = $facts + ($run ? $this->result($run, $output) : ['state' => 'exception', 'exception' => true, 'reason' => 'Журнал не записал прогон.']);
         if (($result['state'] ?? null) === 'applied') {
             // The card shows the applied file as accepted and applied; the 09:00 run sees «already applied».
-            ChistyBeregPriceList::store($path);
+            // A newer file uploaded to the card meanwhile stays: the next run applies it.
+            $result['card_file'] = ChistyBeregPriceList::storeUnlessNewer($path) ? 'stored' : 'newer_kept';
         }
 
         return $this->record($message, $result);
@@ -165,6 +169,7 @@ final class BeregMailStockImport
         $state = match (true) {
             $run->status === 'skipped' && $skip === 'Этот файл уже применён' => 'already_applied',
             $run->status === 'skipped' && $skip === self::BUSY => 'busy',
+            $run->status === 'skipped' && ! empty(($run->context ?? [])['incomplete']) => 'incomplete',
             $run->status === 'skipped' => 'skipped',
             $run->status === 'success' && (int) $run->exit_code === 0 => 'applied',
             default => 'failed',
@@ -180,8 +185,14 @@ final class BeregMailStockImport
             'purchase_price_changes' => $purchase,
             'errors' => isset($metrics['errors']) ? (int) $metrics['errors'] : ($state === 'failed' ? null : 0),
             // A person looks only at exceptions: a skipped older/undated/unconfirmed file or a failure.
-            'exception' => in_array($state, ['skipped', 'failed'], true),
+            'exception' => in_array($state, ['incomplete', 'skipped', 'failed'], true),
         ];
+    }
+
+    /** The job gave up (crash or too long busy): a person looks at it. */
+    public function giveUp(CrmMailMessage $message, string $reason): array
+    {
+        return $this->record($message, ['state' => 'exception', 'exception' => true, 'reason' => $reason]);
     }
 
     /** The assistant's result on the existing mail assessment; a person is asked only for exceptions. */
