@@ -61,3 +61,28 @@
         </div>
     </x-filament::section>
 @endif
+
+@if ($dealMail['quote_review'] ?? null)
+    <x-filament::section compact>
+        <x-slot name="heading">Сверка для КП — внутренняя информация</x-slot>
+        <div style="display:grid;gap:.75rem;min-width:0;overflow-wrap:anywhere">
+            @foreach ($dealMail['quote_review']['issues'] as $issue)
+                <p class="text-warning-600">{{ $issue }}</p>
+            @endforeach
+            @foreach ($dealMail['quote_review']['rows'] as $line)
+                <div>
+                    <strong>{{ $line['sku'] }} · {{ $line['name'] }} · нужно {{ $line['quantity'] }} {{ $line['unit'] }}</strong>
+                    <p>Подтверждённая закупка: {{ $line['purchase_quantity'] }} {{ $line['unit'] }} · {{ $line['purchase_cost_byn'] === null ? 'цена не подтверждена' : number_format($line['purchase_cost_byn'], 2, '.', ' ').' BYN за единицу' }} · срок: {{ implode(', ', $line['dates']) ?: 'не подтверждён' }}.</p>
+                    <p>Требования: {{ implode(', ', $line['required']) ?: 'точная модель/артикул' }}. Подтверждено: {{ implode(', ', $line['confirmed']) ?: 'нет отдельных подтверждений характеристик' }}.</p>
+                    @foreach ($line['evidence'] as $evidence)
+                        <p class="text-xs">Основание: входящее №{{ $evidence['message_id'] }}, {{ $evidence['source'] }}.</p>
+                    @endforeach
+                </div>
+            @endforeach
+            <p>Розничные цены утверждаются отдельно. Подготовка КП не означает готовность к отправке.</p>
+            @if ($dealMail['quote_review']['document_id'])
+                <x-filament::link :href="\App\Filament\Resources\CommercialDocuments\CommercialDocumentResource::getUrl('view', ['record' => $dealMail['quote_review']['document_id']], panel: 'admin')">Открыть существующий черновик КП</x-filament::link>
+            @endif
+        </div>
+    </x-filament::section>
+@endif

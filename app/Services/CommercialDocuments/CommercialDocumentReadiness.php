@@ -3,6 +3,7 @@
 namespace App\Services\CommercialDocuments;
 
 use App\Models\CommercialDocument;
+use App\Services\OfficeAssistant\SupplierQuoteReview;
 
 class CommercialDocumentReadiness
 {
@@ -23,7 +24,7 @@ class CommercialDocumentReadiness
     /** @return array{issues: list<string>, warnings: list<string>} */
     public function assessment(CommercialDocument $document): array
     {
-        $issues = [];
+        $issues = app(SupplierQuoteReview::class)->documentIssues($document);
         $warnings = [];
         $isOrganization = filled($document->client_company)
             || filled($document->client_legal_name)

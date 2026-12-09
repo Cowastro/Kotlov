@@ -8,8 +8,11 @@ use App\Models\CrmMailMessage;
 use App\Models\CrmMailThread;
 use App\Models\OfficeAssistantCase;
 use App\Models\OfficeAssistantDraft;
+use App\Models\Supplier;
+use App\Models\SupplierMailProfile;
 use App\Models\User;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Validator;
 use RuntimeException;
 
 final class AssistantWorkflow
@@ -409,6 +412,7 @@ final class AssistantWorkflow
             return 'sale_price_requires_review';
         }
         $margin = ((float) $line['unit_price'] - $quote['cost_byn_gross']) / (float) $line['unit_price'] * 100;
+
         return $margin < (float) config('shop.order_management.minimum_margin_percent', 10) ? 'margin_requires_review' : null;
     }
 
@@ -425,12 +429,13 @@ final class AssistantWorkflow
             || $case->drafts()->where('version', $version)->where('kind', 'customer_mail')->where('state', 'sent')->exists()) {
             throw new RuntimeException('Проверка недоступна: изменились права, владелец, версия или пауза.');
         }
+
         return $case;
     }
 
     public function confirmSupplierCountry(int $caseId, int $version, int $draftId, string $country, string $evidence, User $actor): void
     {
-        \Illuminate\Support\Facades\Validator::make(compact('country', 'evidence'), ['country' => 'required|in:belarus,foreign', 'evidence' => 'required|string|min:5|max:500'])->validate();
+        Validator::make(compact('country', 'evidence'), ['country' => 'required|in:belarus,foreign', 'evidence' => 'required|string|min:5|max:500'])->validate();
         DB::transaction(function () use ($caseId, $version, $draftId, $country, $evidence, $actor) {
             $case = $this->lockReview($caseId, $version, $actor);
             $draft = $case->drafts()->where('version', $version)->where('kind', 'supplier_request')->lockForUpdate()->findOrFail($draftId);
@@ -438,9 +443,9 @@ final class AssistantWorkflow
                 throw new RuntimeException('Можно изменить только новый внутренний запрос до утверждения.');
             }
             $supplierId = $draft->payload['supplier_id'] ?? null;
-            \App\Models\Supplier::whereKey($supplierId)->where('is_active', true)->firstOrFail();
-            $profile = \App\Models\SupplierMailProfile::firstOrCreate(['supplier_id' => $supplierId], ['settings' => [], 'automatic_updates' => false]);
-            $profile = \App\Models\SupplierMailProfile::lockForUpdate()->findOrFail($profile->id);
+            Supplier::whereKey($supplierId)->where('is_active', true)->firstOrFail();
+            $profile = SupplierMailProfile::firstOrCreate(['supplier_id' => $supplierId], ['settings' => [], 'automatic_updates' => false]);
+            $profile = SupplierMailProfile::lockForUpdate()->findOrFail($profile->id);
             $settings = $profile->settings;
             $settings['assistant_country'] = ['classification' => $country, 'evidence' => trim($evidence), 'confirmed_by' => $actor->id, 'confirmed_at' => now()->toIso8601String()];
             $profile->update(['settings' => $settings]);
@@ -555,6 +560,11 @@ final class AssistantWorkflow
 
     private function customerDrafts(OfficeAssistantCase $case, CrmMailThread $thread, array $lines): void
     {
+        if (app(SupplierQuoteReview::class)->required($case)) {
+            $case->update(['state' => 'manager_decision', 'last_error' => 'Сверьте характеристики ответа поставщика и утвердите розничные цены.']);
+
+            return;
+        }
         // A proposal, not an issued fiscal/accounting document. No number, reserve or workflow transition.
         $public = array_map(fn ($l) => array_intersect_key($l, array_flip(['product_id', 'sku', 'name', 'unit', 'quantity', 'unit_price'])), $lines);
         $total = round(array_sum(array_map(fn ($l) => $l['quantity'] * $l['unit_price'], $public)), 2);

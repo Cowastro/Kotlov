@@ -6,6 +6,7 @@ use App\Models\CrmMailMessage;
 use App\Models\CrmMailThread;
 use App\Models\OfficeAssistantCase;
 use App\Models\User;
+use App\Services\OfficeAssistant\SupplierQuoteReview;
 use App\Services\OfficeAssistant\SupplierReplyLink;
 use Illuminate\Auth\Access\AuthorizationException;
 
@@ -56,6 +57,15 @@ final class DealCorrespondence
             }
         }
 
-        return ['rows' => $rows, 'unresolved' => $unresolved];
+        $quoteReview = null;
+        if ($case && ! empty($case->payload['supplier_replies'])) {
+            try {
+                $quoteReview = app(SupplierQuoteReview::class)->inspect($case, $actor);
+            } catch (\RuntimeException) {
+                // A foreign/closed/replied card is still viewable, but no quote preparation is offered.
+            }
+        }
+
+        return ['rows' => $rows, 'unresolved' => $unresolved, 'quote_review' => $quoteReview];
     }
 }
