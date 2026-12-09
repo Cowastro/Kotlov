@@ -2,6 +2,7 @@
 
 namespace Tests\Feature;
 
+use App\Filament\Resources\CrmMailThreads\Pages\ViewCrmMailThread;
 use App\Models\CrmMailbox;
 use App\Models\CrmMailMessage;
 use App\Models\CrmMailThread;
@@ -23,6 +24,8 @@ use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Facades\Notification;
 use Illuminate\Support\Facades\Queue;
+use Illuminate\Support\Facades\Storage;
+use Livewire\Livewire;
 use RuntimeException;
 use Tests\TestCase;
 
@@ -159,7 +162,7 @@ class DealCorrespondenceTest extends TestCase
     {
         $this->sent($this->a);
         $this->sent($this->b);
-        $this->reply($this->a, 11);
+        $this->reply($this->a, 11, ['text_body' => 'Частично в наличии:'."\nVALVE-16;11;40;BYN с НДС;".now()->addDay()->toDateString().';подтверждено']);
         $this->reply($this->b, 5);
         $this->assertSame('manager_decision', $this->case->fresh()->state);
         $this->assertSame(0, $this->case->drafts()->where('kind', 'invoice')->count());
@@ -252,6 +255,112 @@ class DealCorrespondenceTest extends TestCase
         DB::table('office_assistant_controls')->where('id', 1)->update(['paused' => true]);
         $this->expectException(RuntimeException::class);
         $this->select([$this->a->id]);
+    }
+
+    public function test_quoted_old_confirmation_is_not_a_new_confirmation(): void
+    {
+        $this->sent($this->a);
+        $this->reply($this->a, 16, ['text_body' => "Пока уточняем.\n> VALVE-16;16;40;BYN с НДС;".now()->addDay()->toDateString().';подтверждено']);
+        $this->assertSame(0, $this->case->drafts()->where('kind', 'invoice')->count());
+        $this->assertSame([], $this->case->fresh()->payload['supplier_replies'][(string) $this->a->id]['confirmations']);
+    }
+
+    public function test_conflicting_body_and_supplier_attachment_require_review(): void
+    {
+        Storage::fake('local');
+        Storage::disk('local')->put('crm-mail-attachments/quote.txt', 'VALVE-16;5;40;BYN с НДС;'.now()->addDay()->toDateString().';подтверждено');
+        $this->sent($this->a);
+        $this->reply($this->a, 16, ['metadata' => ['attachments' => [['name' => 'quote.txt', 'path' => 'crm-mail-attachments/quote.txt']]]]);
+        $reply = $this->case->fresh()->payload['supplier_replies'][(string) $this->a->id];
+        $this->assertSame([], $reply['confirmations']);
+        $this->assertSame('contradictory_supplier_evidence', $reply['decisions'][0]['reason']);
+        $this->assertSame(0, $this->case->drafts()->where('kind', 'invoice')->count());
+    }
+
+    public function test_byn_final_price_is_supported_without_asking_currency_or_vat(): void
+    {
+        $payload = $this->a->payload;
+        $payload['currency'] = 'BYN';
+        $payload['price_basis'] = 'final_byn';
+        $this->a->update(['payload' => $payload]);
+        $this->sent($this->a);
+        $this->reply($this->a, 16, ['text_body' => 'VALVE-16;16;40;BYN;'.now()->addDay()->toDateString().';подтверждено']);
+        $this->assertSame('customer_review', $this->case->fresh()->state);
+        $this->assertSame('BYN', $this->case->drafts()->where('kind', 'invoice')->sole()->payload['currency']);
+    }
+
+    public function test_unprocessed_new_reply_blocks_approval_of_old_selected_offer(): void
+    {
+        $this->sent($this->a);
+        $this->reply($this->a, 16);
+        $draft = $this->case->drafts()->where('kind', 'customer_mail')->sole();
+        CrmMailMessage::create(['thread_id' => $this->a->fresh()->mail_thread_id, 'mailbox_id' => $this->box->id, 'direction' => 'incoming', 'from_email' => 'a@supplier.test', 'received_at' => now()->addMinute(), 'text_body' => 'Предложение изменилось.']);
+        $this->expectExceptionMessage('предложение изменилось');
+        app(AssistantWorkflow::class)->approveMailDraft($draft->id, 1, $this->actor);
+    }
+
+    public function test_changed_evidence_rejects_stale_selection_without_writing(): void
+    {
+        $this->sent($this->a);
+        $this->sent($this->b);
+        $this->reply($this->a, 11);
+        $this->reply($this->b, 5);
+        $old = app(SupplierOfferCoverage::class)->fingerprint($this->case->fresh());
+        $this->reply($this->b, 4);
+        $this->expectExceptionMessage('Предложения изменились');
+        app(AssistantWorkflow::class)->selectSupplierOffers($this->case->id, 1, $old, [$this->a->id, $this->b->id], $this->actor);
+    }
+
+    public function test_human_takeover_and_closed_case_reject_selection(): void
+    {
+        $this->sent($this->a);
+        $this->reply($this->a, 16);
+        $this->root->update(['assigned_user_id' => $this->actor->id, 'status' => 'closed']);
+        $before = $this->root->fresh()->getAttributes();
+        try {
+            $this->select([$this->a->id]);
+            $this->fail('A closed human-owned case is protected.');
+        } catch (RuntimeException) {
+        }
+        $this->assertSame($before, $this->root->fresh()->getAttributes());
+    }
+
+    public function test_same_supplier_and_subject_still_have_independent_request_ids(): void
+    {
+        $a = $this->sent($this->a);
+        $another = $this->request('a-again', $this->a->payload['supplier_id'], $this->case->payload['lines'][0]);
+        $payload = $another->payload;
+        $payload['recipient'] = 'a@supplier.test';
+        $another->update(['payload' => $payload]);
+        $second = $this->sent($another);
+        $this->assertNotSame($a->id, $second->id);
+        $message = $second->messages()->where('direction', 'outgoing')->sole();
+        $message->update(['message_id' => '<rfq-'.$another->id.'@fixture.test>']);
+        $resolved = app(CrmMailThreadResolver::class)->resolve($this->box, 'a@supplier.test', null, 'rfq-'.$another->id.'@fixture.test', $a->subject);
+        $this->assertSame($second->id, $resolved->id);
+        $this->assertNull(app(CrmMailThreadResolver::class)->resolve($this->box, 'a@supplier.test', null, null, $a->subject));
+    }
+
+    public function test_native_manager_action_opens_selection_without_sending_or_changing_owner(): void
+    {
+        $this->sent($this->a);
+        $this->sent($this->b);
+        $this->reply($this->a, 11);
+        $this->reply($this->b, 5);
+        $this->actingAs($this->actor);
+        $owner = $this->root->fresh()->assigned_user_id;
+        $page = Livewire::test(ViewCrmMailThread::class, ['record' => $this->root->id])
+            ->assertActionVisible('selectSupplierOffers')->mountAction('selectSupplierOffers')->assertActionMounted('selectSupplierOffers')->assertStatus(200);
+        $this->assertSame('Выбранный комплект поставки — без отправки', $page->instance()->getMountedAction()->getModalHeading());
+        $html = $page->instance()->getSchema('mountedActionSchema0')->toHtml();
+        $this->assertStringContainsString('Предложения поставщиков', $html);
+        $page->setActionData(['draft_ids' => [$this->a->id, $this->b->id]])->callMountedAction()->assertHasNoActionErrors();
+        $this->assertSame('customer_review', $this->case->fresh()->state);
+        $this->assertSame($owner, $this->root->fresh()->assigned_user_id);
+        Mail::assertNothingSent();
+        Http::assertNothingSent();
+        $this->assertDatabaseCount('orders', 0);
+        $this->assertDatabaseCount('commercial_documents', 0);
     }
 
     public function test_customer_attachment_added_to_supplier_draft_is_rejected_before_send(): void

@@ -18,7 +18,7 @@
                         @endif
                         @if ($branch['confirmations'])
                             @foreach ($branch['confirmations'] as $productId => $confirmation)
-                                <p>Подтверждено: {{ $confirmation['quantity'] }} шт. · Цена: {{ $confirmation['cost_byn_gross'] }} BYN · Срок: {{ $confirmation['date'] }} · Основание: входящее №{{ $confirmation['message_id'] }}.</p>
+                                <p>{{ $confirmation['sku'] ?? 'Позиция '.$productId }} · Подтверждено: {{ $confirmation['quantity'] }} шт. · Цена: {{ $confirmation['cost_byn_gross'] }} BYN · Срок: {{ $confirmation['date'] }} · Основание: входящее №{{ $confirmation['message_id'] }}.</p>
                             @endforeach
                         @else
                             <p>Количество, цена и срок ещё не подтверждены для выбранного комплекта.</p>

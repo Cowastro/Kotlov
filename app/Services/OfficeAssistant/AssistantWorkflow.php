@@ -239,7 +239,7 @@ final class AssistantWorkflow
             foreach ($groups as $supplierId => $rows) {
                 $rows = $rows->map(fn ($l) => array_replace($l, ['ordered_quantity' => $l['quantity'], 'quantity' => $l['needed_quantity'] ?? $l['quantity']]));
                 $list = $rows->map(fn ($l) => $l['requested_sku'].'; '.$l['quantity'].' '.($l['unit'] ?? 'шт.'))->implode("\n");
-                $this->draft($case, 'supplier:'.$supplierId, 'supplier_request', ['supplier_id' => (int) $supplierId, 'recipient' => $rows->first()['supplier_email'], 'subject' => 'Запрос цены и наличия', 'body' => "Здравствуйте! Просим подтвердить наличие, количество, цену за единицу в BYN и ориентировочную дату поставки:\n".$list."\nУкажите по каждой позиции: артикул; количество; цена в BYN; дата; подтверждение наличия. Замены просим указывать отдельно.", 'requested_lines' => $rows->values()->all()]);
+                $this->draft($case, 'supplier:'.$supplierId, 'supplier_request', ['supplier_id' => (int) $supplierId, 'recipient' => $rows->first()['supplier_email'], 'subject' => 'Запрос цены и наличия', 'currency' => 'BYN', 'price_basis' => 'final_byn', 'body' => "Здравствуйте! Просим подтвердить наличие, количество, итоговую цену за единицу в BYN и ориентировочную дату поставки:\n".$list."\nУкажите по каждой позиции: артикул; количество; цена в BYN; дата; подтверждение наличия. Замены просим указывать отдельно.", 'requested_lines' => $rows->values()->all()]);
             }
             if ($groups->isNotEmpty()) {
                 $case->update(['state' => 'supplier_review']);
@@ -284,7 +284,10 @@ final class AssistantWorkflow
             $this->supplierMessage($draft, $sent);
         }
         try {
-            $reply = $this->input->read($message);
+            $currentText = clone $message;
+            $currentText->text_body = app(CurrentMailText::class)->extract($message)['new_text'];
+            $currentText->html_body = null;
+            $reply = $this->input->read($currentText);
         } catch (\Throwable) {
             $reply = '';
         }
@@ -303,14 +306,22 @@ final class AssistantWorkflow
         }
         $confirmations = [];
         $decisions = [];
-        if (preg_match('/замен|аналог|частич|нет в наличии/iu', $reply)) {
+        if (preg_match('/замен|аналог|нет в наличии/iu', $reply)) {
             $decisions[] = ['sku' => 'Все позиции', 'reason' => 'partial_or_replacement_requires_review'];
         }
         foreach ($request['requested_lines'] as $line) {
             // Conservative pilot: incomplete or nonstandard confirmations go to a manager.
             $sku = preg_quote($line['requested_sku'], '/');
-            $pattern = '/^\s*'.$sku.'\s*;\s*(\d+(?:[.,]\d+)?)\s*;\s*(\d+(?:[.,]\d+)?)\s*;\s*BYN\s+с\s+НДС\s*;\s*(\d{4}-\d{2}-\d{2})\s*;\s*(?:есть|подтверждено|в наличии)\s*$/imu';
-            if (! preg_match($pattern, $reply, $m) || (float) str_replace(',', '.', $m[1]) <= 0 || (float) str_replace(',', '.', $m[1]) > (float) $line['quantity'] || (float) str_replace(',', '.', $m[2]) <= 0) {
+            $currency = ($request['price_basis'] ?? null) === 'final_byn' ? 'BYN(?:\s+с\s+НДС)?' : 'BYN\s+с\s+НДС';
+            $pattern = '/^\s*'.$sku.'\s*;\s*(\d+(?:[.,]\d+)?)\s*;\s*(\d+(?:[.,]\d+)?)\s*;\s*'.$currency.'\s*;\s*(\d{4}-\d{2}-\d{2})\s*;\s*(?:есть|подтверждено|в наличии)\s*$/imu';
+            preg_match_all($pattern, $reply, $matches, PREG_SET_ORDER);
+            if (count(array_unique(array_map(fn ($m) => json_encode([(float) str_replace(',', '.', $m[1]), (float) str_replace(',', '.', $m[2]), $m[3]]), $matches))) > 1) {
+                $decisions[] = ['sku' => $line['requested_sku'], 'reason' => 'contradictory_supplier_evidence'];
+
+                continue;
+            }
+            $m = $matches[0] ?? null;
+            if (! $m || (float) str_replace(',', '.', $m[1]) <= 0 || (float) str_replace(',', '.', $m[1]) > (float) $line['quantity'] || (float) str_replace(',', '.', $m[2]) <= 0) {
                 $decisions[] = ['sku' => $line['requested_sku'], 'reason' => 'quantity_price_date_or_exact_product_unconfirmed'];
 
                 continue;
@@ -336,7 +347,10 @@ final class AssistantWorkflow
             if ((float) str_replace(',', '.', $m[1]) < (float) $line['quantity']) {
                 $decisions[] = ['sku' => $line['requested_sku'], 'reason' => 'partial_supply'];
             }
-            $confirmations[$line['product_id']] = ['quantity' => (float) str_replace(',', '.', $m[1]), 'cost_byn_gross' => $cost, 'date' => $m[3], 'message_id' => $message->id];
+            $confirmations[$line['product_id']] = ['sku' => $line['requested_sku'], 'quantity' => (float) str_replace(',', '.', $m[1]), 'cost_byn_gross' => $cost, 'date' => $m[3], 'message_id' => $message->id];
+        }
+        if (preg_match('/частич/iu', $reply) && ! collect($decisions)->contains(fn ($d) => $d['reason'] === 'partial_supply')) {
+            $decisions[] = ['sku' => 'Все позиции', 'reason' => 'partial_text_requires_review'];
         }
         $this->recordSupplierReply($draft, $message, $confirmations, $decisions);
     }

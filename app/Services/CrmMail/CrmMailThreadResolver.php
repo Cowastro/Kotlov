@@ -34,7 +34,7 @@ class CrmMailThreadResolver
         foreach ($parentIds as $parentId) {
             $message = CrmMailMessage::query()
                 ->where('mailbox_id', $mailbox->id)
-                ->where('message_id', $parentId)
+                ->whereIn('message_id', [$parentId, '<'.$parentId.'>'])
                 ->first();
 
             if ($message) {
@@ -45,6 +45,9 @@ class CrmMailThreadResolver
             }
         }
 
+        if (CrmMailThread::where('mailbox_id', $mailbox->id)->whereRaw('LOWER(participant_email) = ?', [mb_strtolower(trim($participantEmail))])->whereIn('id', OfficeAssistantDraft::where('kind', 'supplier_request')->whereNotNull('mail_thread_id')->select('mail_thread_id'))->exists()) {
+            return null; // A known RFQ correspondent still needs an RFC link; its subject is insufficient.
+        }
         if (filled($subject)) {
             $matches = $this->subjectMatches($mailbox, $participantEmail, $counterpartyId, $subject);
 

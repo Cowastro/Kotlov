@@ -16,6 +16,9 @@ final class SupplierOfferCoverage
     public function evaluate(OfficeAssistantCase $case, array $payload): array
     {
         $required = collect($payload['lines'] ?? [])->where('stock_confirmed', false)->values();
+        if ($required->pluck('product_id')->unique()->count() !== $required->count()) {
+            return ['ready' => false, 'draft_ids' => [], 'reason' => 'Повторяющиеся строки одной модели требуют сверки состава менеджером.'];
+        }
         $drafts = $case->drafts()->where('version', $case->version)->where('kind', 'supplier_request')->where('state', '!=', 'superseded')->get()->keyBy('id');
         $selected = $payload['selected_supplier_draft_ids'] ?? null;
         if ($selected === null) {

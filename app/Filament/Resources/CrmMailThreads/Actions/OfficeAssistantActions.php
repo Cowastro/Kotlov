@@ -10,6 +10,7 @@ use App\Models\User;
 use App\Services\OfficeAssistant\AssistantConversationGuard;
 use App\Services\OfficeAssistant\AssistantOwnership;
 use App\Services\OfficeAssistant\AssistantWorkflow;
+use App\Services\OfficeAssistant\SupplierOfferCoverage;
 use App\Services\OfficeAssistant\MeaningReplyReview;
 use Filament\Actions\Action;
 use Filament\Forms\Components\Checkbox;
@@ -105,7 +106,7 @@ final class OfficeAssistantActions
             ->modalDescription('Выберите альтернативу целиком или несколько подтверждённых частей. Проверяется весь комплект; количество заказа не меняется.')
             ->fillForm(function (CrmMailThread $record): array {
                 $case = OfficeAssistantCase::where('mail_thread_id', $record->id)->firstOrFail();
-                return ['version' => $case->version, 'evidence' => app(AppServicesOfficeAssistantSupplierOfferCoverage::class)->fingerprint($case), 'draft_ids' => $case->payload['selected_supplier_draft_ids'] ?? []];
+                return ['version' => $case->version, 'evidence' => app(SupplierOfferCoverage::class)->fingerprint($case), 'draft_ids' => $case->payload['selected_supplier_draft_ids'] ?? []];
             })
             ->schema([
                 Hidden::make('version')->required(), Hidden::make('evidence')->required(),
