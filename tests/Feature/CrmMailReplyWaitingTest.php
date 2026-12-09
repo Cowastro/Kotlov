@@ -29,14 +29,14 @@ class CrmMailReplyWaitingTest extends TestCase
 
         $waiting = CrmMailThread::withReplyWaitingSince()->findOrFail($thread->id);
         $this->assertTrue($waiting->reply_waiting_since->equalTo($first));
-        $this->assertSame('Ждёт 2 д 3 ч', $waiting->replyWaitingLabel());
+        $this->assertSame('Без ответа в этой ветке: 2 д 3 ч', $waiting->replyWaitingLabel());
 
         $this->message($thread, 'outgoing', now());
         $this->assertNull(CrmMailThread::withReplyWaitingSince()->findOrFail($thread->id)->reply_waiting_since);
         $this->travel(10)->minutes();
         $this->message($thread, 'incoming', now());
         $this->travel(35)->minutes();
-        $this->assertSame('Ждёт 35 мин', CrmMailThread::withReplyWaitingSince()->findOrFail($thread->id)->replyWaitingLabel());
+        $this->assertSame('Без ответа в этой ветке: 35 мин', CrmMailThread::withReplyWaitingSince()->findOrFail($thread->id)->replyWaitingLabel());
     }
 
     public function test_historical_import_and_same_second_ties_follow_message_chronology(): void
@@ -47,7 +47,7 @@ class CrmMailReplyWaitingTest extends TestCase
         $this->message($thread, 'incoming', now()->subHours(5));
         $this->assertNull(CrmMailThread::withReplyWaitingSince()->findOrFail($thread->id)->replyWaitingLabel());
         $this->message($thread, 'incoming', now()->subHours(3));
-        $this->assertSame('Ждёт 3 ч', CrmMailThread::withReplyWaitingSince()->findOrFail($thread->id)->replyWaitingLabel());
+        $this->assertSame('Без ответа в этой ветке: 3 ч', CrmMailThread::withReplyWaitingSince()->findOrFail($thread->id)->replyWaitingLabel());
         $this->message($thread, 'outgoing', now()->subHours(3));
         $this->assertNull(CrmMailThread::withReplyWaitingSince()->findOrFail($thread->id)->replyWaitingLabel());
     }
@@ -67,14 +67,14 @@ class CrmMailReplyWaitingTest extends TestCase
             ->assertCanSeeTableRecords([$thread, $unassigned])
             ->assertSeeText('Наталья Тестовая')
             ->assertSeeText('Не назначен')
-            ->assertSeeText('Ждёт 1 д 2 ч')
-            ->assertSeeText('Ждёт 15 мин');
+            ->assertSeeText('Без ответа в этой ветке: 1 д 2 ч')
+            ->assertSeeText('Без ответа в этой ветке: 15 мин');
         $ownerColumn = $page->instance()->getTable()->getColumn('assignedUser.name');
         $this->assertSame('danger', $ownerColumn->record($unassigned)->getColor('Не назначен'));
         $this->assertSame(\Filament\Support\Enums\FontWeight::Bold, $ownerColumn->getWeight());
         $this->assertSame('heroicon-o-exclamation-circle', $ownerColumn->getIcon('Не назначен'));
         $this->assertSame('gray', $ownerColumn->record($thread)->getColor($manager->name));
-        $page->set('activeTab', 'all')->assertDontSeeText('Ждёт 1 д 2 ч');
+        $page->set('activeTab', 'all')->assertDontSeeText('Без ответа в этой ветке: 1 д 2 ч');
     }
 
     public function test_longest_unanswered_wait_stays_first_after_a_repeat_message(): void
