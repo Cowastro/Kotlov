@@ -43,11 +43,11 @@ class SupplierPriceDiffTest extends TestCase
         return $this->insert('products', ['category_id' => $category, 'name' => 'Fixture', 'slug' => 'diff-product-'.DB::table('products')->count(), 'price' => $retail]);
     }
 
-    private function offer(string $article, ?int $product, float $price, bool $inStock, string $at = '2026-12-01 10:00:00', string $currency = 'BYN'): void
+    private function offer(string $article, ?int $product, float $price, bool $inStock, string $at = '2026-12-01 10:00:00', string $currency = 'BYN', array $extra = []): void
     {
         $this->insert('supplier_products', ['supplier_id' => $this->supplier, 'supplier_article' => $article, 'supplier_name' => 'Fixture '.$article,
             'product_id' => $product, 'price' => $price, 'currency' => $currency, 'currency_rate' => 1, 'price_byn' => $price, 'in_stock' => $inStock,
-            'match_status' => $product ? 'matched' : 'unmatched'], $at);
+            'match_status' => $product ? 'matched' : 'unmatched'] + $extra, $at);
     }
 
     /** @param  list<array>  $items */
@@ -148,6 +148,86 @@ class SupplierPriceDiffTest extends TestCase
         Queue::assertNothingPushed();
         Bus::assertNothingDispatched();
         Http::assertNothingSent();
+    }
+
+    public function test_quantity_is_compared_only_between_recorded_numbers(): void
+    {
+        $at = '2026-12-01 10:00:00';
+        $this->offer('Q1', null, 100, true, $at, 'BYN', ['stock_quantity' => 20]);
+        $this->offer('Q2', null, 100, true, $at, 'BYN', ['stock_quantity' => 20]);
+        $this->offer('Q3', null, 100, true, $at, 'BYN', ['stock_quantity' => 20]);
+        $this->offer('Q4', null, 100, true);
+        $this->offer('Q5', null, 100, false, $at, 'BYN', ['stock_quantity' => 0, 'stock_status' => 'out_of_stock', 'stock_text' => 'Нет в файле поставщика']);
+        $this->offer('Q6', null, 100, true, $at, 'BYN', ['stock_quantity' => 7]);
+        $this->offer('Q7', null, 100, true);
+        $this->offer('Q8', null, 100, true, $at, 'BYN', ['stock_quantity' => 5]);
+        $this->offer('Q9', null, 100, false, $at, 'BYN', ['stock_quantity' => 0, 'stock_status' => 'out_of_stock']);
+        $this->version([
+            ['article' => 'Q1', 'price' => 100, 'stock_qty' => 1],
+            ['article' => 'Q2', 'price' => 100, 'stock_qty' => 0, 'in_stock' => false],
+            ['article' => 'Q3', 'price' => 100],
+            ['article' => 'Q4', 'price' => 100, 'stock_qty' => 5],
+            ['article' => 'Q5', 'price' => 100, 'stock_qty' => 3],
+            ['article' => 'Q7', 'price' => 100],
+            ['article' => 'Q8', 'price' => 100, 'stock_qty' => 5],
+            ['article' => 'Q9', 'price' => 100, 'stock_qty' => 2],
+            ['article' => 'N1', 'price' => 100, 'stock_qty' => 4],
+        ]);
+
+        $before = $this->snapshot();
+        $queries = [];
+        DB::listen(function ($e) use (&$queries) {
+            $queries[] = $e->sql;
+        });
+        $r = $this->diff();
+        $this->assertSame($r, $this->diff());
+        $diffQueries = $queries;
+        $this->assertSame($before, $this->snapshot());
+        foreach ($diffQueries as $sql) {
+            $this->assertMatchesRegularExpression('/^select\b/i', trim($sql));
+        }
+        $q = fn (string $category) => collect($r['details'][$category]['rows'])->keyBy('article')->map(fn ($row) => $row['quantity'])->all();
+
+        // 20 → 1 with an unchanged in_stock flag is a change; explicit 20 → 0 too.
+        $changed = $q('quantity_changed');
+        $this->assertSame(['Q1', 'Q2', 'Q9'], array_keys($changed));
+        $this->assertSame(['old' => 20, 'new' => 1, 'change' => -19, 'comparable' => true, 'old_state' => 'recorded', 'new_state' => 'recorded', 'unavailable_reason' => null], $changed['Q1']);
+        $this->assertSame([20, 0, -20], [$changed['Q2']['old'], $changed['Q2']['new'], $changed['Q2']['change']]);
+        // An explicit 0 stored by the supplier is a number, not an absence marker.
+        $this->assertSame([0, 2, 2], [$changed['Q9']['old'], $changed['Q9']['new'], $changed['Q9']['change']]);
+        $this->assertNotContains('Q1', $this->articles($r, 'stock_changed'));
+        $this->assertNotContains('Q1', $this->articles($r, 'unchanged'));
+
+        $unavailable = $q('quantity_not_comparable');
+        $this->assertSame(['Q3', 'Q4', 'Q5'], array_keys($unavailable));
+        // Not recorded in the version: no quantity is derived from in_stock=true, no zero is substituted.
+        $this->assertSame([20, null, null, 'staged_quantity_not_recorded'], [$unavailable['Q3']['old'], $unavailable['Q3']['new'], $unavailable['Q3']['change'], $unavailable['Q3']['unavailable_reason']]);
+        $this->assertSame([null, 5, 'current_quantity_not_recorded'], [$unavailable['Q4']['old'], $unavailable['Q4']['new'], $unavailable['Q4']['unavailable_reason']]);
+        // A zero the sync wrote because the row left the feed is not the supplier's number.
+        $this->assertSame([null, 3, 'derived_from_absence', 'current_zero_written_for_absence'], [$unavailable['Q5']['old'], $unavailable['Q5']['new'], $unavailable['Q5']['old_state'], $unavailable['Q5']['unavailable_reason']]);
+
+        $absent = $q('absent_in_file');
+        $this->assertSame(['Q6'], array_keys($absent));
+        $this->assertSame([7, null, false, 'absent_from_file'], [$absent['Q6']['old'], $absent['Q6']['new'], $absent['Q6']['comparable'], $absent['Q6']['new_state']]);
+        $this->assertSame([null, 4, 'no_current_offer'], [$q('new')['N1']['old'], $q('new')['N1']['new'], $q('new')['N1']['unavailable_reason']]);
+        $this->assertSame(['Q7', 'Q8'], $this->articles($r, 'unchanged'));
+        $this->assertSame(0, $q('unchanged')['Q8']['change']);
+        $this->assertSame(7, $r['version']['rows_with_quantity']);
+        foreach (['quantity_changes', 'quantity_not_comparable'] as $flag) {
+            $this->assertContains($flag, $r['flags']);
+            $this->assertNotContains($flag, $r['blocking_flags']);
+        }
+
+        $this->assertSame(0, Artisan::call('supplier:price-diff', ['supplier' => 'diff-fixture']));
+        $table = Artisan::output();
+        $this->assertStringContainsString('20 → 1 (−19)', $table);
+        $this->assertStringContainsString('20 → 0 (−20)', $table);
+        $this->assertStringContainsString('недоступно: 20 / не записано', $table);
+        $this->assertStringContainsString('недоступно: ноль за отсутствие / 3', $table);
+        $this->assertStringContainsString('недоступно: 7 / нет в файле', $table);
+        $this->assertSame($before, $this->snapshot());
+        Http::assertNothingSent();
+        Queue::assertNothingPushed();
     }
 
     public function test_empty_failed_and_unfinished_versions_are_blocked(): void

@@ -14,13 +14,19 @@ use InvalidArgumentException;
  *
  * Only SELECT queries. Nothing is staged, matched, applied, published or sent.
  * A row missing from the file is reported as absent, never as zero stock.
+ * Quantities are compared only when both sides hold a recorded number; a flag never becomes a quantity.
  */
 final class SupplierPriceDiff
 {
     public const SCHEMA_VERSION = 1;
 
-    private const CATEGORIES = ['new', 'price_changed', 'stock_changed', 'unchanged', 'absent_in_file', 'price_jump', 'currency_mismatch',
+    private const CATEGORIES = ['new', 'price_changed', 'stock_changed', 'quantity_changed', 'quantity_not_comparable', 'unchanged', 'absent_in_file', 'price_jump', 'currency_mismatch',
         'non_positive_price', 'duplicate_article', 'unmatched', 'name_only_match', 'link_conflict', 'retail_would_change'];
+
+    /** Supplier syncs write these markers when they zero a row that left the feed: that zero is not the supplier's number. */
+    private const ABSENCE_STOCK_STATUS = 'missing_from_feed';
+
+    private const ABSENCE_STOCK_TEXT = 'Нет в файле поставщика';
 
     private const BLOCKING = ['import_failed', 'import_not_ready', 'empty_version', 'staging_incomplete', 'partial_file', 'mixed_currency',
         'concurrent_imports', 'baseline_changed_after_staging', 'non_positive_prices', 'link_conflicts', 'currency_mismatch', 'duplicate_article_conflicts'];
@@ -58,7 +64,7 @@ final class SupplierPriceDiff
         $rows = $this->stagedRows($import->id);
         $previousRows = $previous ? $this->stagedRows($previous->id) : collect();
         $current = DB::table('supplier_products')->where('supplier_id', $supplier->id)->orderBy('id')
-            ->get(['id', 'supplier_article', 'product_id', 'price', 'currency', 'currency_rate', 'price_byn', 'in_stock', 'last_synced_at', 'updated_at'])
+            ->get(['id', 'supplier_article', 'product_id', 'price', 'currency', 'currency_rate', 'price_byn', 'in_stock', 'stock_quantity', 'stock_status', 'stock_text', 'last_synced_at', 'updated_at'])
             ->keyBy(fn ($r) => trim((string) $r->supplier_article));
         $retail = DB::table('products')->whereIn('id', $rows->pluck('product_id')->filter()->unique()->values())->orderBy('id')
             ->get(['id', 'price'])->keyBy('id');
@@ -72,10 +78,11 @@ final class SupplierPriceDiff
             $staged = $this->staged($row, $supplierCurrency, $supplier->currency_rate);
             $offer = $current[$article] ?? null;
             $now = $offer ? $this->current($offer) : null;
+            $quantity = $this->quantity($now, $staged);
             $entry = ['article' => (string) $article, 'name' => (string) $row->name, 'item_id' => $row->id, 'product_id' => $row->product_id,
-                'match_status' => $row->match_status, 'match_method' => $row->match_method, 'staged' => $staged, 'current' => $now];
+                'match_status' => $row->match_status, 'match_method' => $row->match_method, 'staged' => $staged, 'current' => $now, 'quantity' => $quantity];
             if ($group->count() > 1) {
-                $prices = $group->map(fn ($r) => number_format((float) $r->price, 2, '.', '').'|'.((int) (bool) $r->in_stock))->unique()->sort()->values()->all();
+                $prices = $group->map(fn ($r) => number_format((float) $r->price, 2, '.', '').'|'.((int) (bool) $r->in_stock).'|'.($r->stock_qty ?? 'n'))->unique()->sort()->values()->all();
                 $conflictingDuplicates += count($prices) > 1 ? 1 : 0;
                 $buckets['duplicate_article'][] = $entry + ['rows' => $group->count(), 'conflicting_values' => count($prices) > 1];
             }
@@ -111,14 +118,21 @@ final class SupplierPriceDiff
             if ($now['in_stock'] !== $staged['in_stock']) {
                 $buckets['stock_changed'][] = $entry;
             }
-            if ($delta !== null && abs($delta['amount']) < 0.01 && $now['in_stock'] === $staged['in_stock']) {
+            if ($quantity['comparable'] && $quantity['change'] !== 0) {
+                $buckets['quantity_changed'][] = $entry;
+            } elseif (! $quantity['comparable'] && $quantity['unavailable_reason'] !== 'not_recorded_on_either_side') {
+                $buckets['quantity_not_comparable'][] = $entry;
+            }
+            $sameQuantity = $quantity['comparable'] ? $quantity['change'] === 0 : $quantity['unavailable_reason'] === 'not_recorded_on_either_side';
+            if ($delta !== null && abs($delta['amount']) < 0.01 && $now['in_stock'] === $staged['in_stock'] && $sameQuantity) {
                 $buckets['unchanged'][] = $entry;
             }
         }
         foreach ($current as $article => $offer) {
             if (! $byArticle->has($article)) {
-                $buckets['absent_in_file'][] = ['article' => (string) $article, 'product_id' => $offer->product_id, 'current' => $this->current($offer),
-                    'meaning' => 'absent_from_this_version_not_zero_stock'];
+                $now = $this->current($offer);
+                $buckets['absent_in_file'][] = ['article' => (string) $article, 'product_id' => $offer->product_id, 'current' => $now,
+                    'quantity' => $this->quantity($now, null), 'meaning' => 'absent_from_this_version_not_zero_stock'];
             }
         }
 
@@ -143,6 +157,8 @@ final class SupplierPriceDiff
             'concurrent_imports' => $concurrent !== [],
             'baseline_changed_after_staging' => $changedAfter > 0,
             'retail_overwrite_risk' => $buckets['retail_would_change'] !== [],
+            'quantity_changes' => $buckets['quantity_changed'] !== [],
+            'quantity_not_comparable' => $buckets['quantity_not_comparable'] !== [],
             'unmatched_rows' => $buckets['unmatched'] !== [],
             'name_only_matches' => $buckets['name_only_match'] !== [],
             'price_jumps' => $buckets['price_jump'] !== [],
@@ -166,7 +182,7 @@ final class SupplierPriceDiff
             'supplier' => ['id' => $supplier->id, 'code' => $supplier->code, 'currency' => $supplierCurrency],
             'version' => ['import_id' => $import->id, 'status' => $import->status, 'filename' => $import->filename, 'imported_at' => $import->imported_at,
                 'created_at' => $import->created_at, 'declared_rows' => (int) $import->total_rows, 'staged_rows' => $staged,
-                'distinct_articles' => $byArticle->count(), 'content_sha256' => $hash, 'currencies' => $currencies, 'rates' => $rates],
+                'distinct_articles' => $byArticle->count(), 'rows_with_quantity' => $rows->whereNotNull('stock_qty')->count(), 'content_sha256' => $hash, 'currencies' => $currencies, 'rates' => $rates],
             'baseline' => ['current_offers' => $current->count(), 'previous_import_id' => $previous?->id, 'previous_staged_rows' => $previousRows->count(),
                 'previous_content_sha256' => $previousHash, 'concurrent_import_ids' => $concurrent, 'offers_changed_after_staging' => $changedAfter],
             'thresholds' => ['jump_percent' => $jump, 'partial_percent' => $partial, 'detail_limit_per_category' => $limit],
@@ -202,7 +218,42 @@ final class SupplierPriceDiff
     {
         return ['price' => $offer->price === null ? null : (float) $offer->price, 'currency' => CurrencyPriceConverter::normalizeCurrency($offer->currency),
             'rate' => (float) $offer->currency_rate, 'price_byn' => $offer->price_byn === null ? null : (float) $offer->price_byn,
-            'in_stock' => (bool) $offer->in_stock, 'last_synced_at' => $offer->last_synced_at];
+            'in_stock' => (bool) $offer->in_stock, 'stock_quantity' => $offer->stock_quantity === null ? null : (int) $offer->stock_quantity,
+            'stock_quantity_state' => $this->currentQuantityState($offer), 'last_synced_at' => $offer->last_synced_at];
+    }
+
+    private function currentQuantityState(object $offer): string
+    {
+        if ($offer->stock_status === self::ABSENCE_STOCK_STATUS || $offer->stock_text === self::ABSENCE_STOCK_TEXT) {
+            return 'derived_from_absence';
+        }
+
+        return $offer->stock_quantity === null ? 'not_recorded' : 'recorded';
+    }
+
+    /**
+     * Old/new quantity only from recorded numbers (an explicit 0 included). A side without a recorded number
+     * (null, a zero written because the row left the feed, no offer, or no row in the file) is shown as null.
+     */
+    private function quantity(?array $current, ?array $staged): array
+    {
+        $old = $current === null ? 'no_current_offer' : $current['stock_quantity_state'];
+        $new = $staged === null ? 'absent_from_file' : ($staged['stock_qty'] === null ? 'not_recorded' : 'recorded');
+        $oldValue = $old === 'recorded' ? $current['stock_quantity'] : null;
+        $newValue = $new === 'recorded' ? $staged['stock_qty'] : null;
+        $comparable = $oldValue !== null && $newValue !== null;
+        $reason = match (true) {
+            $comparable => null,
+            $old === 'not_recorded' && $new === 'not_recorded' => 'not_recorded_on_either_side',
+            $new === 'absent_from_file' => 'absent_from_file',
+            $old === 'no_current_offer' => 'no_current_offer',
+            $old === 'derived_from_absence' => 'current_zero_written_for_absence',
+            $old === 'not_recorded' => 'current_quantity_not_recorded',
+            default => 'staged_quantity_not_recorded',
+        };
+
+        return ['old' => $oldValue, 'new' => $newValue, 'change' => $comparable ? $newValue - $oldValue : null, 'comparable' => $comparable,
+            'old_state' => $old, 'new_state' => $new, 'unavailable_reason' => $reason];
     }
 
     /** Compares in the source currency only; a currency change is not comparable here. */

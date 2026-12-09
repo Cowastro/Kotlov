@@ -20,7 +20,10 @@ php artisan supplier:price-diff berezka --import-id=42 --previous-id=40 --jump-p
 |---|---|
 | `new` | Артикула нет среди текущих предложений |
 | `price_changed` / `price_jump` | Цена изменилась; скачок — от порога или без прежней цены. Сравнение только в одной валюте |
-| `stock_changed` / `unchanged` | Изменилось наличие / ничего не изменилось |
+| `stock_changed` | Изменился флаг наличия |
+| `quantity_changed` | Изменилось количество; оба числа записаны (явный 0 — тоже число) |
+| `quantity_not_comparable` | Количество не сравнивается: на одной стороне нет записанного числа |
+| `unchanged` | Не изменились цена, флаг и количество (или количество не хранится ни на одной стороне) |
 | `absent_in_file` | Предложение есть, в версии строки нет. **Это не нулевой остаток** |
 | `currency_mismatch` | Валюта версии отличается от валюты предложения — не сравнивается |
 | `non_positive_price` | Цена ≤ 0 |
@@ -29,11 +32,26 @@ php artisan supplier:price-diff berezka --import-id=42 --previous-id=40 --jump-p
 | `link_conflict` | Строка указывает на другой товар, чем текущая связь предложения |
 | `retail_would_change` | Старый `prices:update` записал бы закупочную цену в розничную `products.price` |
 
+## Количество
+
+У каждой строки есть блок `quantity`: `old`, `new`, `change`, `comparable`, `old_state`, `new_state`, `unavailable_reason`. В таблице это колонка «Количество»: `20 → 1 (−19)` или `недоступно: 20 / не записано`.
+
+- Сравниваются только два записанных числа: `supplier_products.stock_quantity` и `supplier_price_items.stock_qty`. Явный 0 — это число: `20 → 0 (−20)`.
+- Количество никогда не выводится из флага `in_stock` и не заменяется нулём. Сторона без числа показывается как `null` с причиной:
+  - `staged_quantity_not_recorded` / `current_quantity_not_recorded` — источник не записал число;
+  - `current_zero_written_for_absence` — 0 записала синхронизация, потому что строка пропала из файла (`stock_status=missing_from_feed` или `stock_text='Нет в файле поставщика'`). Это не число поставщика;
+  - `absent_from_file` — артикула нет в версии (`absent_in_file`), это не нулевой остаток;
+  - `no_current_offer` — новый артикул;
+  - `not_recorded_on_either_side` — количество не хранится ни на одной стороне; такая строка может быть `unchanged`.
+- `rows_with_quantity` в версии — сколько строк staging несут число.
+
+Ограничение: `supplier:import --col-qty` сейчас не сохраняет количество в staging (читает колонку не из той части строки), поэтому у версий из него `stock_qty` пуст и сравнение будет «недоступно». Команда импорта этим PR не меняется.
+
 ## Флаги и блокировка
 
 Блокируют применение: `import_failed`, `import_not_ready`, `empty_version`, `staging_incomplete` (строк меньше или больше заявленного), `partial_file`, `mixed_currency`, `concurrent_imports` (другая pending/processing версия того же поставщика), `baseline_changed_after_staging` (предложения изменены после создания версии), `non_positive_prices`, `link_conflicts`, `currency_mismatch`, `duplicate_article_conflicts`.
 
-Требуют внимания, но не блокируют: `same_content_as_previous` (тот же `content_sha256`, что у предыдущей версии), `mixed_rate`, `retail_overwrite_risk`, `unmatched_rows`, `name_only_matches`, `price_jumps`, `duplicate_articles`.
+Требуют внимания, но не блокируют: `quantity_changes`, `quantity_not_comparable`, `same_content_as_previous` (тот же `content_sha256`, что у предыдущей версии), `mixed_rate`, `retail_overwrite_risk`, `unmatched_rows`, `name_only_matches`, `price_jumps`, `duplicate_articles`.
 
 `content_sha256` считается по нормализованным строкам staging: артикул, цена, валюта, курс, наличие, количество. Это не хеш байтов файла: `supplier:import` его не сохраняет. Единица измерения, НДС и кратность упаковки в staging тоже не записываются. Они перечислены в `not_recorded_in_staging` и требуют ручной сверки.
 

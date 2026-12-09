@@ -59,22 +59,36 @@ final class SupplierPriceDiffCommand extends Command
         $this->table(['Категория', 'Строк'], collect($result['counts'])->map(fn ($n, $k) => [$k, $n])->values()->all());
         $this->line('Флаги: '.($result['flags'] === [] ? '—' : implode(', ', $result['flags'])));
         $this->line('Готовность: '.$result['apply_readiness'].($result['blocking_flags'] !== [] ? ' ('.implode(', ', $result['blocking_flags']).')' : ''));
-        foreach (['price_jump', 'link_conflict', 'currency_mismatch', 'non_positive_price', 'stock_changed', 'price_changed', 'new', 'absent_in_file'] as $category) {
+        foreach (['price_jump', 'link_conflict', 'currency_mismatch', 'non_positive_price', 'stock_changed', 'quantity_changed', 'quantity_not_comparable', 'price_changed', 'new', 'absent_in_file'] as $category) {
             $d = $result['details'][$category];
             if ($d['total'] === 0) {
                 continue;
             }
             $this->line("$category: {$d['total']}".($d['truncated'] ? ' (вывод ограничен)' : ''));
-            $this->table(['Артикул', 'Сейчас', 'В версии', 'Δ %'], array_map(fn ($r) => [
+            $this->table(['Артикул', 'Сейчас', 'В версии', 'Δ %', 'Количество'], array_map(fn ($r) => [
                 $r['article'],
                 $r['current'] ? ($r['current']['price'] ?? '—').' '.$r['current']['currency'].($r['current']['in_stock'] ? ' в наличии' : ' нет') : '—',
                 isset($r['staged']) ? $r['staged']['price'].' '.$r['staged']['currency'].($r['staged']['in_stock'] ? ' в наличии' : ' нет') : 'нет в файле',
                 $r['delta']['percent'] ?? '',
+                $this->quantity($r['quantity']),
             ], $d['rows']));
         }
-        $this->line('Не записано в staging: '.implode(', ', $result['not_recorded_in_staging']).'. Отсутствие строки в файле не означает нулевой остаток.');
+        $this->line('Не записано в staging: '.implode(', ', $result['not_recorded_in_staging']).'. Отсутствие строки в файле не означает нулевой остаток; количество сравнивается только между двумя записанными числами.');
 
         return self::SUCCESS;
+    }
+
+    /** «20 → 1 (−19)» only for two recorded numbers; otherwise why the comparison is unavailable. */
+    private function quantity(array $q): string
+    {
+        if ($q['comparable']) {
+            return $q['old'].' → '.$q['new'].' ('.($q['change'] > 0 ? '+' : ($q['change'] < 0 ? '−' : '±')).abs($q['change']).')';
+        }
+        $side = fn (?int $value, string $state) => $value ?? match ($state) {
+            'absent_from_file' => 'нет в файле', 'no_current_offer' => 'нет предложения', 'derived_from_absence' => 'ноль за отсутствие', default => 'не записано',
+        };
+
+        return 'недоступно: '.$side($q['old'], $q['old_state']).' / '.$side($q['new'], $q['new_state']);
     }
 
     private function number(string $option): float
