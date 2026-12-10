@@ -248,14 +248,21 @@ class CrmMailThreadResource extends Resource
                         : null)
                     ->placeholder('Не зафиксирован'),
             ]),
-            Section::make('КП и счета этой переписки')->collapsible()->compact()
+            Section::make('Счета, КП и договоры этой переписки')
+                ->icon('heroicon-o-document-text')->columnSpanFull()->compact()
                 ->schema([
                     RepeatableEntry::make('thread_documents')->hiddenLabel()
-                        ->state(fn (CrmMailThread $record) => app(MailQuoteHandoff::class)->linkedDocuments($record))
+                        ->state(fn (CrmMailThread $record) => app(MailQuoteHandoff::class)->linkedDocuments($record)->load('contracts.creator'))
                         ->schema([
                             TextEntry::make('number')->label('Документ')->url(fn (CommercialDocument $record) => CommercialDocumentResource::getUrl('view', ['record' => $record])),
                             TextEntry::make('type')->label('Вид')->formatStateUsing(fn ($state) => CommercialDocument::TYPES[$state] ?? $state),
                             TextEntry::make('status')->label('Статус')->formatStateUsing(fn ($state) => CommercialDocument::STATUSES[$state] ?? $state),
+                            ViewEntry::make('document_contracts')
+                                ->hiddenLabel()
+                                ->visible(fn (CommercialDocument $record): bool => $record->contracts->isNotEmpty())
+                                ->view('filament.crm-mail.document-contracts', fn (CommercialDocument $record): array => [
+                                    'contracts' => $record->contracts,
+                                ])->columnSpanFull(),
                         ])->columns(3),
                 ]),
             Section::make('История работы с письмом')

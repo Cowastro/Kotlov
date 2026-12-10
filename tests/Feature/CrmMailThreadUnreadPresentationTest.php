@@ -5,6 +5,7 @@ namespace Tests\Feature;
 use App\Filament\Resources\CrmMailThreads\CrmMailThreadResource;
 use App\Filament\Resources\CrmMailThreads\Pages\ListCrmMailThreads;
 use App\Filament\Resources\CrmMailThreads\Pages\ViewCrmMailThread;
+use App\Models\CommercialDocument;
 use App\Models\CrmMailbox;
 use App\Models\CrmMailMessage;
 use App\Models\CrmMailThread;
@@ -18,6 +19,28 @@ use Tests\TestCase;
 class CrmMailThreadUnreadPresentationTest extends TestCase
 {
     use RefreshDatabase;
+
+    public function test_invoice_contract_files_are_visible_in_the_mail_thread(): void
+    {
+        [$mailbox, $thread] = $this->mailThread();
+        $manager = User::factory()->create(['role' => 'manager', 'is_active' => true]);
+        $this->actingAs($manager);
+        $invoice = CommercialDocument::query()->create([
+            'number' => 'INV-THREAD-1571', 'type' => 'invoice', 'status' => 'draft',
+            'currency' => 'BYN', 'crm_mail_thread_id' => $thread->id, 'manager_id' => $manager->id,
+        ]);
+        $contract = $invoice->contracts()->create([
+            'number' => 'CONTRACT-THREAD-1571', 'status' => 'generated', 'template_mode' => 'own',
+            'template_version' => 'test', 'seller_snapshot' => [], 'buyer_snapshot' => [], 'terms_snapshot' => [],
+            'generated_pdf_path' => 'commercial-contracts/test.pdf',
+            'generated_docx_path' => 'commercial-contracts/test.docx',
+        ]);
+
+        Livewire::test(ViewCrmMailThread::class, ['record' => $thread->getRouteKey()])
+            ->assertSeeInOrder(['Счета, КП и договоры этой переписки', $invoice->number, 'Договоры по документу', $contract->number])
+            ->assertSeeHtml('href="'.route('admin.commercial-contracts.pdf', $contract).'"')
+            ->assertSeeHtml('href="'.route('admin.commercial-contracts.docx', $contract).'"');
+    }
 
     public function test_newest_messages_are_shown_first_in_a_thread(): void
     {
