@@ -8,6 +8,7 @@ use App\Models\Coupon;
 use App\Models\Order;
 use App\Models\OrderItem;
 use App\Models\Product;
+use App\Rules\CheckoutPhone;
 use App\Services\B2bCheckoutTerms;
 use App\Services\B2bOrders\B2bOrderPlacement;
 use App\Services\B2bSupplyOptionResolver;
@@ -334,7 +335,7 @@ class CheckoutController extends Controller
 
         $request->validate([
             'customer_name' => ['required', 'string', 'max:255'],
-            'customer_phone' => ['required', 'string', 'max:30', 'regex:/^[\d\s\+\(\)\-]{7,}$/'],
+            'customer_phone' => ['required', 'string', 'max:30', 'regex:/^'.CheckoutPhone::PATTERN.'$/uD'],
             'customer_email' => ['nullable', 'email', 'max:255'],
             'delivery_type' => ['required', 'in:'.implode(',', $allowedDeliveryMethods)],
             // The region is no longer asked: it follows from the city (self::regionOf).
@@ -353,7 +354,7 @@ class CheckoutController extends Controller
         ], [
             'customer_name.required' => 'Введите имя.',
             'customer_phone.required' => 'Введите телефон.',
-            'customer_phone.regex' => 'Введите корректный номер телефона.',
+            'customer_phone.regex' => CheckoutPhone::MESSAGE,
             'delivery_type.required' => 'Выберите способ доставки.',
             'delivery_type.in' => 'Выбранный способ доставки недоступен для этой корзины.',
             'payment_type.required' => 'Выберите способ оплаты.',

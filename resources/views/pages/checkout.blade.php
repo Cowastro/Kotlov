@@ -145,7 +145,9 @@
                                             <input type="tel" name="customer_phone" id="customer-phone" autocomplete="tel" inputmode="tel"
                                                 class="{{ $errors->has('customer_phone') ? 'is-invalid' : '' }}"
                                                 value="{{ old('customer_phone', $user->phone ?? $lastOrder?->customer_phone ?? '') }}"
-                                                placeholder="+375 (29) 000-00-00" required>
+                                                placeholder="+375 (29) 000-00-00" maxlength="30"
+                                                pattern="{{ \App\Rules\CheckoutPhone::PATTERN }}"
+                                                title="{{ \App\Rules\CheckoutPhone::MESSAGE }}" required>
                                             @error('customer_phone') <div class="text-danger text-caption-01 mt-4">{{ $message }}</div> @enderror
                                         </fieldset>
                                     </div>
