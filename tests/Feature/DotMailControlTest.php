@@ -103,6 +103,7 @@ class DotMailControlTest extends TestCase
         $api = $this->mock(TelegramApi::class);
         $api->shouldReceive('sendMessage')->twice()->andReturn(['ok' => false, 'error_code' => 500], ['ok' => true, 'result' => ['message_id' => 1]]);
         $this->assertFalse(app(DotSignals::class)->send($task->id));
+        $before = $this->owner->notifications()->sole();
         app(IncomingMailTelegramNotifier::class)->send($m);
         app(DotSignals::class)->retry($task, $this->owner);
         $this->assertTrue(app(DotSignals::class)->send($task->id));
@@ -110,6 +111,14 @@ class DotMailControlTest extends TestCase
         $this->assertDatabaseCount('notifications', 1);
         $this->assertDatabaseCount('dot_review_tasks', 1);
         $this->assertSame('waiting', $task->fresh()->state);
+        $this->assertSame('accepted', $task->fresh()->signal_state);
+        $this->assertNull($task->fresh()->result);
+        $after = $this->owner->notifications()->sole();
+        $this->assertSame($before->id, $after->id);
+        $this->assertSame($before->data, $after->data);
+        $this->assertNull($after->read_at);
+        Livewire::actingAs($this->owner)->test(DatabaseNotifications::class)
+            ->assertSee('Резервный контроль')->assertSee('Контроль до')->assertDontSee('PRIVATE-SUBJECT');
     }
 
     public function test_unknown_transport_outcome_keeps_control_visible(): void
