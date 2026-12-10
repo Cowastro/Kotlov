@@ -43,7 +43,7 @@ class ContactRequestWorkflowTest extends TestCase
         $category = Category::query()->create(['name' => 'Счётчики', 'slug' => 'request-meters']);
         Product::query()->create([
             'name' => 'Счётчик для заявки', 'slug' => 'request-meter', 'sku' => 'REQUEST-METER',
-            'category_id' => $category->id, 'is_active' => true, 'price' => 100,
+            'category_id' => $category->id, 'is_active' => true, 'price' => 100, 'images' => ['img/products/request-meter.jpg'],
         ]);
         $request = ContactRequest::query()->create([
             'name' => 'Быстрый обратный звонок', 'message' => 'Помогите с выбором',
@@ -62,6 +62,7 @@ class ContactRequestWorkflowTest extends TestCase
         Livewire::test(ListContactRequests::class)
             ->assertCanSeeTableRecords([$request])
             ->assertSee('Счётчик для заявки')
+            ->assertSeeHtml('src="/img/products/request-meter.jpg"')
             ->assertSee('Быстрый звонок за 5 минут')
             ->assertSeeHtml('href="https://kotlov.by/request-meters/request-meter"');
 
