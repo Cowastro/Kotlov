@@ -25,7 +25,7 @@ class ListContactRequests extends ListRecords
 
     public function mount(): void
     {
-        $this->columnsLayoutVersion = 'compact-v2';
+        $this->columnsLayoutVersion = 'compact-v3';
         parent::mount();
     }
 

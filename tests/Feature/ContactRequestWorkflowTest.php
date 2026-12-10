@@ -2,6 +2,7 @@
 
 namespace Tests\Feature;
 
+use App\Filament\Resources\ContactRequests\Pages\ListContactRequests;
 use App\Filament\Resources\ContactRequests\Pages\ViewContactRequest;
 use App\Models\Category;
 use App\Models\ContactRequest;
@@ -56,6 +57,12 @@ class ContactRequestWorkflowTest extends TestCase
             ->assertSee('Быстрый звонок за 5 минут')
             ->assertSee('Счётчик для заявки')
             ->assertSee('Открыть товар на сайте')
+            ->assertSeeHtml('href="https://kotlov.by/request-meters/request-meter"');
+
+        Livewire::test(ListContactRequests::class)
+            ->assertCanSeeTableRecords([$request])
+            ->assertSee('Счётчик для заявки')
+            ->assertSee('Быстрый звонок за 5 минут')
             ->assertSeeHtml('href="https://kotlov.by/request-meters/request-meter"');
 
         $request->update(['product_url' => 'https://kotlov.by/request-meters']);
