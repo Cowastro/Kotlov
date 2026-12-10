@@ -80,6 +80,34 @@ class PumpCatalogTest extends TestCase
             ->assertViewHas('products', fn ($products) => $products->modelKeys() === [$match->id]);
     }
 
+    public function test_circulation_picker_combines_connection_diameter_and_type(): void
+    {
+        $slug = 'tsirkulyatsionnyie';
+        $threaded = $this->pump($slug, 'Резьбовой насос для проверки', [
+            'Присоединительный размер, мм/дюйм' => '25 (1")', 'Присоединение' => 'Резьбовое',
+        ]);
+        $flanged = $this->pump($slug, 'Фланцевый насос для проверки', [
+            'Диаметр подключения' => 'DN 25', 'Тип подключения' => 'Фланцевый',
+        ]);
+        $this->pump($slug, 'Другой диаметр', [
+            'Диаметр подключения, мм' => '32', 'Тип подключения' => 'Резьбовое',
+        ]);
+        $this->pump($slug, 'Неизвестный насос 25-60', ['Диаметр насоса, мм' => '25']);
+        $this->pump($slug, 'Противоречивые данные', [
+            'Присоединительный размер, мм' => '25', 'Диаметр подключения' => 'DN 32',
+            'Присоединение' => 'Резьбовое',
+        ]);
+
+        $this->get('https://kotlov.by/'.$slug)->assertOk()
+            ->assertSee('name="pump[connection_size]"', false)
+            ->assertSee('name="pump[connection_type]"', false)
+            ->assertSee('Резьбовой')->assertSee('Фланцевый');
+        foreach (['threaded' => $threaded, 'flanged' => $flanged] as $type => $expected) {
+            $this->get('https://kotlov.by/'.$slug.'?pump[connection_size]=25&pump[connection_type]='.$type)
+                ->assertOk()->assertViewHas('products', fn ($products) => $products->modelKeys() === [$expected->id]);
+        }
+    }
+
     public function test_units_are_converted_but_missing_conflicting_and_nominal_data_are_not_maxima(): void
     {
         $catalog = new PumpCatalog;
