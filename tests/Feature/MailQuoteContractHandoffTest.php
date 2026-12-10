@@ -95,6 +95,66 @@ class MailQuoteContractHandoffTest extends TestCase
         Http::assertNothingSent();
     }
 
+    public function test_numbered_comma_separated_offer_2001_prefills_both_rows_without_saving(): void
+    {
+        $lines = [
+            '1. Термометр AFRISO BITh 63, 0–120 °C, арт. 63802, 1 шт. — 46,43 BYN.',
+            '2. Механический терморегулятор Electrolux ETB-16, 16 А, с датчиком пола в комплекте, 1 шт. — 140,00 BYN.',
+            'Итого: 186,43 BYN.',
+        ];
+        $names = [
+            'Термометр AFRISO BITh 63, 0–120 °C, арт. 63802',
+            'Механический терморегулятор Electrolux ETB-16, 16 А, с датчиком пола в комплекте',
+        ];
+        $message = $this->thread->messages()->where('direction', 'outgoing')->firstOrFail();
+        $html = '<p>По вашему запросу предлагаем:</p><p>'.implode('</p><p>', $lines).'</p>'
+            .'<blockquote><p>Старое предложение, 9 шт. — 999,00 BYN.</p></blockquote>';
+        foreach ([null, $html] as $body) {
+            $message->update(['text_body' => implode("\n", $lines), 'html_body' => $body]);
+            $source = app(MailQuoteHandoff::class)->prepare($this->thread);
+            $this->assertCount(2, $source['items']);
+            $this->assertSame('BYN', $source['currency']);
+            $page = Livewire::test(ViewCrmMailThread::class, ['record' => $this->thread->id])
+                ->mountAction('mail_quote_handoff')->assertActionDataSet(['currency' => 'BYN', 'reviewed' => false]);
+            $rows = collect($page->get('mountedActions.0.data.items'))->values();
+            $this->assertSame($names, $rows->pluck('name')->all());
+            $this->assertSame([1, 1], $rows->pluck('quantity')->map(fn ($v) => (int) $v)->all());
+            $this->assertSame([46.43, 140.0], $rows->pluck('unit_price')->map(fn ($v) => (float) $v)->all());
+            $this->assertEquals(186.43, round($rows->sum(fn ($row) => $row['quantity'] * $row['unit_price']), 2));
+            foreach ($rows as $row) {
+                $this->assertNull($row['product_id']);
+                $this->assertNull($row['sku']);
+                $this->assertNull($row['vat_rate']);
+            }
+            $page->call('unmountAction');
+        }
+        $this->assertDatabaseCount('commercial_documents', 0);
+        $this->assertDatabaseCount('commercial_contracts', 0);
+        $this->assertDatabaseCount('crm_mail_messages', 2);
+        $this->assertSame($this->manager->id, $this->thread->fresh()->assigned_user_id);
+        Mail::assertNothingSent();
+        Mail::assertNothingQueued();
+        Queue::assertNothingPushed();
+        Http::assertNothingSent();
+    }
+
+    public function test_comma_format_requires_explicit_quantity_price_currency_and_new_text(): void
+    {
+        $message = $this->thread->messages()->where('direction', 'outgoing')->firstOrFail();
+        foreach ([
+            '1. Electrolux ETB-16, 16 А — 140,00 BYN.',
+            '1. Electrolux ETB-16, 1 шт. — уточним BYN.',
+            '1. Electrolux ETB-16, 1 шт. — 140,00.',
+            "1. AFRISO 63802, 1 шт. — 46,43 BYN.\n2. Electrolux ETB-16, 1 шт. — 140,00 EUR.",
+        ] as $body) {
+            $message->update(['text_body' => $body, 'html_body' => null]);
+            $this->assertSame([], app(MailQuoteHandoff::class)->prepare($this->thread)['items']);
+        }
+        $message->update(['html_body' => '<p>Спасибо за уточнение.</p><blockquote><p>1. Electrolux ETB-16, 1 шт. — 140,00 BYN.</p></blockquote>']);
+        $this->assertSame([], app(MailQuoteHandoff::class)->prepare($this->thread)['items']);
+        $this->assertDatabaseCount('commercial_documents', 0);
+    }
+
     public function test_standard_contract_action_requires_review_and_generates_exact_saved_rows_only_after_explicit_action(): void
     {
         $source = app(MailQuoteHandoff::class)->prepare($this->thread);

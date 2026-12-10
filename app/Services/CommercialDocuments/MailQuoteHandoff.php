@@ -60,7 +60,7 @@ final class MailQuoteHandoff
             $text = app(CurrentMailText::class)->extract($message)['new_text'];
             // Deliberately strict: only explicit name, quantity, unit, price and currency. No SKU inference.
             foreach (preg_split('/\R/u', $text) as $line) {
-                if (preg_match('/^\s*(?<name>[^\r\n]{2,200}?)\s*[—–×|]\s*(?<quantity>\d+)\s*(?<unit>шт\.?)\s*(?:[—–|]|по|за|×)\s*(?<price>\d+(?:[.,]\d{2})?)\s*(?<currency>BYN|RUB|EUR|USD|PLN)\s*[.;]?\s*$/iuD', $line, $match)) {
+                if (preg_match('/^\s*(?:\d+[.)]\s+)?(?<name>[^\r\n]{2,200}?)\s*[,—–×|]\s*(?<quantity>\d+)\s*(?<unit>шт\.?)\s*(?:[—–|]|по|за|×)\s*(?<price>\d+(?:[.,]\d{2})?)\s*(?<currency>BYN|RUB|EUR|USD|PLN)\s*[.;]?\s*$/iuD', $line, $match)) {
                     $rows[] = ['product_id' => null, 'sku' => null, 'name' => trim($match['name']), 'quantity' => (int) $match['quantity'],
                         'unit' => $match['unit'], 'unit_price' => str_replace(',', '.', $match['price']), 'discount_percent' => 0, 'vat_rate' => null];
                     $currencies[] = strtoupper($match['currency']);
