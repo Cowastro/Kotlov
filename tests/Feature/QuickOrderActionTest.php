@@ -65,6 +65,33 @@ class QuickOrderActionTest extends TestCase
         $this->assertDatabaseCount('orders', 0);
     }
 
+    public function test_admin_quick_order_rejects_an_incomplete_belarusian_phone(): void
+    {
+        Event::fake([NewOrderCreated::class]);
+        $manager = User::factory()->create(['role' => 'manager', 'is_active' => true]);
+        $product = $this->product('INCOMPLETE-PHONE', 100);
+        $data = [
+            'customer_name' => 'Тест', 'customer_phone' => '+375 (29) 111-22-3',
+            'delivery_type' => 'pickup', 'payment_type' => 'cash', 'status' => 'processing',
+            'items' => [['product_id' => $product->id, 'quantity' => 1, 'price' => 100]],
+        ];
+        $this->actingAs($manager);
+        Filament::setCurrentPanel(Filament::getPanel('admin'));
+
+        Livewire::test(ListOrders::class)->callAction('quick_order', $data)
+            ->assertHasActionErrors(['customer_phone' => 'regex']);
+
+        try {
+            app(QuickOrderService::class)->create($data, $manager);
+            $this->fail('An incomplete phone must not create an order.');
+        } catch (RuntimeException $exception) {
+            $this->assertSame(\App\Rules\CheckoutPhone::MESSAGE, $exception->getMessage());
+        }
+
+        $this->assertDatabaseCount('orders', 0);
+        Event::assertNotDispatched(NewOrderCreated::class);
+    }
+
     private function product(string $sku, float $price): Product
     {
         $category = Category::query()->firstOrCreate(['slug' => 'quick-order-test'], ['name' => 'Быстрый заказ', 'is_active' => true]);
