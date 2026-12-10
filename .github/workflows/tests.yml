@@ -77,3 +77,6 @@ jobs:
 
       - name: Test existing Telegram collector provenance adapter (no network)
         run: python3 -m unittest discover -s tools/windows-telegram -p 'test_*.py' -v
+
+      - name: Test isolated Telegram acceptance verifier (no network)
+        run: python3 -m unittest discover -s tools/dot-demo -p 'test_*.py' -v
