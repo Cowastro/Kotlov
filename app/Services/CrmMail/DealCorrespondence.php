@@ -42,6 +42,17 @@ final class DealCorrespondence
         foreach ($root->splitRequests()->visibleTo($actor)->whereNotIn('id', $used)->get() as $linked) {
             $rows[] = ['id' => $linked->id, 'draft_id' => null, 'recipient' => $linked->participant_email, 'subject' => $linked->subject, 'body' => '', 'state' => 'Связанный запрос — проверить', 'sent_at' => null, 'messages' => $linked->messages()->visibleTo($actor)->get(), 'confirmations' => [], 'selected' => false, 'next_step' => 'Продолжить эту независимую переписку.'];
         }
+        // Legacy supplier threads can mix several deals: project only the explicitly confirmed outgoing and its direct replies.
+        foreach (app(\App\Services\DotReview\DotMailLinks::class)->requests($root->id, $actor) as $request) {
+            if (in_array($request->thread_id, $used, true)) { continue; }
+            $replies = app(\App\Services\DotReview\DotMailLinks::class)->replies($request, $actor);
+            $rows[] = ['id' => $request->thread_id, 'request_message_id' => $request->id, 'draft_id' => null,
+                'recipient' => implode(', ', app(\App\Services\DotReview\DotMailLinks::class)->recipients($request)),
+                'subject' => $request->subject, 'body' => '', 'state' => $replies->isNotEmpty() ? 'Ответ получен — проверить' : 'Запрос отправлен — ждём ответ',
+                'sent_at' => $request->sent_at?->copy()->timezone('Europe/Minsk')->format('d.m.Y H:i').' (Минск)',
+                'messages' => collect([$request])->concat($replies), 'confirmations' => [], 'selected' => false,
+                'next_step' => $replies->isNotEmpty() ? 'Проверить цену, количество, характеристики и срок. Наличие автоматически не подтверждено.' : 'Дождаться ответа на это конкретное письмо. Другие запросы в той же ветке — отдельные дела.'];
+        }
         $unresolved = [];
         if ($used) {
             $query = CrmMailMessage::visibleTo($actor)->where('direction', 'incoming')->whereNotIn('thread_id', $used)->where(function ($q) use ($used) {

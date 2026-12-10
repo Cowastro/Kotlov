@@ -24,5 +24,6 @@ final class OfficeAssistantServiceProvider extends ServiceProvider
             Limit::perMinute(15)->by('minute:'.config('office_assistant.telegram_chat_id')),
         ]);
         CrmMailMessage::observe(OfficeAssistantMessageObserver::class);
+        CrmMailMessage::observe(\App\Observers\DotReviewMessageObserver::class);
     }
 }

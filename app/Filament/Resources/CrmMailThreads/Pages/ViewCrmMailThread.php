@@ -88,6 +88,17 @@ class ViewCrmMailThread extends ViewRecord
     protected function getHeaderActions(): array
     {
         $actions = [
+            Action::make('handoffToDot')->label('Передать на разбор Dot')->icon('heroicon-o-paper-airplane')
+                ->visible(fn (): bool => \App\Models\DotReviewConnection::settings()->enabled
+                    && app(\App\Services\DotReview\DotReview::class)->allowed($this->record)
+                    && ! \App\Models\CrmMailThread::isMarketplaceEmail($this->record->participant_email))
+                ->authorize(fn (): bool => auth()->user()?->is_active && auth()->user()?->isManager())
+                ->action(function (): void {
+                    $task = app(\App\Services\DotReview\DotReview::class)->request($this->record, auth()->user());
+                    Notification::make()->success()->title($task->code().' сохранено в CRM')
+                        ->body($task->label().'. Сигнал не означает готовность результата.')->send();
+                }),
+
             SupplierQuoteReviewAction::make(),
             OfficeAssistantActions::reviewMeaning(),
             OfficeAssistantActions::start()->extraAttributes(['class' => 'crm-thread-action crm-thread-action--assistant']),

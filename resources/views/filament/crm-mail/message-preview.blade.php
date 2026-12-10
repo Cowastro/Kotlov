@@ -1,4 +1,6 @@
 @php
+    $linkedDealId = $message->direction === 'outgoing' ? ($message->metadata['dot_deal_link']['thread_id'] ?? null) : null;
+    $linkedDeal = $linkedDealId && auth()->user()?->isManager() ? \App\Models\CrmMailThread::visibleTo(auth()->user())->find($linkedDealId) : null;
     $direction = $message->direction;
     $isIncoming = $direction === 'incoming';
     $directionLabel = match ($direction) {
@@ -20,7 +22,7 @@
     $hasOriginalHtml = $hasVisibleBody && filled($originalHtml);
 @endphp
 
-<article
+<article id="message-{{ $message->id }}"
     class="crm-mail-card {{ $isIncoming ? 'is-incoming' : 'is-outgoing' }} {{ $wasUnread ? 'is-unread' : '' }}"
     x-data="{ originalOpen: @js($hasOriginalHtml) }"
 >
@@ -32,6 +34,7 @@
             <div class="crm-mail-sender-line">
                 <strong>{{ $message->from_name ?: $message->from_email ?: 'Неизвестный отправитель' }}</strong>
                 <span class="crm-mail-direction">{{ $directionLabel }}</span>
+                @if($linkedDeal)<x-filament::link :href="url('/admin/crm-mail-threads/'.$linkedDeal->id)">Сделка №{{ $linkedDeal->id }}</x-filament::link>@endif
                 @if ($wasUnread)
                     <span class="crm-mail-unread-badge"><span aria-hidden="true"></span>Не прочитано</span>
                 @endif

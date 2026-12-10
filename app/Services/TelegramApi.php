@@ -20,6 +20,16 @@ class TelegramApi
         $this->timeout = $timeout;
     }
 
+    public function getMe(): array
+    {
+        return $this->call('getMe', []);
+    }
+
+    public function getChat(string|int $chatId): array
+    {
+        return $this->call('getChat', ['chat_id' => $chatId]);
+    }
+
     public function sendMessage(string|int $chatId, string $text, array $extra = []): array
     {
         return $this->call('sendMessage', array_merge([

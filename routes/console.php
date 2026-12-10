@@ -810,3 +810,8 @@ Schedule::command('crm:mail-price-watch --notify')->hourly()->withoutOverlapping
 Schedule::command('crm:assistant-pilot-autostart --run')
     ->everyMinute()->withoutOverlapping(10)->runInBackground()
     ->when(fn (): bool => config('office_assistant.pilot_autostart.enabled', false));
+
+// Outbound wake-ups only. No getUpdates, webhook replacement, model run or old assistant resume.
+Schedule::command('crm:dot-signals --limit=10')->everyMinute()->withoutOverlapping(3)->runInBackground()
+    ->when(fn (): bool => \Illuminate\Support\Facades\Schema::hasTable('dot_review_connections')
+        && \App\Models\DotReviewConnection::settings()->enabled);
