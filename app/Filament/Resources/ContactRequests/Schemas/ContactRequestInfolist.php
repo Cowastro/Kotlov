@@ -18,6 +18,11 @@ class ContactRequestInfolist
         return $schema
             ->columns(3)
             ->components([
+                Section::make('Товар и источник')
+                    ->icon('heroicon-o-shopping-bag')
+                    ->columnSpanFull()
+                    ->compact()
+                    ->schema([View::make('filament.contact-requests.product-context')]),
                 Section::make('Переписка')
                     ->icon('heroicon-o-chat-bubble-left-right')
                     ->columnSpanFull()
@@ -85,14 +90,7 @@ class ContactRequestInfolist
                     ->schema([
                         TextEntry::make('message')->label('Что нужно клиенту')->prose()->columnSpanFull()
                             ->hidden(fn (ContactRequest $record): bool => filled($record->external_source)),
-                        TextEntry::make('product_name')->label('Товар')->placeholder('Не указан'),
                         TextEntry::make('requested_quantity')->label('Запрошено, шт.')->placeholder('—'),
-                        TextEntry::make('product_url')
-                            ->label('Страница на сайте')
-                            ->formatStateUsing(fn (?string $state): string => $state ? 'Открыть страницу товара' : 'Не указана')
-                            ->url(fn (?string $state): ?string => $state)
-                            ->openUrlInNewTab()
-                            ->icon('heroicon-o-arrow-top-right-on-square'),
                         TextEntry::make('client_response')
                             ->label('Ответ для B2B-клиента')
                             ->placeholder('Ответ ещё не подготовлен')
@@ -111,17 +109,13 @@ class ContactRequestInfolist
                             ->prose(),
                     ]),
 
-                Section::make('Источник')
+                Section::make('Сведения об обращении')
                     ->icon('heroicon-o-link')
                     ->columnSpanFull()
                     ->compact()
                     ->columns(3)
                     ->collapsed()
                     ->schema([
-                        TextEntry::make('source')
-                            ->label('Канал')
-                            ->badge()
-                            ->formatStateUsing(fn (?string $state): string => ContactRequest::$sources[$state] ?? ($state ?: 'Не указан')),
                         TextEntry::make('product_id')->label('ID товара')->placeholder('—'),
                         TextEntry::make('updated_at')->label('Последнее изменение')->dateTime('d.m.Y H:i', 'Europe/Minsk'),
                     ]),

@@ -3,7 +3,9 @@
 namespace Tests\Feature;
 
 use App\Filament\Resources\ContactRequests\Pages\ViewContactRequest;
+use App\Models\Category;
 use App\Models\ContactRequest;
+use App\Models\Product;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Livewire\Livewire;
@@ -33,6 +35,39 @@ class ContactRequestWorkflowTest extends TestCase
             ->assertActionVisible('manage');
 
         $this->assertSame('new', $request->fresh()->status);
+    }
+
+    public function test_card_shows_product_from_saved_callback_url_and_link_for_a_generic_page(): void
+    {
+        $category = Category::query()->create(['name' => 'Счётчики', 'slug' => 'request-meters']);
+        Product::query()->create([
+            'name' => 'Счётчик для заявки', 'slug' => 'request-meter', 'sku' => 'REQUEST-METER',
+            'category_id' => $category->id, 'is_active' => true, 'price' => 100,
+        ]);
+        $request = ContactRequest::query()->create([
+            'name' => 'Быстрый обратный звонок', 'message' => 'Помогите с выбором',
+            'status' => 'new', 'source' => 'quick_callback',
+            'product_url' => 'https://kotlov.by/request-meters/request-meter',
+        ]);
+        $this->actingAs(User::factory()->create(['role' => 'admin', 'is_active' => true]));
+
+        Livewire::test(ViewContactRequest::class, ['record' => $request->getRouteKey()])
+            ->assertSee('Источник обращения')
+            ->assertSee('Быстрый звонок за 5 минут')
+            ->assertSee('Счётчик для заявки')
+            ->assertSee('Открыть товар на сайте')
+            ->assertSeeHtml('href="https://kotlov.by/request-meters/request-meter"');
+
+        $request->update(['product_url' => 'https://kotlov.by/request-meters']);
+        Livewire::test(ViewContactRequest::class, ['record' => $request->getRouteKey()])
+            ->assertSee('Товар не указан')
+            ->assertSee('Открыть страницу обращения')
+            ->assertDontSee('Открыть товар на сайте');
+
+        $request->update(['product_url' => 'javascript:alert(123)']);
+        Livewire::test(ViewContactRequest::class, ['record' => $request->getRouteKey()])
+            ->assertDontSee('Открыть страницу обращения')
+            ->assertDontSeeHtml('href="javascript:alert(123)"');
     }
 
     public function test_manager_can_take_request_in_work_and_becomes_responsible(): void
