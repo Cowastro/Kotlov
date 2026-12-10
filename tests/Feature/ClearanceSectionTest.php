@@ -154,4 +154,21 @@ class ClearanceSectionTest extends TestCase
             $this->assertStringNotContainsString($product->name, $html);
         }
     }
+
+    public function test_admin_list_filter_separates_published_items_and_drafts(): void
+    {
+        $this->artisan('catalog:prepare-ecokamin-clearance --apply')->assertSuccessful();
+        $drafts = $this->drafts();
+        $published = $this->publish($drafts->first(), 2470);
+        $other = Product::query()->create(['category_id' => $published->category_id, 'name' => 'Не распродажа', 'slug' => 'ne-rasprodazha', 'price' => 10, 'is_active' => true]);
+        $admin = \App\Models\User::factory()->create(['role' => 'admin', 'is_active' => true]);
+
+        \Livewire\Livewire::actingAs($admin)->test(\App\Filament\Resources\Products\Pages\ListProducts::class)
+            ->filterTable('clearance', true)
+            ->assertCanSeeTableRecords([$published])
+            ->assertCanNotSeeTableRecords([...$drafts->reject(fn ($p) => $p->is($published))->all(), $other])
+            ->filterTable('clearance', false)
+            ->assertCanSeeTableRecords($drafts->reject(fn ($p) => $p->is($published)))
+            ->assertCanNotSeeTableRecords([$published, $other]);
+    }
 }
