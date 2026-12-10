@@ -17,6 +17,7 @@ use App\Services\DotReview\DotSignals;
 use App\Services\TelegramApi;
 use Filament\Notifications\Livewire\DatabaseNotifications;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Mail;
@@ -202,6 +203,43 @@ class DotMailControlTest extends TestCase
         $this->assertDatabaseCount('dot_review_tasks', 1);
         $this->assertSame($result, $task->fresh()->result);
         $this->assertSame($this->owner->id, $message->thread->fresh()->assigned_user_id);
+        $this->assertSame(1, (int) DB::table('office_assistant_controls')->where('id', 1)->value('paused'));
+        Mail::assertNothingSent();
+        Queue::assertNothingPushed();
+        Http::assertNothingSent();
+    }
+
+    public function test_one_undelivered_signal_keeps_one_assigned_control_and_task_after_deadline(): void
+    {
+        DotReviewConnection::find(1)->update(['enabled' => true]);
+        $message = $this->incoming();
+        $message->thread->update(['sales_stage' => 'negotiation']);
+        $task = DotReviewTask::where('message_id', $message->id)->sole();
+        $this->mock(TelegramApi::class)->shouldReceive('sendMessage')->once()->andReturn(['ok' => false, 'error_code' => 503]);
+        $this->assertFalse(app(DotSignals::class)->send($task->id));
+        $notice = $this->owner->notifications()->sole();
+        $due = $notice->data['dot_mail_control']['due_at'];
+        $this->travel(20)->minutes();
+        app(IncomingMailTelegramNotifier::class)->send($message);
+        app(IncomingMailTelegramNotifier::class)->send($message);
+        $after = $this->owner->notifications()->sole();
+        $this->assertTrue(Carbon::parse($due)->isPast());
+        $this->assertSame($notice->id, $after->id);
+        $this->assertSame($notice->data, $after->data);
+        $this->assertNull($after->read_at);
+        $this->assertSame(url('/admin/crm-mail-threads/'.$message->thread_id).'#message-'.$message->id, $after->data['actions'][0]['url']);
+        Livewire::actingAs($this->owner)->test(DatabaseNotifications::class)->assertSee('Резервный контроль')->assertSee('Контроль до');
+        Livewire::actingAs($this->owner)->test(ViewCrmMailThread::class, ['record' => $message->thread_id])->assertSuccessful()->assertSee('Ожидает разбора');
+        Livewire::actingAs($this->owner)->test(ViewDotReviewTask::class, ['record' => $task->id])->assertSuccessful()->assertSee('результат ещё не сохранён');
+        $this->assertDatabaseCount('notifications', 1);
+        $this->assertDatabaseCount('dot_review_tasks', 1);
+        $this->assertSame('failed', $task->fresh()->signal_state);
+        $this->assertSame(1, $task->fresh()->signal_attempts);
+        $this->assertSame('waiting', $task->fresh()->state);
+        $this->assertNull($task->fresh()->result);
+        $this->assertSame('negotiation', $message->thread->fresh()->sales_stage);
+        $this->assertSame($this->owner->id, $message->thread->fresh()->assigned_user_id);
+        $this->assertSame('Existing manager note', $message->thread->fresh()->manager_note);
         $this->assertSame(1, (int) DB::table('office_assistant_controls')->where('id', 1)->value('paused'));
         Mail::assertNothingSent();
         Queue::assertNothingPushed();
