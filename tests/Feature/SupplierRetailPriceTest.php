@@ -112,6 +112,13 @@ class SupplierRetailPriceTest extends TestCase
         $this->assertSame(['100.00', '120.00', $this->bereg->id, $offer->id, 'rrc', 'supplier:sync-chisty-bereg'],
             [$proposal->current_price, $proposal->proposed_price, $proposal->supplier_id, $proposal->supplier_product_id, $proposal->basis, $proposal->source]);
 
+        // The minimum equal to the held price is no proposal: nothing to decide on the price.
+        $same = $this->card(120, held: true);
+        $this->offer($same, $this->bereg, 90, 120);
+        $this->assertSame('held_unchanged', $this->rule()->apply($same, 'test')['action']);
+        $this->assertNull($same->fresh()->openRetailProposal);
+        $this->assertTrue($same->fresh()->requires_price_confirmation);
+
         // A manager applies it: the price is set and the hold is lifted by a person.
         $manager = User::factory()->create();
         $this->rule()->accept($proposal, $manager->id);

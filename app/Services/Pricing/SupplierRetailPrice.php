@@ -82,17 +82,29 @@ final class SupplierRetailPrice
         if ($product->onSaleNow()) {
             return ['action' => 'sale', 'before' => $before, 'candidate' => $candidate];
         }
+        $same = abs($before - $candidate['price']) < 0.005;
+        if ($product->requires_price_confirmation && $same) {
+            // Nothing to propose: the suppliers' minimum is the held price itself; a stale proposal is closed.
+            $this->supersede($product);
+
+            return ['action' => 'held_unchanged', 'before' => $before, 'candidate' => $candidate];
+        }
         if ($product->requires_price_confirmation) {
             return ['action' => 'proposed', 'before' => $before, 'candidate' => $candidate, 'proposal_id' => $this->propose($product, $before, $candidate, $source)];
         }
         // Without a hold an open proposal is stale: the price follows the suppliers again.
-        ProductRetailProposal::query()->where('product_id', $product->id)->where('state', ProductRetailProposal::OPEN)->update(['state' => 'superseded', 'updated_at' => now()]);
-        if (abs($before - $candidate['price']) < 0.005) {
+        $this->supersede($product);
+        if ($same) {
             return ['action' => 'unchanged', 'before' => $before, 'candidate' => $candidate];
         }
         $product->forceFill(['price' => $candidate['price']])->save();
 
         return ['action' => 'updated', 'before' => $before, 'candidate' => $candidate];
+    }
+
+    private function supersede(Product $product): void
+    {
+        ProductRetailProposal::query()->where('product_id', $product->id)->where('state', ProductRetailProposal::OPEN)->update(['state' => 'superseded', 'updated_at' => now()]);
     }
 
     /** One open proposal per card: a repeat with the same numbers changes nothing, new numbers update it. */
