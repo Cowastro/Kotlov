@@ -78,6 +78,22 @@ final class OneTelegramSignalTest extends TestCase
     {
         $api = $this->api();
         $this->expectException(\RuntimeException::class);
-        OneTelegramSignal::run($this->plan(),$api,'-100999','unused','send-once',200);
+        OneTelegramSignal::run($this->plan(), $api, '-100999', 'unused', 'send-once', 200);
+    }
+
+    public function test_new_explicit_fixture_only_prepares_exact_loopback_target_without_sending(): void
+    {
+        $fixture = ['test_id' => str_repeat('a', 32), 'task_id' => 8, 'thread_id' => 8,
+            'url' => 'http://127.0.0.1:8796/admin/crm-mail-threads/8?dot_task=8'];
+        $plan = array_replace($this->plan(), ['url' => $fixture['url']]);
+        $api = $this->api();
+        $result = OneTelegramSignal::run($plan, $api, '-100123', 'unused', now: 200, fixture: $fixture);
+        self::assertSame('dry_run_only', $result['status']);
+        self::assertSame(0, $api->calls);
+        self::assertSame($fixture['url'], $result['url']);
+        self::assertStringContainsString('DOT-8 TEST-', $result['text']);
+        $fixture['url'] = 'https://kotlov.by/admin/crm-mail-threads/8?dot_task=8';
+        $this->expectException(\RuntimeException::class);
+        OneTelegramSignal::run($plan, $api, '-100123', 'unused', now: 200, fixture: $fixture);
     }
 }
