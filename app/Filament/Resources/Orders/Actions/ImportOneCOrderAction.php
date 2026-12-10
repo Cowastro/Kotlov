@@ -4,7 +4,6 @@ namespace App\Filament\Resources\Orders\Actions;
 
 use App\Filament\Resources\Orders\OrderResource;
 use App\Models\OneCReference;
-use App\Models\User;
 use App\Services\Integrations\OneCBridge\OneCOrderImport;
 use DomainException;
 use Filament\Actions\Action;
@@ -22,7 +21,7 @@ final class ImportOneCOrderAction
 {
     public static function make(): Action
     {
-        $allowed = fn (): bool => auth()->user() instanceof User && auth()->user()->is_active && auth()->user()->isManager() && OrderResource::canCreate();
+        $allowed = fn (): bool => app(OneCOrderImport::class)->allowed();
         $needsInput = function (Get $get): bool {
             $ref = self::ref($get);
             if (! $ref || app(OneCOrderImport::class)->existing($ref)) {

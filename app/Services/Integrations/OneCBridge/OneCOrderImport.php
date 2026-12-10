@@ -41,12 +41,19 @@ final class OneCOrderImport
         ];
     }
 
-    public function authorize(): User
+    /** Narrow permission for this reviewed transfer, not general order creation. */
+    public function allowed(): bool
     {
         $user = auth()->user();
-        abort_unless($user instanceof User && $user->is_active && $user->isManager() && OrderResource::canCreate(), 403);
 
-        return $user;
+        return $user instanceof User && $user->is_active && $user->isManager() && OrderResource::canViewAny();
+    }
+
+    public function authorize(): User
+    {
+        abort_unless($this->allowed(), 403);
+
+        return auth()->user();
     }
 
     public function existing(OneCReference $ref): ?Order

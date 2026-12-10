@@ -2,6 +2,7 @@
 
 namespace Tests\Feature;
 
+use App\Filament\Resources\Orders\OrderResource;
 use App\Filament\Resources\Orders\Pages\ListOrders;
 use App\Filament\Resources\Orders\Pages\ViewOrder;
 use App\Models\Category;
@@ -87,8 +88,17 @@ class OneCOrderImportTest extends TestCase
             'customer_name' => 'Тестов Иван Иванович', 'delivery_address' => 'г. Тестовск, Примерная 10', 'delivery_type' => 'evropochta', 'payment_type' => 'evropochta_cod', 'reviewed' => true];
     }
 
-    public function test_authorized_creator_imports_806_through_orders_action_and_repeat_opens_same_order(): void
+    public static function permittedRoles(): array
     {
+        return [['admin'], ['manager'], ['sales_manager']];
+    }
+
+    #[DataProvider('permittedRoles')]
+    public function test_authorized_creator_imports_806_through_orders_action_and_repeat_opens_same_order(string $role): void
+    {
+        $this->manager = User::factory()->create(['role' => $role, 'is_active' => true]);
+        $this->actingAs($this->manager);
+        $this->assertSame($role === 'admin', OrderResource::canCreate());
         $source = $this->ref->fresh()->toArray();
         $stock = OneCItem::first()->toArray();
         $page = Livewire::test(ListOrders::class)->assertActionVisible('importOneCOrder')
@@ -234,7 +244,7 @@ class OneCOrderImportTest extends TestCase
 
     public function test_client_and_inactive_staff_cannot_import_even_through_service(): void
     {
-        foreach ([['role' => 'client', 'is_active' => true], ['role' => 'manager', 'is_active' => true], ['role' => 'manager', 'is_active' => false]] as $attributes) {
+        foreach ([['role' => 'client', 'is_active' => true], ['role' => 'supplier', 'is_active' => true], ['role' => 'manager', 'is_active' => false], ['role' => 'sales_manager', 'is_active' => false], ['role' => 'client', 'is_active' => false, 'service_key' => 'fixture-import-denied']] as $attributes) {
             $this->actingAs(User::factory()->create($attributes));
             try {
                 app(OneCOrderImport::class)->create(self::KEY, $this->input());
