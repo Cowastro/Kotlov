@@ -7,7 +7,7 @@ final class OneTelegramSignal
 {
     public const SOURCE_ID = 8923779519;
 
-    public const TEST_URL = 'http://127.0.0.1:8796/admin/crm-mail-threads/1?dot_task=1';
+    public const TEST_URL = 'http://127.0.0.1:8796/admin/crm-mail-threads/2?dot_task=2';
 
     public static function text(array $plan, int $now): string
     {
@@ -21,7 +21,7 @@ final class OneTelegramSignal
             throw new \RuntimeException('Invalid or expired isolated acceptance plan.');
         }
 
-        return 'KOTLOV_DOT_TEST_V1 verify_saved_result DOT-1 TEST-'.$plan['test_id']."\n".self::TEST_URL;
+        return 'KOTLOV_DOT_TEST_V1 new_synthetic_task DOT-2 TEST-'.$plan['test_id']."\n".self::TEST_URL;
     }
 
     public static function run(array $plan, object $api, string $configuredChat, string $receiptDirectory, string $mode = 'dry-run', ?int $now = null): array

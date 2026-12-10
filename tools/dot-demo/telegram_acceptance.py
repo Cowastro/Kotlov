@@ -3,14 +3,13 @@ import argparse
 import hashlib
 import json
 from pathlib import Path
-import secrets
 import time
 
-URL='http://127.0.0.1:8796/admin/crm-mail-threads/1?dot_task=1'
+URL='http://127.0.0.1:8796/admin/crm-mail-threads/2?dot_task=2'
 BOT_ID=8923779519
 
 def text(plan):
-    return 'KOTLOV_DOT_TEST_V1 verify_saved_result DOT-1 TEST-'+plan['test_id']+'\n'+URL
+    return 'KOTLOV_DOT_TEST_V1 new_synthetic_task DOT-2 TEST-'+plan['test_id']+'\n'+URL
 
 def match_receipt(plan,receipt,inbox,now):
     if receipt.get('status')!='accepted_verified' or receipt.get('test_id')!=plan.get('test_id') or receipt.get('source_bot_id')!=BOT_ID:
@@ -35,11 +34,14 @@ def match_receipt(plan,receipt,inbox,now):
 def main():
     parser=argparse.ArgumentParser(description=__doc__)
     sub=parser.add_subparsers(dest='mode',required=True)
-    prepare=sub.add_parser('prepare');prepare.add_argument('--inbox',type=Path,required=True);prepare.add_argument('--plan',type=Path,required=True)
+    prepare=sub.add_parser('prepare');prepare.add_argument('--inbox',type=Path,required=True);prepare.add_argument('--plan',type=Path,required=True);prepare.add_argument('--fixture',type=Path,required=True)
     verify=sub.add_parser('verify');verify.add_argument('--inbox',type=Path,required=True);verify.add_argument('--plan',type=Path,required=True);verify.add_argument('--receipt',type=Path,required=True)
     args=parser.parse_args();inbox=json.loads(args.inbox.read_text(encoding='utf-8-sig'))
     if args.mode=='prepare':
-        now=int(time.time());plan={'test_id':secrets.token_hex(16),'chat_id':inbox['chat_id'],'issued_at':now,'expires_at':now+900,'url':URL}
+        fixture=json.loads(args.fixture.read_text(encoding='utf-8-sig'))
+        if fixture.get('task_id')!=2 or fixture.get('thread_id')!=2 or fixture.get('url')!=URL:
+            raise ValueError('Only the prepared second isolated fixture is permitted')
+        now=int(time.time());plan={'test_id':fixture['test_id'],'chat_id':inbox['chat_id'],'issued_at':now,'expires_at':now+900,'url':URL}
         with args.plan.open('x',encoding='utf-8') as file:json.dump(plan,file,ensure_ascii=False)
         print(json.dumps({'prepared_only':True,'expires_at':plan['expires_at'],'text':text(plan)},ensure_ascii=False));return
     plan=json.loads(args.plan.read_text(encoding='utf-8-sig'));receipt=json.loads(args.receipt.read_text(encoding='utf-8-sig'))

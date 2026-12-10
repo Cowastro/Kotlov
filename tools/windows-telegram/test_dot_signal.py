@@ -9,6 +9,12 @@ def event():
     return {'chat':{'id':GROUP,'type':'supergroup'},'from':{'id':SOURCE_BOT_ID,'is_bot':True,'first_name':'Kotlov_notification'},'text':TEXT}
 
 class DotSourceTest(unittest.TestCase):
+    def test_isolated_test_protocol_never_enables_production_trust(self):
+        value=event();value['text']='KOTLOV_DOT_TEST_V1 new_synthetic_task DOT-2 TEST-'+'a'*32+'\nhttp://127.0.0.1:8796/admin/crm-mail-threads/2?dot_task=2'
+        self.assertIsNone(classify_dot_message(value,GROUP))
+        annotated=annotate_dot_message({'text':value['text']},value,GROUP)
+        self.assertNotIn('dot_signal',annotated)
+        self.assertEqual(SOURCE_BOT_ID,annotated['sender_id'])
     def test_numeric_identity_and_bound_group(self):
         self.assertTrue(classify_dot_message(event(),GROUP)['trusted'])
     def test_same_display_name_wrong_or_missing_id(self):
