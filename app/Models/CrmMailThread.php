@@ -40,6 +40,23 @@ class CrmMailThread extends Model
      */
     public const SERVICE_OFFER_PATTERNS = ['%редоставляем%слуг%', '%казываем%слуг%', '%редлагаем%слуг%'];
 
+    /**
+     * Where a letter's own text ends and the quoted history begins: the line rules of
+     * OfficeAssistant\CurrentMailText, so the offer heuristic reads only what this sender wrote now.
+     */
+    public const QUOTE_MARKERS = ['
+>', '-----Original', '-----Исходное', '-----Пересылаемое', '-----Пересланное',
+        '
+From:', '
+От:', '
+Отправлено:', '
+Sent:', '
+Кому:', '
+To:', 'wrote:', 'писал:', 'писала:', 'писали:', 'писал(а):'];
+
+    /** A subject with these prefixes is inherited from the thread, not written by the sender now. */
+    public const REPLY_SUBJECT_PREFIXES = ['Re:', 'RE:', 're:', 'Re[', 'Fwd:', 'FWD:', 'Fw:', 'FW:', 'AW:', 'Aw:', 'Ответ:', 'ОТВЕТ:', 'Отв:'];
+
     public const PRIORITIES = [
         'low' => 'Низкий',
         'normal' => 'Обычный',
@@ -84,6 +101,7 @@ class CrmMailThread extends Model
         'reply_waiting_since' => 'datetime',
         'client_last_incoming_at' => 'datetime',
         'reply_unconfirmed_at' => 'datetime',
+        'reply_delivery_failed_at' => 'datetime',
         'deleted_at' => 'datetime',
     ];
 
@@ -323,12 +341,20 @@ class CrmMailThread extends Model
     public const MARKETPLACE_MAIL_DOMAIN = '21vek.by';
 
     /**
+     * Senders of delivery status notifications (RFC 3464 / RFC 5321 reserved mailboxes). Their letters
+     * are not customer letters; the sender address is stored by the sync, subjects decide nothing.
+     */
+    public const DELIVERY_NOTICE_SENDERS = ['mailer-daemon@%', 'postmaster@%'];
+
+    /**
      * Steps an incoming letter passes to count as a customer request still waiting for an answer,
      * in the order the report names the first one that removes the last letter (see clientIncoming).
      */
     public const CLIENT_INCOMING_STEPS = [
         'incoming' => 'no_incoming_in_window',
         'not_marketplace' => '21vek',
+        'not_delivery_notice' => 'delivery_notice',
+        'not_auto_reply' => 'auto_reply',
         'not_classified' => 'classifier',
         'not_service_offer' => 'service_offer',
         'unanswered' => 'answered_to_client',
@@ -408,8 +434,20 @@ class CrmMailThread extends Model
             ->whereRaw($noRecipients('blind_mail.to').' AND '.$noRecipients('blind_mail.cc'))
             ->whereRaw(self::mailTime('blind_mail').' >= ('.$waitingSince->toSql().')', $waitingSince->getBindings());
 
+        // Our letter after the customer wrote came back undelivered: the customer may not have the answer.
+        $deliveryFailed = self::whereDeliveryNotice(DB::table('crm_mail_messages as failed_mail')
+            ->selectRaw('MAX('.self::mailTime('failed_mail').')')
+            ->join('crm_mail_messages as bounced_mail', fn ($link) => $link
+                ->on('bounced_mail.message_id', '=', 'failed_mail.in_reply_to')
+                ->on('bounced_mail.thread_id', '=', 'failed_mail.thread_id'))
+            ->whereColumn('failed_mail.thread_id', 'crm_mail_threads.id')
+            ->where('failed_mail.direction', 'incoming')
+            ->where('bounced_mail.direction', 'outgoing'), 'failed_mail')
+            ->whereRaw(self::mailTime('bounced_mail').' >= ('.$waitingSince->toSql().')', $waitingSince->getBindings());
+
         return $query->addSelect([
             'reply_waiting_since' => $waitingSince,
+            'reply_delivery_failed_at' => $deliveryFailed,
             'client_last_incoming_at' => self::clientIncoming('unanswered', null, 'MAX('.$time.')'),
             // An outgoing letter without recipients after the customer wrote: maybe answered, check by hand.
             'reply_unconfirmed_at' => $unconfirmed,
@@ -446,6 +484,16 @@ class CrmMailThread extends Model
         if ($applies('not_marketplace')) {
             $query->whereRaw(...self::notMarketplaceEmailSql('waiting_mail.from_email'));
         }
+        if ($applies('not_delivery_notice')) {
+            $query->whereNot(fn ($notice) => self::whereDeliveryNotice($notice, 'waiting_mail'));
+        }
+        if ($applies('not_auto_reply')) {
+            // Flag stored by the IMAP sync from Auto-Submitted / X-Autoreply; older rows have none.
+            $flag = DB::connection()->getDriverName() === 'sqlite'
+                ? "json_extract(waiting_mail.metadata, '$.auto_reply')"
+                : "JSON_UNQUOTE(JSON_EXTRACT(waiting_mail.metadata, '$.auto_reply'))";
+            $query->whereRaw("COALESCE($flag, '') <> 'yes'");
+        }
         if ($applies('not_classified')) {
             $query->whereNotExists(fn ($assessments) => $assessments->selectRaw('1')
                 ->from('crm_mail_assessments as meaning')
@@ -453,12 +501,28 @@ class CrmMailThread extends Model
                 ->whereIn('meaning.category', self::NOT_CLIENT_REQUEST_CATEGORIES));
         }
         if ($applies('not_service_offer')) {
-            $query->where(function ($offer): void {
-                foreach (self::SERVICE_OFFER_PATTERNS as $pattern) {
-                    $offer->whereRaw("COALESCE(waiting_mail.subject, '') NOT LIKE ?", [$pattern])
-                        ->whereRaw("SUBSTR(COALESCE(waiting_mail.text_body, ''), 1, 500) NOT LIKE ?", [$pattern]);
-                }
-            });
+            [$ownText, $ownBindings] = self::ownTextSql('waiting_mail.text_body');
+            $query->where(fn ($offer) => $offer
+                // A definite classification of this very letter decides; «unclear» is no decision.
+                ->whereExists(fn ($meaning) => $meaning->selectRaw('1')
+                    ->from('crm_mail_assessments as letter_meaning')
+                    ->whereColumn('letter_meaning.message_id', 'waiting_mail.id')
+                    ->whereNotIn('letter_meaning.category', [...self::NOT_CLIENT_REQUEST_CATEGORIES, 'unclear']))
+                ->orWhere(function ($heuristic) use ($ownText, $ownBindings): void {
+                    $heuristic->where(function ($subject): void {
+                        foreach (self::REPLY_SUBJECT_PREFIXES as $prefix) {
+                            $subject->orWhereRaw("TRIM(COALESCE(waiting_mail.subject, '')) LIKE ?", [$prefix.'%']);
+                        }
+                        $subject->orWhere(function ($own): void {
+                            foreach (self::SERVICE_OFFER_PATTERNS as $pattern) {
+                                $own->whereRaw("COALESCE(waiting_mail.subject, '') NOT LIKE ?", [$pattern]);
+                            }
+                        });
+                    });
+                    foreach (self::SERVICE_OFFER_PATTERNS as $pattern) {
+                        $heuristic->whereRaw("$ownText NOT LIKE ?", [...$ownBindings, $pattern]);
+                    }
+                }));
         }
         if ($applies('unanswered')) {
             $answerTime = self::mailTime('answer_mail');
@@ -477,10 +541,53 @@ class CrmMailThread extends Model
                 ->where(fn ($customer) => $customer
                     ->whereRaw("LOWER($to) LIKE ".$quoted('waiting_mail.from_email'))
                     ->orWhereRaw("LOWER($cc) LIKE ".$quoted('waiting_mail.from_email'))
-                    ->orWhereRaw("LOWER($to) LIKE ".$quoted('crm_mail_threads.participant_email'))));
+                    ->orWhereRaw("LOWER($to) LIKE ".$quoted('crm_mail_threads.participant_email')))
+                // A letter that came back undelivered is no reply (reply_delivery_failed_at marks it).
+                ->whereNotExists(fn ($failed) => self::bouncesOf($failed, 'answer_mail')));
         }
 
         return $query;
+    }
+
+    /** Delivery notices that reply exactly to the outgoing letter $outgoing (In-Reply-To = its Message-ID). */
+    private static function bouncesOf($query, string $outgoing)
+    {
+        return self::whereDeliveryNotice($query->selectRaw('1')
+            ->from('crm_mail_messages as failed_mail')
+            ->whereColumn('failed_mail.thread_id', $outgoing.'.thread_id')
+            ->where('failed_mail.direction', 'incoming')
+            ->whereNotNull($outgoing.'.message_id')
+            ->whereColumn('failed_mail.in_reply_to', $outgoing.'.message_id'), 'failed_mail');
+    }
+
+    private static function whereDeliveryNotice($query, string $alias)
+    {
+        return $query->where(function ($senders) use ($alias): void {
+            foreach (self::DELIVERY_NOTICE_SENDERS as $pattern) {
+                $senders->orWhereRaw("LOWER(COALESCE($alias.from_email, '')) LIKE ?", [$pattern]);
+            }
+        });
+    }
+
+    /**
+     * SQL for the first 500 characters of a letter's own text: everything before the earliest quote
+     * marker (QUOTE_MARKERS). A newline is put in front so a letter that starts with «>» is all quote.
+     *
+     * @return array{0: string, 1: list<string>}
+     */
+    private static function ownTextSql(string $column): array
+    {
+        $sqlite = DB::connection()->getDriverName() === 'sqlite';
+        $text = $sqlite ? "(char(10) || COALESCE($column, ''))" : "CONCAT(CHAR(10 USING utf8mb4), COALESCE($column, ''))";
+        $positions = [];
+        $bindings = [];
+        foreach (self::QUOTE_MARKERS as $marker) {
+            $positions[] = "CASE WHEN INSTR($text, ?) > 0 THEN INSTR($text, ?) ELSE 100000 END";
+            array_push($bindings, $marker, $marker);
+        }
+        $cut = ($sqlite ? 'MIN(' : 'LEAST(').implode(', ', $positions).', 502)';
+
+        return ["SUBSTR($text, 1, $cut - 1)", $bindings];
     }
 
     private static function mailTime(string $alias): string

@@ -366,6 +366,10 @@ class CrmMailThreadResource extends Resource
                             ? '<span style="white-space:nowrap">Вход. '.e($record->client_last_incoming_at->timezone('Europe/Minsk')->format('d.m H:i')).'</span><br>'
                             : '';
 
+                        if ($livewire->showsClientsAwaitingReply() && $record->reply_delivery_failed_at) {
+                            $lastIncoming .= '<span style="white-space:nowrap;color:#dc2626">Проверить доставку '
+                                .e($record->reply_delivery_failed_at->timezone('Europe/Minsk')->format('d.m H:i')).'</span><br>';
+                        }
                         if ($livewire->showsClientsAwaitingReply() && $record->reply_unconfirmed_at) {
                             $lastIncoming .= '<span style="white-space:nowrap;color:#d97706">Проверить: исходящее без адресатов '
                                 .e($record->reply_unconfirmed_at->timezone('Europe/Minsk')->format('d.m H:i')).'</span><br>';
