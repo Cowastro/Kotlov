@@ -18,6 +18,12 @@ class ContactRequestInfolist
         return $schema
             ->columns(3)
             ->components([
+                Section::make('Связь с клиентом')
+                    ->columnSpanFull()
+                    ->compact()
+                    ->visible(fn (ContactRequest $record): bool => blank($record->external_source))
+                    ->schema([View::make('filament.contact-requests.phone-context')]),
+
                 Section::make('Переписка')
                     ->icon('heroicon-o-chat-bubble-left-right')
                     ->columnSpanFull()
