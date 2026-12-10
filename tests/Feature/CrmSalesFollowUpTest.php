@@ -138,6 +138,7 @@ class CrmSalesFollowUpTest extends TestCase
 
     public function test_new_email_subject_keeps_previous_quote_in_history_without_inheriting_its_stage(): void
     {
+        $this->actingAs(User::factory()->create(['role' => 'manager', 'is_active' => true]));
         $counterparty = CrmCounterparty::query()->create([
             'type' => 'organization',
             'classification' => 'b2b_prospect',
@@ -197,7 +198,8 @@ class CrmSalesFollowUpTest extends TestCase
             'issued_at' => today()->subDay(),
         ]);
 
-        $this->assertTrue(CrmMailThreadResource::linkedQuote($newThread)?->is($quote));
+        $this->assertNull(CrmMailThreadResource::linkedQuote($newThread));
+        $this->assertTrue(CrmMailThreadResource::linkedQuote($oldThread)?->is($quote));
         $this->assertNull(CrmMailThreadResource::effectiveSalesStage($newThread));
         $this->assertSame('heroicon-o-document-check', CrmMailThreadResource::commercialOfferIcon($newThread));
         $this->assertStringContainsString('другой переписке', CrmMailThreadResource::commercialOfferTooltip($newThread));

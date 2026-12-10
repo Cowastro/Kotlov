@@ -2,18 +2,29 @@
 
 namespace App\Filament\Resources\CommercialDocuments\Pages;
 
+use App\Filament\Pages\RequestSelection;
 use App\Filament\Resources\CommercialDocuments\CommercialDocumentResource;
+use App\Filament\Resources\CrmMailThreads\CrmMailThreadResource;
+use App\Models\CrmMailThread;
 use App\Models\Product;
 use App\Services\CommercialDocuments\CommercialDocumentClientResolver;
 use App\Services\CommercialDocuments\CommercialDocumentWorkflow;
+use App\Services\CommercialDocuments\MailQuoteHandoff;
+use Filament\Actions\Action;
 use Filament\Forms\Components\Repeater;
 use Filament\Notifications\Notification;
 use Filament\Resources\Pages\CreateRecord;
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Validation\ValidationException;
+use Livewire\Attributes\Locked;
 
 class CreateCommercialDocument extends CreateRecord
 {
     protected static string $resource = CommercialDocumentResource::class;
+
+    #[Locked]
+    public ?int $mailHandoffThreadId = null;
 
     public bool $createMailDraft = false;
 
@@ -21,14 +32,46 @@ class CreateCommercialDocument extends CreateRecord
 
     public function mount(): void
     {
+        $requestedThread = (int) request()->query('mail_thread', 0);
+        $stagedThread = (int) session()->get('commercial_document_mail_handoff_thread_id', 0);
+        if ($requestedThread) {
+            $thread = CrmMailThread::findOrFail($requestedThread);
+            app(MailQuoteHandoff::class)->authorize($thread);
+            if ($existing = app(MailQuoteHandoff::class)->linkedQuote($thread)) {
+                if ($stagedThread === $requestedThread) {
+                    session()->forget(['commercial_document_mail_handoff_thread_id', 'commercial_document_prefill', 'commercial_document_items', 'commercial_document_create_mail_draft', 'commercial_document_product_ids', 'commercial_document_product_quantities']);
+                }
+                $this->redirect(CommercialDocumentResource::getUrl('view', ['record' => $existing]));
+
+                return;
+            }
+            if ($stagedThread !== $requestedThread) {
+                Notification::make()->warning()->title('Подготовьте КП из исходной переписки ещё раз')->body('Предзаполнение относится к другой вкладке или уже использовано.')->send();
+                $this->redirect(CrmMailThreadResource::getUrl('view', ['record' => $thread]));
+
+                return;
+            }
+            $this->mailHandoffThreadId = session()->pull('commercial_document_mail_handoff_thread_id');
+        } elseif ($stagedThread) {
+            // A manual create must not consume another tab's mail handoff.
+            parent::mount();
+
+            return;
+        }
         parent::mount();
         $this->createMailDraft = (bool) session()->pull('commercial_document_create_mail_draft', false);
         $this->aiAssisted = $this->createMailDraft;
         $prefill = session()->pull('commercial_document_prefill', []);
+        $snapshotItems = session()->pull('commercial_document_items', []);
+        if ($this->mailHandoffThreadId) {
+            $this->createMailDraft = false;
+            $this->aiAssisted = false;
+            $prefill['crm_mail_thread_id'] = $this->mailHandoffThreadId;
+        }
         $productIds = collect(session()->pull('commercial_document_product_ids', []))->map(fn ($id): int => (int) $id)->filter()->unique();
         $quantities = session()->pull('commercial_document_product_quantities', []);
         $defaultDiscount = min(100, max(0, (float) ($prefill['client_default_discount_percent'] ?? 0)));
-        if ($productIds->isEmpty()) {
+        if ($productIds->isEmpty() && ! $snapshotItems) {
             if ($prefill !== []) {
                 $this->form->fill(array_merge($this->data, $prefill));
             }
@@ -36,7 +79,7 @@ class CreateCommercialDocument extends CreateRecord
             return;
         }
 
-        $items = Product::query()->whereIn('id', $productIds)->get()->map(function (Product $product) use ($quantities, $defaultDiscount): array {
+        $items = $snapshotItems ?: Product::query()->whereIn('id', $productIds)->get()->map(function (Product $product) use ($quantities, $defaultDiscount): array {
             $quantity = max(0.001, (float) ($quantities[$product->id] ?? 1));
 
             return [
@@ -69,8 +112,27 @@ class CreateCommercialDocument extends CreateRecord
         }
     }
 
+    public function hasDatabaseTransactions(): bool
+    {
+        return (bool) $this->mailHandoffThreadId || parent::hasDatabaseTransactions();
+    }
+
     protected function handleRecordCreation(array $data): Model
     {
+        if ($this->mailHandoffThreadId) {
+            return DB::transaction(function () use ($data) {
+                $thread = CrmMailThread::lockForUpdate()->findOrFail($this->mailHandoffThreadId);
+                app(MailQuoteHandoff::class)->authorize($thread);
+                if ($thread->commercialDocuments()->where('type', 'quote')->where('status', '!=', 'cancelled')->lockForUpdate()->first(['id'])) {
+                    throw ValidationException::withMessages(['data.items' => 'КП этой переписки уже сохранено. Вернитесь в письмо и нажмите «Открыть КП».']);
+                }
+                $data['crm_mail_thread_id'] = $thread->id;
+                $data['type'] = 'quote';
+                $data['status'] = 'draft';
+
+                return parent::handleRecordCreation($data);
+            });
+        }
         $record = parent::handleRecordCreation($data);
         if ($this->aiAssisted) {
             $record->forceFill(['ai_assisted' => true])->save();
@@ -104,11 +166,11 @@ class CreateCommercialDocument extends CreateRecord
     protected function getHeaderActions(): array
     {
         return [
-            \Filament\Actions\Action::make('fromRequest')
+            Action::make('fromRequest')
                 ->label('Загрузить заявку (ИИ)')
                 ->icon('heroicon-o-document-magnifying-glass')
                 ->color('warning')
-                ->url(\App\Filament\Pages\RequestSelection::getUrl()),
+                ->url(RequestSelection::getUrl()),
         ];
     }
 

@@ -29,6 +29,15 @@ class QuickCommercialOfferService
         private readonly CrmMailPdfTextExtractor $pdfTextExtractor,
     ) {}
 
+    /** Known CRM facts only: no registry, catalog pricing, AI or contact inference. */
+    public function mailDocumentPrefill(CrmMailThread $thread): array
+    {
+        $thread->loadMissing(['counterparty.contactPoints', 'contact.contactPoints']);
+
+        return $this->clientPrefill($thread, '', ['legal_name' => null, 'company' => null, 'contact_name' => null,
+            'emails' => [], 'phones' => [], 'unp' => null, 'legal_address' => null]);
+    }
+
     /**
      * @return array{prefill: array<string, mixed>, suggestions: array<int, string>, default_product_ids: list<int>, product_quantities: array<int, float>, analysis_summary: string}
      */

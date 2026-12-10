@@ -21,6 +21,7 @@ use App\Models\CrmMailAssessment;
 use App\Models\CrmMailMessage;
 use App\Models\CrmMailThread;
 use App\Models\User;
+use App\Services\CommercialDocuments\MailQuoteHandoff;
 use App\Services\CommercialDocuments\QuickCommercialOfferSaver;
 use App\Services\CommercialDocuments\QuickCommercialOfferService;
 use App\Services\CrmMail\CrmMailClientContext;
@@ -232,9 +233,9 @@ class CrmMailThreadResource extends Resource
                         : null)
                     ->color('primary'),
                 TextEntry::make('linked_quote')
-                    ->label('Последнее КП клиента')
+                    ->label('КП этой переписки')
                     ->state(fn (CrmMailThread $record): ?string => static::linkedQuote($record)?->reference(true))
-                    ->placeholder('КП этому клиенту не найдено')
+                    ->placeholder('В этой переписке КП ещё не сохранено')
                     ->url(fn (CrmMailThread $record): ?string => ($quote = static::linkedQuote($record))
                         ? CommercialDocumentResource::getUrl('view', ['record' => $quote])
                         : null)
@@ -246,6 +247,16 @@ class CrmMailThreadResource extends Resource
                         : null)
                     ->placeholder('Не зафиксирован'),
             ]),
+            Section::make('КП и счета этой переписки')->collapsible()->compact()
+                ->schema([
+                    RepeatableEntry::make('thread_documents')->hiddenLabel()
+                        ->state(fn (CrmMailThread $record) => app(MailQuoteHandoff::class)->linkedDocuments($record))
+                        ->schema([
+                            TextEntry::make('number')->label('Документ')->url(fn (CommercialDocument $record) => CommercialDocumentResource::getUrl('view', ['record' => $record])),
+                            TextEntry::make('type')->label('Вид')->formatStateUsing(fn ($state) => CommercialDocument::TYPES[$state] ?? $state),
+                            TextEntry::make('status')->label('Статус')->formatStateUsing(fn ($state) => CommercialDocument::STATUSES[$state] ?? $state),
+                        ])->columns(3),
+                ]),
             Section::make('История работы с письмом')
                 ->columnSpanFull()->collapsible()->collapsed()
                 ->visible(fn (): bool => auth()->user()?->isAdmin() === true)
@@ -929,7 +940,7 @@ class CrmMailThreadResource extends Resource
 
     public static function linkedQuote(CrmMailThread $record): ?CommercialDocument
     {
-        return app(CrmMailClientContext::class)->latestQuote($record);
+        return app(MailQuoteHandoff::class)->linkedQuote($record);
     }
 
     public static function effectiveSalesStage(CrmMailThread $record): ?string
@@ -948,7 +959,7 @@ class CrmMailThreadResource extends Resource
     public static function commercialOfferTooltip(CrmMailThread $record): ?string
     {
         $documents = app(CrmMailClientContext::class)->commercialDocuments($record);
-        $isFromAnotherThread = static::linkedQuote($record)?->crm_mail_thread_id !== $record->id;
+        $isFromAnotherThread = app(CrmMailClientContext::class)->latestQuote($record)?->crm_mail_thread_id !== $record->id;
         $historySuffix = $isFromAnotherThread ? ' в другой переписке этого клиента' : '';
 
         if ($documents->contains(fn ($document): bool => $document->ai_assisted && $document->status === 'sent')) {

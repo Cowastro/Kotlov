@@ -17,8 +17,8 @@ use App\Models\CrmCounterparty;
 use App\Models\Product;
 use App\Services\CommercialDocuments\CommercialDocumentPortal;
 use App\Services\CommercialDocuments\CommercialDocumentReadiness;
-use App\Services\CommercialDocuments\CommercialDocumentSentMail;
 use App\Services\CommercialDocuments\CommercialDocumentRevisionComparison;
+use App\Services\CommercialDocuments\CommercialDocumentSentMail;
 use App\Services\CommercialDocuments\CommercialOfferCopilotService;
 use App\Services\CommercialDocuments\QuickCommercialOfferService;
 use App\Services\Crm\BelarusTaxpayerRegistry;
@@ -228,6 +228,7 @@ class CommercialDocumentResource extends Resource
                 ]),
 
             Section::make('Подбор товаров из базы')
+                ->visible(fn (Get $get): bool => ($get('currency') ?: 'BYN') === 'BYN')
                 ->description('Введите название, артикул, бренд или поставщика. Отметьте нужные товары и добавьте их в КП.')
                 ->icon('heroicon-o-magnifying-glass')
                 ->columnSpanFull()
@@ -510,7 +511,7 @@ class CommercialDocumentResource extends Resource
                                 ->getOptionLabelFromRecordUsing(fn (Product $record): string => trim($record->name.' · '.($record->sku ?: 'без артикула')))
                                 ->searchable(['name', 'sku'])
                                 ->live()
-                                ->afterStateUpdated(function ($state, callable $set, callable $get): void {
+                                ->afterStateUpdated(function ($state, callable $set, callable $get, $livewire): void {
                                     $product = $state ? Product::query()->find($state) : null;
                                     if (! $product) {
                                         return;
@@ -519,6 +520,15 @@ class CommercialDocumentResource extends Resource
                                     $set('name', $product->name);
                                     $set('sku', $product->sku);
                                     $set('unit', $product->unit ?: 'шт.');
+                                    if ($livewire instanceof CreateCommercialDocument && $livewire->mailHandoffThreadId) {
+                                        return; // Linking a catalog identity preserves the reviewed mail price.
+                                    }
+                                    if (($get('../../currency') ?: 'BYN') !== 'BYN') {
+                                        $set('unit_price', null);
+                                        $set('line_total', null);
+
+                                        return; // A catalog BYN price cannot become an unconverted foreign amount.
+                                    }
                                     $set('unit_price', (float) $product->price);
                                     $set('line_total', round((float) $product->price * (1 - ($discount / 100)), 2));
                                 })
@@ -528,13 +538,13 @@ class CommercialDocumentResource extends Resource
                             TextInput::make('unit')->label('Ед.')->default('шт.')->required()->columnSpan(2),
                             TextInput::make('quantity')->label('Кол-во')->numeric()->minValue(0.001)->default(1)->required()->live(onBlur: true)
                                 ->afterStateUpdated(fn ($state, callable $get, callable $set) => self::updateLineTotal($get, $set))->columnSpan(2),
-                            TextInput::make('unit_price')->label('Цена, BYN')->numeric()->minValue(0)->default(0)->required()->live(onBlur: true)
+                            TextInput::make('unit_price')->label('Цена за единицу')->numeric()->minValue(0)->default(0)->required()->live(onBlur: true)
                                 ->afterStateUpdated(fn ($state, callable $get, callable $set) => self::updateLineTotal($get, $set))->columnSpan(3),
                             TextInput::make('discount_percent')->label('Скидка, %')->numeric()->minValue(0)->maxValue(100)
                                 ->default(fn (Get $get): float => (float) ($get('../../client_default_discount_percent') ?: 0))->live(onBlur: true)
                                 ->afterStateUpdated(fn ($state, callable $get, callable $set) => self::updateLineTotal($get, $set))->columnSpan(2),
                             TextInput::make('vat_rate')->label('НДС, %')->numeric()->minValue(0)->default(20)->required()->columnSpan(2),
-                            TextInput::make('line_total')->label('Сумма, BYN')->numeric()->readOnly()->dehydrated()->default(0)->columnSpan(3),
+                            TextInput::make('line_total')->label('Сумма строки')->numeric()->readOnly()->dehydrated()->default(0)->columnSpan(3),
                             Placeholder::make('pricing_insight')
                                 ->label('Цена, рынок и маржа')
                                 ->content(function (Get $get): HtmlString {
@@ -633,9 +643,9 @@ class CommercialDocumentResource extends Resource
                 ->columns(3)
                 ->columnSpanFull()
                 ->schema([
-                    TextInput::make('discount_total')->label('Дополнительная скидка')->numeric()->minValue(0)->default(0)->prefix('BYN'),
-                    TextInput::make('delivery_price')->label('Стоимость доставки')->numeric()->minValue(0)->default(0)->prefix('BYN'),
-                    Select::make('currency')->label('Валюта')->options(['BYN' => 'BYN'])->default('BYN')->required(),
+                    TextInput::make('discount_total')->label('Дополнительная скидка')->numeric()->minValue(0)->default(0)->prefix(fn (Get $get): string => (string) $get('currency')),
+                    TextInput::make('delivery_price')->label('Стоимость доставки')->numeric()->minValue(0)->default(0)->prefix(fn (Get $get): string => (string) $get('currency')),
+                    Select::make('currency')->label('Валюта')->options(['BYN' => 'BYN', 'RUB' => 'RUB', 'EUR' => 'EUR', 'USD' => 'USD', 'PLN' => 'PLN'])->default('BYN')->required(),
                     Toggle::make('delivery_to_client')
                         ->label('Доставка до клиента')
                         ->helperText('В КП будет явно указано, что товар доставляется клиенту.')
@@ -899,10 +909,10 @@ class CommercialDocumentResource extends Resource
                     ->columns(2)
                     ->columnSpan(['default' => 1, 'xl' => 4])
                     ->schema([
-                        TextEntry::make('subtotal')->label('Товары')->money('BYN'),
-                        TextEntry::make('discount_total')->label('Скидка')->money('BYN'),
-                        TextEntry::make('delivery_price')->label('Стоимость доставки')->money('BYN'),
-                        TextEntry::make('total')->label('К оплате')->money('BYN')->weight(FontWeight::Bold)->color('warning'),
+                        TextEntry::make('subtotal')->label('Товары')->money(fn (CommercialDocument $record): string => $record->currency),
+                        TextEntry::make('discount_total')->label('Скидка')->money(fn (CommercialDocument $record): string => $record->currency),
+                        TextEntry::make('delivery_price')->label('Стоимость доставки')->money(fn (CommercialDocument $record): string => $record->currency),
+                        TextEntry::make('total')->label('К оплате')->money(fn (CommercialDocument $record): string => $record->currency)->weight(FontWeight::Bold)->color('warning'),
                         TextEntry::make('delivery_to_client')
                             ->label('Способ получения')
                             ->badge()
@@ -970,7 +980,7 @@ class CommercialDocumentResource extends Resource
                 TextColumn::make('client_display')->label('Клиент')->state(fn (CommercialDocument $record): string => $record->client_company ?: ($record->client_name ?: 'Не указан'))
                     ->description(fn (CommercialDocument $record): ?string => collect([$record->client_phone, $record->client_email])->filter()->implode(' · ') ?: null),
                 TextColumn::make('items_count')->label('Поз.')->counts('items')->alignCenter(),
-                TextColumn::make('total')->label('Сумма')->money('BYN')->sortable()->weight('bold'),
+                TextColumn::make('total')->label('Сумма')->money(fn (CommercialDocument $record): string => $record->currency)->sortable()->weight('bold'),
                 TextColumn::make('status')->label('Статус')->badge()->formatStateUsing(fn (CommercialDocument $record): string => $record->statusLabel())
                     ->color(fn (string $state, CommercialDocument $record): string => $record->newerRevision() ? 'gray' : match ($state) {
                         'sent', 'accepted', 'paid' => 'success',

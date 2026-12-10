@@ -20,6 +20,7 @@ use Filament\Actions\Action;
 use Filament\Actions\ActionGroup;
 use Filament\Actions\DeleteAction;
 use Filament\Actions\EditAction;
+use Filament\Forms\Components\Checkbox;
 use Filament\Forms\Components\DatePicker;
 use Filament\Forms\Components\DateTimePicker;
 use Filament\Forms\Components\FileUpload;
@@ -298,9 +299,9 @@ class ViewCommercialDocument extends ViewRecord
                         'buyer_unp' => $this->record->client_unp,
                         'buyer_address' => $this->record->client_address,
                         'buyer_postal_address' => $this->record->client_address,
-                        'buyer_representative' => $this->record->clientCounterparty?->authorized_representative ?: $this->record->client_name,
-                        'buyer_position' => $this->record->clientCounterparty?->representative_position ?: 'Директор',
-                        'buyer_authority_basis' => $this->record->clientCounterparty?->authority_basis ?: 'Устава',
+                        'buyer_representative' => $this->record->clientCounterparty?->authorized_representative ?: ($this->record->crm_mail_thread_id ? null : $this->record->client_name),
+                        'buyer_position' => $this->record->clientCounterparty?->representative_position ?: ($this->record->crm_mail_thread_id ? null : 'Директор'),
+                        'buyer_authority_basis' => $this->record->clientCounterparty?->authority_basis ?: ($this->record->crm_mail_thread_id ? null : 'Устава'),
                         'buyer_iban' => $this->record->clientCounterparty?->bank_iban,
                         'buyer_bank' => $this->record->clientCounterparty?->bank_name,
                         'buyer_bic' => $this->record->clientCounterparty?->bank_bic,
@@ -319,6 +320,7 @@ class ViewCommercialDocument extends ViewRecord
                         'save_buyer_requisites' => true,
                     ])
                     ->schema([
+                        Checkbox::make('mail_contract_reviewed')->label('Проверил реквизиты подписанта и условия оплаты/поставки по переписке')->accepted()->required()->visible(fn (): bool => (bool) $this->record->crm_mail_thread_id),
                         DatePicker::make('contract_date')->label('Дата договора')->required()->native(false),
                         DatePicker::make('valid_until')->label('Действует до')->required()->native(false),
                         TextInput::make('buyer_name')->label('Юридическое наименование покупателя')->required()->columnSpanFull(),

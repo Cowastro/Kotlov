@@ -6,6 +6,7 @@ use App\Filament\Pages\SupplierReservations;
 use App\Filament\Resources\CommercialDocuments\CommercialDocumentResource;
 use App\Filament\Resources\CrmCounterparties\CrmCounterpartyResource;
 use App\Filament\Resources\CrmMailThreads\Actions\AssignMailThreadAction;
+use App\Filament\Resources\CrmMailThreads\Actions\MailQuoteHandoffAction;
 use App\Filament\Resources\CrmMailThreads\Actions\ManageMailThreadNotesAction;
 use App\Filament\Resources\CrmMailThreads\Actions\OfficeAssistantActions;
 use App\Filament\Resources\CrmMailThreads\Actions\SupplierQuoteReviewAction;
@@ -13,6 +14,7 @@ use App\Filament\Resources\CrmMailThreads\CrmMailThreadResource;
 use App\Filament\Resources\Suppliers\SupplierResource;
 use App\Models\Category;
 use App\Models\CrmMailMessage;
+use App\Services\CommercialDocuments\MailQuoteHandoff;
 use App\Services\CommercialDocuments\QuickCommercialOfferSaver;
 use App\Services\CommercialDocuments\QuickCommercialOfferService;
 use App\Services\CrmMail\CrmMailSender;
@@ -249,12 +251,13 @@ class ViewCrmMailThread extends ViewRecord
                         Notification::make()->danger()->title('Письмо не переслано')->body($exception->getMessage())->send();
                     }
                 }),
+            MailQuoteHandoffAction::make(),
             Action::make('create_quote')
-                ->label('Быстрое КП')
+                ->label('Подобрать товары для КП')
                 ->icon('heroicon-o-document-currency-dollar')
                 ->color('success')
                 ->extraAttributes(['class' => 'crm-thread-action crm-thread-action--quote'])
-                ->visible(fn (): bool => $this->record->status !== 'draft')
+                ->visible(fn (): bool => $this->record->status !== 'draft' && ! app(MailQuoteHandoff::class)->linkedQuote($this->record))
                 ->modalHeading('Быстрое коммерческое предложение')
                 ->modalDescription('Для разбора используются тема, текст письма и PDF-вложения. Товары ищутся напрямую в нашей базе. Проверьте данные — после сохранения система подготовит PDF и черновик ответа.')
                 ->modalSubmitActionLabel('Создать КП и письмо')
@@ -328,6 +331,7 @@ class ViewCrmMailThread extends ViewRecord
                     $newProducts = ($data['create_missing_products'] ?? false)
                         ? $saver->createDraftProducts($missingItems, (int) $data['draft_category_id'])
                         : [];
+                    session()->forget(['commercial_document_mail_handoff_thread_id', 'commercial_document_items']);
                     session()->put('commercial_document_prefill', array_merge($prepared['prefill'], [
                         'client_company' => $data['client_company'],
                         'client_name' => $data['client_name'] ?? null,
