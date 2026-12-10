@@ -8,7 +8,7 @@ use Illuminate\Support\Collection;
 
 class PumpCatalog extends SpecificationCatalog
 {
-    protected const FACTS_VERSION = 5;
+    protected const FACTS_VERSION = 6;
     public const ROOT = 'vodosnabzhenie';
 
     public const MANUFACTURER_CATEGORIES = ['skvajinnye-nasosy', 'poverhnostnyie', 'drenajnyie', 'nasosnyie-stantsii'];
@@ -39,6 +39,11 @@ class PumpCatalog extends SpecificationCatalog
                 array_map('strval', [80, 130, 150, 180, 200, 220, 240, 250, 280, 300, 320, 340, 360, 400]),
                 array_map(fn ($value) => $value.' мм', [80, 130, 150, 180, 200, 220, 240, 250, 280, 300, 320, 340, 360, 400]),
             )];
+        }
+        if ($slug === 'tsirkulyatsionnyie') {
+            $sizes = [15, 20, 25, 32, 40, 50, 65, 80, 100, 125, 150, 200];
+            $dimensions['connection_size'] = ['Диаметр подключения', array_combine($sizes, array_map(fn (int $size): string => 'DN '.$size, $sizes))];
+            $dimensions['connection_type'] = ['Тип подключения', ['threaded' => 'Резьбовой', 'flanged' => 'Фланцевый']];
         }
         if (in_array($slug, [self::ROOT, 'skvajinnye-nasosy'], true)) {
             $dimensions['diameter'] = ['Наружный диаметр насоса', ['to-76' => 'до 76 мм', 'to-102' => 'свыше 76 до 102 мм', 'over' => 'свыше 102 мм']];
@@ -83,11 +88,19 @@ class PumpCatalog extends SpecificationCatalog
         $values = ['head' => [], 'flow' => [], 'length' => [], 'diameter' => []];
         $networks = [];
         $networkLabels = [];
+        $connections = ['size' => [], 'type' => []];
         foreach ($rows as [$name, $value, $suffix]) {
             if (! is_scalar($value)) continue;
             $name = $this->normalise((string) $name);
             $text = $this->normalise((string) $value);
             $unit = $this->normalise((string) $suffix);
+            if (isset($dimensions['connection_type'])) {
+                foreach ($this->connection($name, $text, $unit) as $kind => $value) {
+                    if ($value !== null) {
+                        $connections[$kind][] = $value;
+                    }
+                }
+            }
             if (preg_match('/(?:напряжение|параметры электросети)/u', $name)) {
                 $three = preg_match('/(?:^|\s)3\s*(?:~|x|х|ф)/u', $text);
                 if (preg_match('/\b(?:380|400|415)\b/u', $text)) $networks[] = '380';
@@ -150,6 +163,14 @@ class PumpCatalog extends SpecificationCatalog
             $options['diameter'] = [$numbers['diameter'] <= 76 ? 'to-76' : ($numbers['diameter'] <= 102 ? 'to-102' : 'over')];
             $card['Ø насоса'] = $this->format($numbers['diameter']).' мм';
         }
+        foreach ($connections as $kind => $candidates) {
+            $key = 'connection_'.$kind;
+            $values = array_values(array_unique($candidates));
+            if (count($values) === 1 && isset($dimensions[$key][1][$values[0]])) {
+                $options[$key] = $values;
+                $card[$dimensions[$key][0]] = $dimensions[$key][1][$values[0]];
+            }
+        }
         if ($headNeedsReview) $card['Напор'] = 'Требует проверки';
         return ['options' => $options, 'card' => $card, 'numbers' => $numbers];
     }
@@ -180,6 +201,35 @@ class PumpCatalog extends SpecificationCatalog
             }
             return true;
         })->keys()->all();
+    }
+
+    /** @return array{size: ?string, type: ?string} */
+    private function connection(string $name, string $text, string $unit): array
+    {
+        if (! preg_match('/подключени|присоедин|соединени|диаметр\s+патрубк|резьба|фланец/u', $name)) {
+            return ['size' => null, 'type' => null];
+        }
+
+        $type = match (true) {
+            preg_match('/фланц/u', $text) === 1 && ! preg_match('/резьб/u', $text) => 'flanged',
+            preg_match('/резьб/u', $text) === 1 && ! preg_match('/фланц/u', $text) => 'threaded',
+            preg_match('/^(?:g|rp?|bsp)\s*\d/u', $text) === 1 => 'threaded',
+            default => null,
+        };
+
+        if (! preg_match('/диаметр|размер|^(?:присоединение|подключение)$/u', $name)) {
+            return ['size' => null, 'type' => $type];
+        }
+
+        // A nominal connection size is not the measured diameter of the thread.
+        $size = null;
+        if (preg_match('/^(?:dn|ду)\s*(\d{2,3})(?:\s*(?:мм|\([^()]*\)))?$/uD', $text, $match)
+            || (preg_match('/^(\d{2,3})(?:\s*мм)?(?:\s*\([^()]*\))?$/uD', $text, $match)
+                && preg_match('/мм/u', $name.' '.$unit.' '.$text))) {
+            $size = $match[1];
+        }
+
+        return ['size' => $size, 'type' => $type];
     }
 
     private function quantity(string $value, string $units, string $field): ?float
