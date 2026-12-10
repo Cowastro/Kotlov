@@ -168,7 +168,23 @@
 
         var body = document.createElement('div');
         body.className = 'support-chat__bubble-body';
-        body.textContent = message.body;
+        var text = String(message.body || '');
+        body.textContent = text;
+        if (sender === 'assistant') {
+            var deliveryLink = text.match(/https:\/\/kotlov\.by\/dostavka(?:\/evropochta|#payment-methods)?(?=$|[\s.,!?])/);
+            if (deliveryLink) {
+                var url = new URL(deliveryLink[0]);
+                if (url.hostname === 'kotlov.by' && /^\/dostavka(?:\/evropochta)?$/.test(url.pathname)) {
+                    var link = document.createElement('a');
+                    link.href = url.href;
+                    link.target = '_blank';
+                    link.rel = 'noopener noreferrer';
+                    link.textContent = url.pathname.endsWith('/evropochta') ? 'Калькулятор Европочты' : 'Доставка и оплата';
+                    link.style.textDecoration = 'underline';
+                    body.replaceChildren(text.slice(0, deliveryLink.index), link, text.slice(deliveryLink.index + deliveryLink[0].length));
+                }
+            }
+        }
         bubble.appendChild(body);
 
         var label = supportChatTime(message.created_at);
