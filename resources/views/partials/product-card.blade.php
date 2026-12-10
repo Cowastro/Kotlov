@@ -138,7 +138,7 @@
         @if ($isPublicSale || $product->is_new || $product->is_featured || $spotlightGift)
             <ul class="product-badge_list">
                 @if ($isPublicSale)
-                    <li class="product-badge_item text-caption-01 sale"><span class="badge-label-full">Акция</span><span class="badge-label-mobile">%</span></li>
+                    <li class="product-badge_item text-caption-01 sale"><span class="badge-label-full">{{ method_exists($product, 'isClearance') && $product->isClearance() ? 'Распродажа' : 'Акция' }}</span><span class="badge-label-mobile">%</span></li>
                 @elseif ($product->is_new)
                     <li class="product-badge_item text-caption-01 new"><span class="badge-label-full">Новинка</span><span class="badge-label-mobile">NEW</span></li>
                 @elseif ($product->is_featured)

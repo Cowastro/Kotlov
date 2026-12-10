@@ -39,6 +39,23 @@
         </div>
     </section>
 
+    @if(($clearanceCount ?? 0) > 0)
+    <section class="promo-feature" id="rasprodazha">
+        <div class="container">
+            <article class="promo-feature__card">
+                <div class="promo-feature__copy">
+                    <span class="promo-feature__badge">ОСТАТКИ · {{ $clearanceCount }} ШТ.</span>
+                    <h2 class="mb-16">Распродажа</h2>
+                    <p class="mb-0" style="color:rgba(255,255,255,.7)">Единичные экземпляры каминов, печей и оборудования по сниженной цене в BYN. Наличие и доставку подтверждает менеджер.</p>
+                    <div class="promo-feature__actions mt-24">
+                        <a href="{{ route('promotions.clearance') }}" class="tf-btn animate-btn">Смотреть распродажу</a>
+                    </div>
+                </div>
+            </article>
+        </div>
+    </section>
+    @endif
+
     @if(($ecokaminSaleCount ?? 0) > 0)
     <section class="promo-feature" id="ecokamin-promo">
         <div class="container">

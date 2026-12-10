@@ -23,7 +23,8 @@ class ProductAdminAvailabilityFilterTest extends TestCase
         $component = Livewire::actingAs($admin)->test(ListProducts::class);
 
         $this->assertSame(
-            ['onec', 'category_id', 'brand_id', 'supplier', 'b2b_catalog', 'created_from_offer', 'awaiting_photos', 'in_stock'],
+            // «clearance» filters by the indexed sale_campaign column.
+            ['onec', 'category_id', 'brand_id', 'supplier', 'b2b_catalog', 'created_from_offer', 'clearance', 'awaiting_photos', 'in_stock'],
             array_keys($component->instance()->getTable()->getFilters()),
         );
     }
