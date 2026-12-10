@@ -237,6 +237,8 @@ Route::prefix('offer')->group(function (): void {
         ->name('commercial-portal.show');
     Route::get('/{link:public_id}/pdf', [CommercialDocumentPortalController::class, 'pdf'])
         ->name('commercial-portal.pdf');
+    Route::post('/{link:public_id}/save-account', [CommercialDocumentPortalController::class, 'saveToAccount'])
+        ->middleware('throttle:10,1')->name('commercial-portal.save-account');
     Route::post('/{link:public_id}/accept', [CommercialDocumentPortalController::class, 'accept'])
         ->middleware('throttle:10,1')
         ->name('commercial-portal.accept');
@@ -1031,6 +1033,8 @@ Route::middleware(['auth', 'verified'])->group(function () {
         ->middleware('throttle:20,10')
         ->name('b2b.price-requests.store');
     Route::get('/account', [AccountController::class, 'index'])->name('account');
+    Route::get('/account/offers', [\App\Http\Controllers\AccountCommercialOffersController::class, 'index'])->name('account.offers.index');
+    Route::get('/account/offers/{save}', [\App\Http\Controllers\AccountCommercialOffersController::class, 'open'])->whereNumber('save')->name('account.offers.open');
     Route::get('/account/orders/{order}', [AccountOrderController::class, 'show'])->name('account.orders.show');
     Route::post('/account/orders/{order}/returns', [AccountOrderController::class, 'requestReturn'])
         ->middleware('throttle:10,1')->name('account.orders.returns.store');

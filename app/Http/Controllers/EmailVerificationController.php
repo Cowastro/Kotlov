@@ -3,6 +3,7 @@
 namespace App\Http\Controllers;
 
 use App\Services\B2bAccessRequestNotifier;
+use App\Services\CommercialDocuments\CommercialOfferAccount;
 use App\Services\NewRegistrationTelegramNotifier;
 use Illuminate\Foundation\Auth\EmailVerificationRequest;
 use Illuminate\Http\RedirectResponse;
@@ -37,6 +38,12 @@ class EmailVerificationController extends Controller
 
         if ($wasUnverified) {
             $registrationNotifier->send($user->fresh());
+        }
+
+        if ($returnTo = app(CommercialOfferAccount::class)->pendingUrl($request)) {
+            $request->session()->forget('url.intended');
+
+            return redirect()->to($returnTo)->with('success', 'Email подтверждён. Возвращаемся к вашему КП.');
         }
 
         return to_route('account')->with('success', 'Email подтверждён. Аккаунт KOTLOV.BY активирован.');
