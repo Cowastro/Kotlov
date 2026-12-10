@@ -95,7 +95,9 @@ class EvropochtaOrderShipmentTest extends TestCase
             ['status' => 'cancelled', 'onec_order_guid' => 'synthetic', 'onec_posted' => true],
             ['status' => 'completed', 'onec_order_guid' => 'synthetic', 'onec_posted' => true],
         ] as $attributes) {
-            $order = $this->order($attributes);
+            // Check hydrated states, including legacy values outside the MySQL enum.
+            $order = $this->order();
+            $order->forceFill($attributes);
             $this->assertNotNull($service->preparationUnavailableReason($order));
             $this->assertNotNull($service->unavailableReason($order));
             $order->delete();
