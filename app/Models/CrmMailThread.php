@@ -101,6 +101,7 @@ To:', 'wrote:', 'писал:', 'писала:', 'писали:', 'писал(а)
         'reply_waiting_since' => 'datetime',
         'client_last_incoming_at' => 'datetime',
         'reply_unconfirmed_at' => 'datetime',
+        'reply_delivery_failed_at' => 'datetime',
         'deleted_at' => 'datetime',
     ];
 
@@ -340,12 +341,19 @@ To:', 'wrote:', 'писал:', 'писала:', 'писали:', 'писал(а)
     public const MARKETPLACE_MAIL_DOMAIN = '21vek.by';
 
     /**
+     * Senders of delivery status notifications (RFC 3464 / RFC 5321 reserved mailboxes). Their letters
+     * are not customer letters; the sender address is stored by the sync, subjects decide nothing.
+     */
+    public const DELIVERY_NOTICE_SENDERS = ['mailer-daemon@%', 'postmaster@%'];
+
+    /**
      * Steps an incoming letter passes to count as a customer request still waiting for an answer,
      * in the order the report names the first one that removes the last letter (see clientIncoming).
      */
     public const CLIENT_INCOMING_STEPS = [
         'incoming' => 'no_incoming_in_window',
         'not_marketplace' => '21vek',
+        'not_delivery_notice' => 'delivery_notice',
         'not_classified' => 'classifier',
         'not_service_offer' => 'service_offer',
         'unanswered' => 'answered_to_client',
@@ -402,8 +410,20 @@ To:', 'wrote:', 'писал:', 'писала:', 'писали:', 'писал(а)
             ->whereRaw($noRecipients('blind_mail.to').' AND '.$noRecipients('blind_mail.cc'))
             ->whereRaw(self::mailTime('blind_mail').' >= ('.$waitingSince->toSql().')', $waitingSince->getBindings());
 
+        // Our letter after the customer wrote came back undelivered: the customer may not have the answer.
+        $deliveryFailed = self::whereDeliveryNotice(DB::table('crm_mail_messages as failed_mail')
+            ->selectRaw('MAX('.self::mailTime('failed_mail').')')
+            ->join('crm_mail_messages as bounced_mail', fn ($link) => $link
+                ->on('bounced_mail.message_id', '=', 'failed_mail.in_reply_to')
+                ->on('bounced_mail.thread_id', '=', 'failed_mail.thread_id'))
+            ->whereColumn('failed_mail.thread_id', 'crm_mail_threads.id')
+            ->where('failed_mail.direction', 'incoming')
+            ->where('bounced_mail.direction', 'outgoing'), 'failed_mail')
+            ->whereRaw(self::mailTime('bounced_mail').' >= ('.$waitingSince->toSql().')', $waitingSince->getBindings());
+
         return $query->addSelect([
             'reply_waiting_since' => $waitingSince,
+            'reply_delivery_failed_at' => $deliveryFailed,
             'client_last_incoming_at' => self::clientIncoming('unanswered', null, 'MAX('.$time.')'),
             // An outgoing letter without recipients after the customer wrote: maybe answered, check by hand.
             'reply_unconfirmed_at' => $unconfirmed,
@@ -439,6 +459,9 @@ To:', 'wrote:', 'писал:', 'писала:', 'писали:', 'писал(а)
 
         if ($applies('not_marketplace')) {
             $query->whereRaw("LOWER(COALESCE(waiting_mail.from_email, '')) NOT LIKE ?", ['%'.self::MARKETPLACE_MAIL_DOMAIN]);
+        }
+        if ($applies('not_delivery_notice')) {
+            $query->whereNot(fn ($notice) => self::whereDeliveryNotice($notice, 'waiting_mail'));
         }
         if ($applies('not_classified')) {
             $query->whereNotExists(fn ($assessments) => $assessments->selectRaw('1')
@@ -487,10 +510,32 @@ To:', 'wrote:', 'писал:', 'писала:', 'писали:', 'писал(а)
                 ->where(fn ($customer) => $customer
                     ->whereRaw("LOWER($to) LIKE ".$quoted('waiting_mail.from_email'))
                     ->orWhereRaw("LOWER($cc) LIKE ".$quoted('waiting_mail.from_email'))
-                    ->orWhereRaw("LOWER($to) LIKE ".$quoted('crm_mail_threads.participant_email'))));
+                    ->orWhereRaw("LOWER($to) LIKE ".$quoted('crm_mail_threads.participant_email')))
+                // A letter that came back undelivered is no reply (reply_delivery_failed_at marks it).
+                ->whereNotExists(fn ($failed) => self::bouncesOf($failed, 'answer_mail')));
         }
 
         return $query;
+    }
+
+    /** Delivery notices that reply exactly to the outgoing letter $outgoing (In-Reply-To = its Message-ID). */
+    private static function bouncesOf($query, string $outgoing)
+    {
+        return self::whereDeliveryNotice($query->selectRaw('1')
+            ->from('crm_mail_messages as failed_mail')
+            ->whereColumn('failed_mail.thread_id', $outgoing.'.thread_id')
+            ->where('failed_mail.direction', 'incoming')
+            ->whereNotNull($outgoing.'.message_id')
+            ->whereColumn('failed_mail.in_reply_to', $outgoing.'.message_id'), 'failed_mail');
+    }
+
+    private static function whereDeliveryNotice($query, string $alias)
+    {
+        return $query->where(function ($senders) use ($alias): void {
+            foreach (self::DELIVERY_NOTICE_SENDERS as $pattern) {
+                $senders->orWhereRaw("LOWER(COALESCE($alias.from_email, '')) LIKE ?", [$pattern]);
+            }
+        });
     }
 
     /**

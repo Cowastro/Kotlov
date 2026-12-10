@@ -42,7 +42,11 @@ class CrmMailClientsAwaitingReplyReportCommand extends Command
         foreach ($candidates as $thread) {
             $row = $shown->get($thread->id);
             if ($row) {
-                $reason = $row->reply_unconfirmed_at ? 'unconfirmed_outgoing_without_recipients' : 'waiting';
+                $reason = match (true) {
+                    $row->reply_delivery_failed_at !== null => 'delivery_failed',
+                    $row->reply_unconfirmed_at !== null => 'unconfirmed_outgoing_without_recipients',
+                    default => 'waiting',
+                };
                 $counts['unconfirmed'] += $row->reply_unconfirmed_at ? 1 : 0;
                 $lastLetter = $row->client_last_incoming_at;
             } else {
