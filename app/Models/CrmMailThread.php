@@ -354,6 +354,7 @@ To:', 'wrote:', 'писал:', 'писала:', 'писали:', 'писал(а)
         'incoming' => 'no_incoming_in_window',
         'not_marketplace' => '21vek',
         'not_delivery_notice' => 'delivery_notice',
+        'not_auto_reply' => 'auto_reply',
         'not_classified' => 'classifier',
         'not_service_offer' => 'service_offer',
         'unanswered' => 'answered_to_client',
@@ -462,6 +463,13 @@ To:', 'wrote:', 'писал:', 'писала:', 'писали:', 'писал(а)
         }
         if ($applies('not_delivery_notice')) {
             $query->whereNot(fn ($notice) => self::whereDeliveryNotice($notice, 'waiting_mail'));
+        }
+        if ($applies('not_auto_reply')) {
+            // Flag stored by the IMAP sync from Auto-Submitted / X-Autoreply; older rows have none.
+            $flag = DB::connection()->getDriverName() === 'sqlite'
+                ? "json_extract(waiting_mail.metadata, '$.auto_reply')"
+                : "JSON_UNQUOTE(JSON_EXTRACT(waiting_mail.metadata, '$.auto_reply'))";
+            $query->whereRaw("COALESCE($flag, '') <> 'yes'");
         }
         if ($applies('not_classified')) {
             $query->whereNotExists(fn ($assessments) => $assessments->selectRaw('1')
