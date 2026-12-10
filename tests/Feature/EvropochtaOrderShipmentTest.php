@@ -35,6 +35,74 @@ class EvropochtaOrderShipmentTest extends TestCase
         Http::preventStrayRequests();
     }
 
+    public function test_onec_shipping_stage_without_tracking_can_open_registration_without_creating_anything(): void
+    {
+        $this->signIn();
+        $order = $this->order(['status' => 'shipped', 'onec_order_guid' => 'synthetic-order-guid',
+            'onec_posted' => true, 'onec_deleted' => false]);
+        $before = $order->fresh()->getRawOriginal();
+        Bus::fake();
+
+        Livewire::test(ViewOrder::class, ['record' => $order->id])
+            ->assertActionEnabled('prepareEvropochtaShipment')
+            ->assertActionEnabled('createEvropochtaShipment')
+            ->mountAction('createEvropochtaShipment')
+            ->assertActionMounted('createEvropochtaShipment')
+            ->assertActionDataSet(['receiver_phone_number' => '+375 (29) 123-45-67', 'receiver_name' => null, 'receiver_surname' => null])
+            ->unmountAction();
+
+        $this->assertSame($before, $order->fresh()->getRawOriginal());
+        Http::assertNothingSent();
+        Bus::assertNothingDispatched();
+    }
+
+    public function test_onec_shipping_stage_registers_once_only_after_explicit_confirmation(): void
+    {
+        $this->signIn();
+        Bus::fake();
+        $order = $this->order(['status' => 'shipped', 'onec_order_guid' => 'synthetic-order-guid',
+            'onec_posted' => true, 'onec_deleted' => false]);
+        Http::fake([self::API.'postal/create' => Http::response(['number' => self::TRACK])]);
+
+        Livewire::test(ViewOrder::class, ['record' => $order->id])
+            ->callAction('createEvropochtaShipment', $this->recipient() + ['label_format' => 'thermal', 'notify_receiver' => false])
+            ->assertHasNoActionErrors()
+            ->assertRedirect(route('admin.orders.evropochta-label', ['order' => $order, 'format' => 'thermal']));
+        $this->assertSame(self::TRACK, $order->fresh()->evropochta_tracking_number);
+        $this->assertSame('shipped', $order->fresh()->status);
+        $this->assertSame('117.50', $order->fresh()->total);
+        $this->assertSame(self::TRACK, app(EvropochtaOrderShipment::class)->create($order->fresh(), $this->recipient()));
+        Http::assertSentCount(1);
+        Bus::assertNotDispatched(SendEvropochtaTrackingSms::class);
+    }
+
+    public function test_onec_shipping_stage_still_requires_a_valid_parcel(): void
+    {
+        $order = $this->order(['status' => 'shipped', 'onec_order_guid' => 'synthetic-order-guid',
+            'onec_posted' => true, 'evropochta_quote' => null]);
+        $this->assertNotNull(app(EvropochtaOrderShipment::class)->unavailableReason($order));
+        Http::assertNothingSent();
+    }
+
+    public function test_shipping_exception_does_not_allow_unlinked_deleted_unposted_or_closed_orders(): void
+    {
+        $service = app(EvropochtaOrderShipment::class);
+        foreach ([
+            ['status' => 'shipped'],
+            ['status' => 'shipped', 'onec_order_guid' => 'synthetic', 'onec_posted' => false],
+            ['status' => 'shipped', 'onec_order_guid' => 'synthetic', 'onec_posted' => true, 'onec_deleted' => true],
+            ['status' => 'delivered', 'onec_order_guid' => 'synthetic', 'onec_posted' => true],
+            ['status' => 'cancelled', 'onec_order_guid' => 'synthetic', 'onec_posted' => true],
+            ['status' => 'completed', 'onec_order_guid' => 'synthetic', 'onec_posted' => true],
+        ] as $attributes) {
+            $order = $this->order($attributes);
+            $this->assertNotNull($service->preparationUnavailableReason($order));
+            $this->assertNotNull($service->unavailableReason($order));
+            $order->delete();
+        }
+        Http::assertNothingSent();
+    }
+
     public function test_recipient_can_differ_from_buyer_and_keep_the_buyers_phone_through_preparation_and_api(): void
     {
         $this->signIn();

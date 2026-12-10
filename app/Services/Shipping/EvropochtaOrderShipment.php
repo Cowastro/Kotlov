@@ -17,13 +17,22 @@ final class EvropochtaOrderShipment
 {
     public function __construct(private readonly Evropochta $carrier) {}
 
+    private function canRegisterAtCurrentStage(Order $order): bool
+    {
+        // 1C may advance the CRM stage before a carrier shipment is registered.
+        // Keep the existing parcel/payment/idempotency checks; never rewind the order.
+        return $order->status === 'processing'
+            || ($order->status === 'shipped' && filled($order->onec_order_guid)
+                && $order->onec_posted && ! $order->onec_deleted);
+    }
+
     public function preparationUnavailableReason(Order $order): ?string
     {
-        if ($order->status !== 'processing') {
+        if (! $this->canRegisterAtCurrentStage($order)) {
             return 'Сначала подтвердите заказ и передайте его в исполнение.';
         }
         if ($order->delivery_type !== EvropochtaCheckout::METHOD
-            || in_array($order->status, ['shipped', 'delivered', 'cancelled', 'completed'], true)
+            || in_array($order->status, ['delivered', 'cancelled', 'completed'], true)
             || filled($order->evropochta_tracking_number)) {
             return 'Подготовка доступна для заказа Европочты до оформления отправления.';
         }
@@ -135,10 +144,10 @@ final class EvropochtaOrderShipment
             return 'У заказа есть активная заявка Яндекс Доставки. Сначала подтвердите её отмену.';
         }
 
-        if ($order->status !== 'processing' && blank($order->evropochta_tracking_number)) {
+        if (! $this->canRegisterAtCurrentStage($order) && blank($order->evropochta_tracking_number)) {
             return 'Сначала подтвердите заказ и передайте его в исполнение.';
         }
-        if ($order->delivery_type !== EvropochtaCheckout::METHOD || in_array($order->status, ['cancelled', 'delivered'], true)) {
+        if ($order->delivery_type !== EvropochtaCheckout::METHOD || in_array($order->status, ['cancelled', 'delivered', 'completed'], true)) {
             return 'Этот заказ недоступен для оформления Европочтой.';
         }
         if (! $this->carrier->configured()) {
