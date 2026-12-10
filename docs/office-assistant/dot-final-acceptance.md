@@ -48,7 +48,7 @@ $watchers = @(Get-CimInstance Win32_Process -Filter "Name = 'python.exe'" | Wher
 if ($watchers.Count -ne 1) { throw 'Expected exactly one existing watch' }
 $watch = $watchers[0]
 $launcher = Get-CimInstance Win32_Process -Filter ("ProcessId = " + $watch.ParentProcessId)
-if ($launcher.Name -ne 'py.exe' -or $launcher.ExecutablePath -ne $launcherExe -or $launcher.CommandLine -notmatch 'kotlov_telegram\.py[" ]+watch\b') { throw 'Launcher identity changed' }
+if ($launcher.Name -ne 'py.exe' -or [IO.Path]::GetFullPath($launcher.ExecutablePath) -ne [IO.Path]::GetFullPath($launcherExe) -or $launcher.CommandLine -notmatch 'kotlov_telegram\.py[" ]+watch\b') { throw 'Launcher identity changed' }
 $watch | Select-Object ProcessId,ParentProcessId,ExecutablePath,CommandLine
 $launcher | Select-Object ProcessId,ParentProcessId,ExecutablePath,CommandLine
 ```
@@ -132,3 +132,16 @@ python -X utf8 tools/windows-telegram/check_collector_patch.py --collector D:/Ko
 
 
 Для будущего отдельного теста на копии (не запускать сейчас): согласованный новый тестовый план с точными ID/nonce/сроком и loopback-URL → реальное новое событие после подключения → проверка raw source и плана → авторизованный просмотр ровно оригинальной тестовой карточки → пять секций через штатную форму → чтением одна рекомендация/тот же владелец/пауза → повторное открытие того же результата. Производственный парсер не расширяется на произвольный localhost. Пока нового согласованного источника нет, выполнить разрешено только два раздельных fixture/UI-теста выше; полный сквозной результат остаётся открытым.
+
+
+## Фактическое переключение ПК, 10.12.2026
+
+После переданного точного согласия владельца на короткое обновление существующего сборщика и зелёного CI **b9d1e070a**, PHP 8.3 и 8.4 / run 48624120679, локальные тесты коллектора повторно пройдены. Выполнена описанная выше замена двух файлов кода и перезапуск одного прежнего watch. PR не сливался и сайт не выкатывался; рабочие ящики и пауза не менялись.
+
+Первый preflight безопасно остановился до остановки/копирования: строковое сравнение forward/backslash путей дало ложное несовпадение. Read-only диагностика подтвердила тот же launcher; сравнение исправлено нормализацией абсолютных путей. Это не обход identity guard: Name, executable, CommandLine, PID и CreationDate перепроверены.
+
+Фактические метрики: watch 41692 / launcher 41712 → watch **851872** / launcher **851164**, число watch=1. Перед остановкой offset **101606233**, строк **400**; после запуска и следующего штатного цикла offset тот же, строк 400, все прежние row hashes совпадают, группа прежняя. Изменения длины/mtime token.dpapi нет; содержимое токена не читалось. Source SHA `8fe3172b0e4d9c928bec37ed4163fd9fbbc3e94f06a7d481ac00c313c41cbb55`, module SHA `3606eb962784457b33a2324e2745fc2df02f1c94eb86f0a24798d0834b59a96d`. Контроль переключения занял 10,62 с; stderr пустой. Откат не потребовался, код для него сохранён; buffer/offset не восстанавливались.
+
+Новых постов не отправляли. После следующего штатного цикла **свежих строк с telegram_source пока 0**: готовность доверенного входящего ещё не подтверждена. Старая строка 402 не размечалась. DOT-2 state=waiting/result=NULL, пауза на копии=1. Текущий Dot не подключён к рабочим ящикам. Ожидается естественное новое событие; до его проверки #882 НЕ готов к включению и полный тест не объявлен завершённым.
+
+Исторические разделы выше помечают, что было только подготовлено; этот раздел фиксирует единственное последующее разрешённое исполнение на ПК. Откат, создание новых сообщений, изменения мониторинга Dot и подключение рабочих ящиков не исполнялись.
