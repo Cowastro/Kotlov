@@ -805,3 +805,8 @@ Schedule::command('queue:work supplier-mail --queue=supplier-mail --stop-when-em
 // Mail-intent pilot is off by default. Monitoring does not dispatch or reanalyse the backlog.
 Schedule::command('crm:mail-price-watch --notify')->hourly()->withoutOverlapping(10)
     ->when(fn (): bool => config('mail_intent.enabled') && config('mail_intent.price_alerts_enabled'));
+
+// Separate five-message trial only; never resumes dispatch or drains the general queue.
+Schedule::command('crm:assistant-pilot-autostart --run')
+    ->everyMinute()->withoutOverlapping(10)->runInBackground()
+    ->when(fn (): bool => config('office_assistant.pilot_autostart.enabled', false));

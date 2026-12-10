@@ -10,6 +10,7 @@ use App\Models\OfficeAssistantCase;
 use App\Models\User;
 use Illuminate\Database\QueryException;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Log;
 use RuntimeException;
 
 /** One non-renewable five-message trial. Only an explicit operator command consumes slots. */
@@ -33,6 +34,56 @@ final class FiveMessagePilot
 
             return DB::table('office_assistant_pilots')->where('id', 1)->first();
         }, 5);
+    }
+
+    /**
+     * Move the boundary of a prepared, still unused pilot to the newest existing message, so mail that
+     * piled up behind an old boundary is never taken. Only under the global pause, with 0 used slots and
+     * no slot rows, under the same pilot row lock as process(). The budget is not reset and nothing is
+     * processed. Without $apply it only reports what would change.
+     *
+     * @return array{applied: bool, state: string, old_after_message_id: int, new_after_message_id: int, skipped_messages: int}
+     */
+    public function moveBoundary(User $actor, bool $apply): array
+    {
+        $retries = 0;
+        while (true) {
+            try {
+                return DB::transaction(function () use ($actor, $apply) {
+                    $pilot = DB::table('office_assistant_pilots')->where('id', 1)->lockForUpdate()->first();
+                    $this->assertPaused($actor);
+                    if ($pilot->state !== 'prepared') {
+                        throw new RuntimeException('Границу можно сдвинуть только у подготовленного пилота (сейчас: '.$pilot->state.').');
+                    }
+                    if ((int) $pilot->used_count !== 0 || DB::table('office_assistant_pilot_entries')->where('pilot_id', 1)->exists()) {
+                        throw new RuntimeException('Пилот уже начал работу: граница не сдвигается.');
+                    }
+                    $old = (int) $pilot->after_message_id;
+                    $new = max($old, (int) CrmMailMessage::reorder()->orderByDesc('id')->lockForUpdate()->value('id'));
+                    $skipped = CrmMailMessage::whereIn('mailbox_id', json_decode($pilot->mailbox_ids, true) ?: [])->where('direction', 'incoming')
+                        ->where('id', '>', $old)->where('id', '<=', $new)->count();
+                    $result = ['applied' => false, 'state' => $pilot->state, 'old_after_message_id' => $old, 'new_after_message_id' => $new, 'skipped_messages' => $skipped];
+                    if (! $apply || $new === $old) {
+                        return $result;
+                    }
+                    $changed = DB::table('office_assistant_pilots')->where('id', 1)->where('state', 'prepared')->where('used_count', 0)
+                        ->where('after_message_id', $old)->whereNotExists(DB::table('office_assistant_pilot_entries')->select(DB::raw(1))->where('pilot_id', 1))
+                        ->update(['after_message_id' => $new, 'started_at' => now(), 'updated_at' => now()]);
+                    if ($changed !== 1) {
+                        throw new RuntimeException('Состояние пилота изменилось; граница не сдвинута.');
+                    }
+                    Log::info('office_assistant.pilot_boundary_moved', ['actor_id' => $actor->id, 'old_after_message_id' => $old, 'new_after_message_id' => $new, 'skipped_messages' => $skipped]);
+
+                    return ['applied' => true] + $result;
+                }, 5);
+            } catch (QueryException $e) {
+                // Same transient lock conflicts as process(): retry after rollback, nothing was written.
+                if (! in_array((int) ($e->errorInfo[1] ?? 0), [5, 6, 1205, 1213], true) || ++$retries > 5) {
+                    throw $e;
+                }
+                usleep(random_int(20000, 80000) * $retries);
+            }
+        }
     }
 
     public function process(User $actor): int
@@ -71,7 +122,14 @@ final class FiveMessagePilot
             $ids = array_values(array_intersect(json_decode($pilot->mailbox_ids, true), $this->mailboxes($actor)));
             $message = CrmMailMessage::whereIn('mailbox_id', $ids)->where('direction', 'incoming')
                 ->where('id', '>', $pilot->after_message_id)->where('received_at', '>=', $pilot->started_at)->where('created_at', '>=', $pilot->started_at)
-                ->whereNotIn('id', DB::table('office_assistant_pilot_entries')->select('message_id'))->reorder()->orderBy('id')->lockForUpdate()->first();
+                ->whereNotIn('id', DB::table('office_assistant_pilot_entries')->select('message_id'))
+                // Marketplace notifications are not client mail: never analysed and never charged to the budget.
+                // Exact domain or its subdomains only: a foreign domain merely ending in "21vek.by" stays in scope.
+                ->where(fn ($q) => $q->whereNull('from_email')->orWhereRaw(
+                    'LOWER(TRIM(from_email)) NOT LIKE ? AND LOWER(TRIM(from_email)) NOT LIKE ?',
+                    ['%@'.CrmMailThread::MARKETPLACE_MAIL_DOMAIN, '%.'.CrmMailThread::MARKETPLACE_MAIL_DOMAIN],
+                ))
+                ->reorder()->orderBy('id')->lockForUpdate()->first();
             if (! $message) {
                 return false;
             }

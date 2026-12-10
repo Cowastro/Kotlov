@@ -21,6 +21,7 @@ use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Facades\Notification;
 use Illuminate\Support\Facades\Queue;
 use Illuminate\Support\Facades\Storage;
+use PHPUnit\Framework\Attributes\DataProvider;
 use Tests\TestCase;
 
 class AssistantSelectedPreviewTest extends TestCase
@@ -232,6 +233,54 @@ class AssistantSelectedPreviewTest extends TestCase
         $this->assertStringContainsString('CALEFFI 626', $row['draft']['body']);
         $this->assertStringNotContainsString('в наличии', $row['draft']['body']);
         $this->assertSame([], $row['review']['offers']);
+    }
+
+    public static function outlookListMarkers(): array
+    {
+        return ['plain' => ['', false], 'production_list_without_space' => ['-', true], 'production_list_with_space' => ['- ', true]];
+    }
+
+    #[DataProvider('outlookListMarkers')]
+    public function test_outlook_utf8_body_with_stale_koi8r_meta_prepares_exact_one_relay_question(string $marker, bool $production): void
+    {
+        if ($production) {
+            $this->app->instance('env', 'production');
+        }
+        $html = <<<'HTML'
+<html xmlns:o="urn:schemas-microsoft-com:office:office"><head>
+<meta http-equiv="Content-Type" content="text/html; charset=koi8-r">
+<style><!-- p.MsoNormal { margin:0; } --></style>
+<!--[if gte mso 9]><xml><o:OfficeDocumentSettings><o:AllowPNG/></o:OfficeDocumentSettings></xml><![endif]-->
+</head><body><div class="WordSection1">
+<p class="MsoNormal">Добрый день!<o:p></o:p></p>
+<p class="MsoNormal">Прошу рассмотреть возможность поставки в адрес ОАО &lt;ПОКУПАТЕЛЬ&gt;:<o:p></o:p></p>
+<p class="MsoNormal"><span>Реле потока CALEFFI 626 в количестве 1 шт.</span><o:p></o:p></p>
+<p class="MsoNormal">&nbsp;<o:p></o:p></p>
+<p class="MsoNormal">С уважением,<o:p></o:p></p>
+<p class="MsoNormal">Контакт покупателя PRIVATE BUYER<br><a href="mailto:buyer@example.test">buyer@example.test</a></p>
+</div></body></html>
+HTML;
+        $html = str_replace('<span>Реле потока', '<span>'.$marker.'Реле потока', $html);
+        $text = "Добрый день!\n\nПрошу рассмотреть возможность поставки в адрес ОАО <ПОКУПАТЕЛЬ>:\n\n{$marker}Реле потока CALEFFI 626 в количестве 1 шт.\n\nС уважением,\nPRIVATE BUYER buyer@example.test";
+        $message = $this->incoming($text, [], ['html_body' => $html]);
+        $row = $this->preview([$message->thread_id])['items'][0];
+        $this->assertSame('preview', $row['state']);
+        $this->assertSame("Здравствуйте!\nДля подбора 1 шт. «Реле потока CALEFFI 626» уточните полный артикул и размер/тип присоединения (либо пришлите фото маркировки), чтобы выбрать подходящий вариант.\n\nОтдел продаж KOTLOV.BY", $row['draft']['body']);
+        $this->assertSame(['name' => 'Реле потока CALEFFI 626', 'quantity' => 1], $row['review']['requested_description']);
+        $this->assertSame('customer_mail', $row['draft']['kind']);
+        $this->assertSame([], $row['review']['offers']);
+        $this->assertStringNotContainsString('PRIVATE', $row['draft']['body']);
+        $this->assertStringNotContainsString('buyer@example.test', $row['draft']['body']);
+        $this->assertStringNotContainsString('в наличии', $row['draft']['body']);
+    }
+
+    public function test_outlook_charset_fix_does_not_promote_a_quoted_client_request_in_new_marketing(): void
+    {
+        $html = '<html><head><meta charset="koi8-r"></head><body><p>Предлагаем оборудование по акции!</p><blockquote><p>Прошу рассмотреть возможность поставки в адрес покупателя:</p><p>-Реле потока CALEFFI 626 в количестве 99 шт.</p></blockquote></body></html>';
+        $message = $this->incoming('Unused MIME text', [], ['html_body' => $html]);
+        $row = $this->preview([$message->thread_id])['items'][0];
+        $this->assertSame('skipped', $row['state']);
+        $this->assertNull($row['draft']);
     }
 
     public function test_terse_product_in_supplier_price_or_only_in_quote_is_not_a_new_request(): void
