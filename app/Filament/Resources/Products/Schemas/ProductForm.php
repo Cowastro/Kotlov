@@ -11,7 +11,9 @@ use App\Models\Supplier;
 use App\Services\ProductVariantSelector;
 use App\Services\Shipping\EvropochtaCheckout;
 use App\Support\AdminPhoneLinks;
+use App\Support\VideoEmbed;
 use Carbon\Carbon;
+use Filament\Forms\Components\DateTimePicker;
 use Filament\Forms\Components\FileUpload;
 use Filament\Forms\Components\KeyValue;
 use Filament\Forms\Components\Placeholder;
@@ -152,7 +154,32 @@ class ProductForm
                                                     ->label('Новинка'),
 
                                                 Toggle::make('is_sale')
-                                                    ->label('Акция'),
+                                                    ->label('Акция')
+                                                    ->live(),
+
+                                                // The «Распродажа» section (/rasprodazha): composition is managed here, per card.
+                                                Select::make('sale_campaign')
+                                                    ->label('Раздел акции')
+                                                    ->options(function (?Product $record): array {
+                                                        $options = [Product::SALE_CLEARANCE => 'Распродажа (/rasprodazha)'];
+                                                        // A supplier campaign set by its command stays as it is.
+                                                        if (filled($record?->sale_campaign) && $record->sale_campaign !== Product::SALE_CLEARANCE) {
+                                                            $options[$record->sale_campaign] = 'Акция поставщика: '.$record->sale_campaign;
+                                                        }
+
+                                                        return $options;
+                                                    })
+                                                    ->placeholder('Без раздела')
+                                                    ->helperText('«Распродажа» — карточка попадёт на страницу /rasprodazha, когда включены «Акция» и «Активен». Зачёркнутая «Старая цена» — только если была реальная прежняя розница.')
+                                                    ->visible(fn (callable $get): bool => (bool) $get('is_sale'))
+                                                    ->columnSpanFull(),
+
+                                                DateTimePicker::make('sale_ends_at')
+                                                    ->label('Акция до (необязательно)')
+                                                    ->helperText('Для распродажи можно не указывать: позиция висит до снятия. После даты цена вернётся к «Старой цене», если она задана.')
+                                                    ->visible(fn (callable $get): bool => (bool) $get('is_sale'))
+                                                    ->seconds(false)
+                                                    ->columnSpanFull(),
 
                                                 Toggle::make('is_archived')
                                                     ->label('Архивный (снят с продажи)')
@@ -334,7 +361,7 @@ class ProductForm
                                             ->rows(2)
                                             ->placeholder('https://www.youtube.com/watch?v=… или код <iframe …>')
                                             ->helperText('Ссылка YouTube, Rutube, Vimeo или код «Встроить» с YouTube — ролик появится под описанием и во вкладке «Видео».')
-                                            ->dehydrateStateUsing(fn (?string $state): ?string => \App\Support\VideoEmbed::normalize($state)),
+                                            ->dehydrateStateUsing(fn (?string $state): ?string => VideoEmbed::normalize($state)),
                                     ]),
 
                                 // ── Фотографии ────────────────────────────────────────────────

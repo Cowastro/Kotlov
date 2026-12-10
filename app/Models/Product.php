@@ -26,6 +26,12 @@ class Product extends Model
 
     public const AVAILABILITY_OUT_OF_STOCK = 'out_of_stock';
 
+    /**
+     * The «Распродажа» section (/rasprodazha): a product with is_sale and this sale_campaign, managed in the admin.
+     * No end date is needed (until sold out); a crossed-out price only when a real previous price is set.
+     */
+    public const SALE_CLEARANCE = 'rasprodazha';
+
     public const PUBLIC_SALE_SLUGS = [
         'pelletnaya-gorelka-kotlov-xo-ceramic-pro-100-kvt',
         'pelletnaya-gorelka-kotlov-xo-evo-18-kvt-eb140',
@@ -530,7 +536,20 @@ class Product extends Model
 
     public function isPublicSale(): bool
     {
-        return $this->is_sale && (in_array($this->slug, self::PUBLIC_SALE_SLUGS, true) || $this->hasActiveSaleCampaign());
+        return $this->is_sale && (in_array($this->slug, self::PUBLIC_SALE_SLUGS, true) || $this->hasActiveSaleCampaign() || $this->isClearance());
+    }
+
+    /** In the «Распродажа» section now: marked for it and its optional end date has not passed. */
+    public function isClearance(): bool
+    {
+        return (bool) $this->is_sale && $this->sale_campaign === self::SALE_CLEARANCE
+            && ($this->sale_ends_at === null || $this->sale_ends_at->isFuture());
+    }
+
+    public function scopeClearance($query)
+    {
+        return $query->where('sale_campaign', self::SALE_CLEARANCE)->where('is_sale', true)
+            ->where(fn ($q) => $q->whereNull('sale_ends_at')->orWhere('sale_ends_at', '>', now()));
     }
 
     /** A supplier promotion with an end date (see ApplyEcokaminOctoberSaleCommand). */
