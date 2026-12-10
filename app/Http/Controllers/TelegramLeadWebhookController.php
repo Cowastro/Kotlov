@@ -4,6 +4,7 @@ namespace App\Http\Controllers;
 
 use App\Models\LeadChannel;
 use App\Services\LeadInbox;
+use App\Support\TelegramStartCommand;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 
@@ -25,6 +26,10 @@ class TelegramLeadWebhookController extends Controller
         $chatId = trim((string) data_get($message, 'chat.id'));
         $messageId = trim((string) ($message['message_id'] ?? ''));
         abort_unless(ctype_digit($chatId) && ctype_digit($messageId), 422);
+
+        if (TelegramStartCommand::matches((string) ($message['text'] ?? ''))) {
+            return response()->json(['ok' => true, 'processed' => false]);
+        }
 
         $result = $inbox->receive(
             $channel,

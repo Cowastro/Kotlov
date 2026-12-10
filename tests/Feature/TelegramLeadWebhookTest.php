@@ -22,6 +22,60 @@ class TelegramLeadWebhookTest extends TestCase
         ]);
     }
 
+    public function test_start_commands_do_not_create_or_reopen_leads(): void
+    {
+        foreach (['/start', '/start@KotlovBot campaign-1'] as $text) {
+            $this->postJson('/integrations/telegram/leads', [
+                'message' => $this->message(['text' => $text]),
+            ], $this->headers())->assertOk()->assertJson(['processed' => false]);
+        }
+        $this->assertDatabaseCount('contact_requests', 0);
+
+        $lead = ContactRequest::query()->create([
+            'name' => 'Telegram', 'source' => 'telegram_channel', 'status' => 'new',
+            'external_source' => 'telegram_bot', 'external_id' => 'chat:700',
+            'message' => '/start', 'archived_at' => now(), 'needs_attention' => false,
+        ]);
+
+        $this->postJson('/integrations/telegram/leads', [
+            'message' => $this->message(['message_id' => 2, 'text' => '/start']),
+        ], $this->headers())->assertOk()->assertJson(['processed' => false]);
+        $this->assertNotNull($lead->fresh()->archived_at);
+        $this->assertFalse($lead->fresh()->needs_attention);
+
+        $this->postJson('/integrations/telegram/leads', [
+            'message' => $this->message(['message_id' => 3, 'photo' => [['file_id' => 'test-photo']]]),
+        ], $this->headers())->assertOk()->assertJson(['processed' => true]);
+        $this->assertNull($lead->fresh()->archived_at);
+        $this->assertTrue($lead->fresh()->needs_attention);
+    }
+
+    public function test_archive_command_preserves_customer_messages_and_manager_replies(): void
+    {
+        $leadData = [
+            'name' => 'Telegram', 'source' => 'telegram_channel', 'status' => 'new',
+            'external_source' => 'telegram_bot', 'needs_attention' => true,
+        ];
+        $start = ContactRequest::query()->create($leadData + ['external_id' => 'chat:1', 'message' => "/start\n\n/start link"]);
+        $question = ContactRequest::query()->create($leadData + ['external_id' => 'chat:2', 'message' => "/start\n\nЕсть в наличии?"]);
+        $reply = ContactRequest::query()->create($leadData + ['external_id' => 'chat:3', 'message' => '/start']);
+        $reply->leadMessages()->create(['direction' => 'outgoing', 'state' => 'sent', 'body' => 'Чем помочь?']);
+        $photo = ContactRequest::query()->create($leadData + ['external_id' => 'chat:4', 'message' => '/start']);
+        $photo->leadMessages()->create(['direction' => 'incoming', 'state' => 'received', 'body' => '[Фотография]']);
+
+        $this->artisan('inbox:archive-telegram-start')->expectsOutput('metric.telegram_start.matched=1')->assertSuccessful();
+        $this->assertNull($start->fresh()->archived_at);
+        $this->artisan('inbox:archive-telegram-start --apply')->expectsOutput('metric.telegram_start.archived=1')->assertSuccessful();
+        $this->assertNotNull($start->fresh()->archived_at);
+        $this->assertFalse($start->fresh()->needs_attention);
+        $this->assertSame("/start\n\n/start link", $start->fresh()->message);
+        foreach ([$question, $reply, $photo] as $protectedLead) {
+            $this->assertNull($protectedLead->fresh()->archived_at);
+            $this->assertTrue($protectedLead->fresh()->needs_attention);
+        }
+        $this->artisan('inbox:archive-telegram-start')->expectsOutput('metric.telegram_start.matched=0')->assertSuccessful();
+    }
+
     public function test_private_customer_message_creates_a_direct_telegram_lead(): void
     {
         $response = $this->postJson('/integrations/telegram/leads', [
