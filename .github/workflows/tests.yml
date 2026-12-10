@@ -74,3 +74,6 @@ jobs:
 
       - name: Test cart navigation saves
         run: node --test tests/JavaScript/cart-workspace.test.cjs tests/JavaScript/supplier-order-rules.test.cjs tests/JavaScript/selection-client-pricing.test.cjs
+
+      - name: Test existing Telegram collector provenance adapter (no network)
+        run: python3 -m unittest discover -s tools/windows-telegram -p 'test_*.py' -v
