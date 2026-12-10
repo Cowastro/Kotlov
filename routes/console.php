@@ -796,11 +796,11 @@ Schedule::command('queue:work --queue=office-assistant --stop-when-empty --max-t
     ->everyMinute()->withoutOverlapping(3)->runInBackground()
     ->when(fn (): bool => config('office_assistant.enabled', false) && app(AssistantOwnership::class)->running());
 
-// The assistant's Чистый берег import from mail: off unless CRM_MAIL_BEREG_STOCK_IMPORT; held by the global pause.
+// The Чистый берег import from mail: off unless CRM_BEREG_MAIL_IMPORT; apart from the assistant's global pause.
 // Own connection (retry_after 2400 s > --timeout 1800 s); the mutex outlives one import.
 Schedule::command('queue:work supplier-mail --queue=supplier-mail --stop-when-empty --max-time=50 --timeout=1800')
     ->everyMinute()->withoutOverlapping(40)->runInBackground()
-    ->when(fn (): bool => BeregMailStockImport::enabled() && app(AssistantOwnership::class)->running());
+    ->when(fn (): bool => BeregMailStockImport::enabled());
 
 // Mail-intent pilot is off by default. Monitoring does not dispatch or reanalyse the backlog.
 Schedule::command('crm:mail-price-watch --notify')->hourly()->withoutOverlapping(10)

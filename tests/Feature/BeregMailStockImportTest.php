@@ -5,15 +5,18 @@ namespace Tests\Feature;
 use App\Console\Commands\SyncChistyBeregCommand;
 use App\Jobs\Suppliers\ApplyBeregMailStock;
 use App\Models\Category;
+use App\Models\CrmCounterparty;
 use App\Models\CrmMailAssessment;
 use App\Models\CrmMailbox;
 use App\Models\CrmMailMessage;
 use App\Models\CrmMailThread;
+use App\Models\OfficeAssistantCase;
 use App\Models\Product;
 use App\Models\Supplier;
 use App\Models\SupplierMailProfile;
 use App\Models\SupplierProduct;
 use App\Models\SupplierSyncRun;
+use App\Services\CrmMail\ImapMailboxSynchronizer;
 use App\Services\OfficeAssistant\MailMeaning;
 use App\Services\Suppliers\BeregMailStockImport;
 use App\Services\Suppliers\ChistyBeregPriceList;
@@ -33,6 +36,7 @@ use Symfony\Component\Console\Input\ArrayInput;
 use Symfony\Component\Console\Input\InputDefinition;
 use Symfony\Component\Console\Input\InputOption;
 use Symfony\Component\Console\Output\BufferedOutput;
+use Tests\Support\FakeImap;
 use Tests\TestCase;
 
 /** From the letter to the journal: the assistant hands the daily XLS to the standard import. */
@@ -106,10 +110,11 @@ class BeregMailStockImportTest extends TestCase
             'metadata' => ['attachments' => [['name' => $name, 'path' => $path, 'mime_type' => 'application/vnd.ms-excel', 'size' => strlen($bytes), 'stored' => true, 'error' => null]]]]);
     }
 
-    /** The existing ingest step records the meaning; the queued job then runs on the assistant queue. */
+    /** The ingest records the meaning and queues the letter on «supplier-mail»; the queued job then runs. */
     private function receive(CrmMailMessage $message): array
     {
         app(MailMeaning::class)->record($message);
+        $this->assertTrue(app(BeregMailStockImport::class)->queue($message));
         Queue::assertPushedOn(ApplyBeregMailStock::QUEUE, ApplyBeregMailStock::class, fn ($job) => $job->messageId === $message->id);
         (new ApplyBeregMailStock($message->id))->handle(app(BeregMailStockImport::class));
 
@@ -210,6 +215,7 @@ class BeregMailStockImportTest extends TestCase
             }
         }
         // A sender outside the profile is not even queued; nothing was imported for any of them.
+        $this->assertFalse(app(BeregMailStockImport::class)->queue($cases['sender'][0]));
         Queue::assertNotPushed(ApplyBeregMailStock::class, fn ($job) => $job->messageId === $cases['sender'][0]->id);
         $this->assertSame(1, $this->runs());
         $this->assertSame([], $this->stock());
@@ -254,6 +260,7 @@ class BeregMailStockImportTest extends TestCase
         config(['mail_intent.bereg_stock_import' => false]);
         $off = $this->letter($this->workbook(['00142022' => 3], '2026-12-09 04:00:00'), 'Остатки и цены Чистого берега на 09122026.xls');
         app(MailMeaning::class)->record($off);
+        $this->assertFalse(app(BeregMailStockImport::class)->queue($off));
         Queue::assertNotPushed(ApplyBeregMailStock::class, fn ($job) => $job->messageId === $off->id);
         $this->assertSame(['state' => 'disabled'], app(BeregMailStockImport::class)->run($off));
     }
@@ -408,7 +415,7 @@ class BeregMailStockImportTest extends TestCase
         return $path;
     }
 
-    public function test_job_runs_on_its_own_connection_longer_than_the_import_and_respects_the_global_pause(): void
+    public function test_job_runs_on_its_own_connection_longer_than_the_import_and_is_not_held_by_the_global_pause(): void
     {
         $job = new ApplyBeregMailStock(1);
         $this->assertSame('supplier-mail', $job->connection);
@@ -420,16 +427,8 @@ class BeregMailStockImportTest extends TestCase
         app(MailMeaning::class)->record($message);
         $pilot = (array) DB::table('office_assistant_pilots')->where('id', 1)->first();
 
-        // Paused assistant: the job waits, nothing is imported, the pause stays.
+        // Paused assistant, another run holds the lock: released, not an exception; the pause stays.
         DB::table('office_assistant_controls')->where('id', 1)->update(['paused' => true]);
-        $job = (new ApplyBeregMailStock($message->id))->withFakeQueueInteractions();
-        $job->handle(app(BeregMailStockImport::class));
-        $job->assertReleased(ApplyBeregMailStock::RETRY_SECONDS);
-        $this->assertSame(1, $this->runs());
-        $this->assertTrue((bool) DB::table('office_assistant_controls')->where('id', 1)->value('paused'));
-
-        // Resumed but another run holds the lock: released again, not an exception.
-        DB::table('office_assistant_controls')->where('id', 1)->update(['paused' => false]);
         $lock = Cache::lock(SyncChistyBeregCommand::APPLY_LOCK, 600);
         $lock->get();
         $job = (new ApplyBeregMailStock($message->id))->withFakeQueueInteractions();
@@ -438,13 +437,13 @@ class BeregMailStockImportTest extends TestCase
         $this->assertFalse((bool) CrmMailAssessment::query()->where('message_id', $message->id)->value('action_required'));
         $lock->release();
 
-        // Free: applied once; the pilot's five-letter limit and the pause are untouched.
+        // Free, still paused: applied once; the pilot's five-letter limit and the pause are untouched.
         $job = (new ApplyBeregMailStock($message->id))->withFakeQueueInteractions();
         $job->handle(app(BeregMailStockImport::class));
         $job->assertNotReleased();
         $this->assertSame('applied', CrmMailAssessment::query()->where('message_id', $message->id)->firstOrFail()->payload['stock_import']['state']);
         $this->assertEquals($pilot, (array) DB::table('office_assistant_pilots')->where('id', 1)->first());
-        $this->assertFalse((bool) DB::table('office_assistant_controls')->where('id', 1)->value('paused'));
+        $this->assertTrue((bool) DB::table('office_assistant_controls')->where('id', 1)->value('paused'));
         $this->assertGreaterThan(now()->addHours(5), $job->retryUntil());
 
         // Gave up (crash or busy past retryUntil): a person gets it.
@@ -452,6 +451,99 @@ class BeregMailStockImportTest extends TestCase
         app(MailMeaning::class)->record($other);
         (new ApplyBeregMailStock($other->id))->failed(new \RuntimeException('timeout'));
         $this->assertTrue((bool) CrmMailAssessment::query()->where('message_id', $other->id)->value('action_required'));
+    }
+
+    /**
+     * The whole path from the mailbox while the assistant is paused and the classifier is off (as on the live site):
+     * the letter is stored once, queued once on «supplier-mail» and applied once by the standard import; no assistant
+     * case, no classifier assessment, no lead and no «customer waiting» thread. A repeated, an older and a truncated
+     * file arrive the same way and change nothing.
+     */
+    public function test_paused_assistant_still_imports_the_supplier_letter_once_from_imap_and_starts_no_customer_work(): void
+    {
+        require_once base_path('tests/Support/FakeImap.php');
+        FakeImap::reset();
+        config(['mail_intent.enabled' => false, 'office_assistant.mailbox_ids' => [$this->box->id], 'office_assistant.start_at' => '2026-01-01']);
+        DB::table('office_assistant_controls')->where('id', 1)->update(['paused' => true]);
+        $this->box->forceFill(['imap_host' => 'imap.fake-mailbox.invalid', 'imap_port' => 993, 'imap_encryption' => 'ssl', 'imap_folder' => 'INBOX',
+            'password' => 'fake-imap-fixture', 'create_leads' => true])->save();
+        $pilot = (array) DB::table('office_assistant_pilots')->where('id', 1)->first();
+        $leads = CrmCounterparty::query()->count();
+        $sync = function (): void {
+            app(ImapMailboxSynchronizer::class)->sync($this->box->fresh());
+            $this->assertGreaterThan(0, FakeImap::$opened, 'sync() must use the IMAP stub, not a real connection');
+        };
+        $handled = [];
+        $work = function () use (&$handled): array {
+            $results = [];
+            foreach (Queue::pushed(ApplyBeregMailStock::class) as $job) {
+                if (in_array($job->messageId, $handled, true)) {
+                    continue;
+                }
+                $handled[] = $job->messageId;
+                $this->assertSame([ApplyBeregMailStock::CONNECTION, ApplyBeregMailStock::QUEUE], [$job->connection, $job->queue]);
+                $job = $job->withFakeQueueInteractions();
+                $job->handle(app(BeregMailStockImport::class));
+                $job->assertNotReleased();
+                $results[] = CrmMailMessage::query()->findOrFail($job->messageId)->metadata['stock_import'];
+            }
+
+            return $results;
+        };
+        $name = 'Остатки и цены Чистого берега на 09122026.xls';
+        $full = $this->workbook($this->articles(), '2026-12-09 03:28:00');
+
+        // The daily letter and a customer letter in the same run.
+        FakeImap::add(1, 'ex@bereg.by', 'Остатки', 'Остатки и цены во вложении.', now()->subMinutes(5), attachments: [[$name, $full]]);
+        FakeImap::add(2, 'client@example.com', 'Нужен котёл', 'Подберите котёл на 20 кВт.', now()->subMinutes(4));
+        $sync();
+        $letter = CrmMailMessage::query()->where('imap_uid', 1)->sole();
+        $this->assertSame($full, Storage::disk('local')->get($letter->metadata['attachments'][0]['path']), 'the original bytes are stored');
+        Queue::assertPushed(ApplyBeregMailStock::class, 1);
+        $this->assertSame([ApplyBeregMailStock::class], array_keys(Queue::pushedJobs()), 'no assistant, classifier or notification job');
+
+        // The same mailbox read again: the stored letter is not queued a second time.
+        $sync();
+        Queue::assertPushed(ApplyBeregMailStock::class, 1);
+
+        [$result] = $work();
+        $this->assertSame('applied', $result['state']);
+        $this->assertSame(40, $result['processed']);
+        $this->assertSame(2, $this->runs(), 'one journal run for the letter next to the confirmed one');
+        $this->assertSame(['ai_order_manager', $letter->id], [SupplierSyncRun::query()->findOrFail($result['run_id'])->context['actor'], SupplierSyncRun::query()->findOrFail($result['run_id'])->context['mail_message_id']]);
+        $this->assertSame(40, SupplierProduct::query()->where('supplier_id', $this->supplier->id)->count());
+        $offers = $this->offers();
+
+        // A retried job for the same letter imports nothing.
+        $this->assertArrayHasKey('repeat_of_run_id', app(BeregMailStockImport::class)->run($letter));
+        $this->assertSame(2, $this->runs());
+
+        // Customer work stayed asleep: no assessment, no assistant case, no lead from the supplier, not «waiting for an answer».
+        $this->assertSame(0, CrmMailAssessment::query()->count());
+        $this->assertSame(0, OfficeAssistantCase::query()->count());
+        $this->assertSame($leads + 1, CrmCounterparty::query()->count(), 'a lead for the customer only');
+        $thread = $letter->thread->fresh();
+        $this->assertNull($thread->crm_counterparty_id);
+        $this->assertNull($thread->sales_stage);
+        $this->assertSame('new', $thread->status);
+        // The customer letter is handled exactly as before.
+        $customer = CrmMailMessage::query()->where('imap_uid', 2)->sole()->thread;
+        $this->assertNotNull($customer->sales_stage, 'the customer letter opens a sale as before');
+        $this->assertNotNull($customer->crm_counterparty_id);
+        $this->assertTrue((bool) DB::table('office_assistant_controls')->where('id', 1)->value('paused'));
+        $this->assertEquals($pilot, (array) DB::table('office_assistant_pilots')->where('id', 1)->first());
+
+        // The same file in a new letter, an older file and a truncated file: queued, none applied.
+        Carbon::setTestNow('2026-12-09 07:00:00');
+        FakeImap::add(3, 'ex@bereg.by', 'Остатки (повтор)', '', now()->subMinutes(9), attachments: [[$name, $full]]);
+        FakeImap::add(4, 'ex@bereg.by', 'Остатки', '', now()->subMinutes(8), attachments: [['Остатки и цены Чистого берега на 08122026.xls', $this->workbook($this->articles(), '2026-12-08 03:28:00')]]);
+        FakeImap::add(5, 'ex@bereg.by', 'Остатки', '', now()->subMinutes(7), attachments: [[$name, $this->workbook(array_slice($this->articles(), 0, 10, true), '2026-12-09 06:28:00', ['00140001' => 99.9])]]);
+        $sync();
+        Queue::assertPushed(ApplyBeregMailStock::class, 4);
+        $states = array_map(fn (array $r): array => [$r['state'], $r['exception']], $work());
+        $this->assertSame([['already_applied', false], ['skipped', true], ['incomplete', true]], $states);
+        $this->assertSame($offers, $this->offers(), 'neither stock nor prices changed');
+        $this->assertSame(0, CrmMailAssessment::query()->count());
     }
 
     public function test_pilot_preview_does_not_queue_the_import(): void
