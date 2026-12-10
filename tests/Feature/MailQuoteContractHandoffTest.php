@@ -26,6 +26,7 @@ use Illuminate\Support\Facades\Queue;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Validation\ValidationException;
 use Livewire\Livewire;
+use PHPUnit\Framework\Attributes\DataProvider;
 use Symfony\Component\HttpKernel\Exception\HttpException;
 use Tests\TestCase;
 
@@ -155,17 +156,22 @@ class MailQuoteContractHandoffTest extends TestCase
         $this->assertDatabaseCount('commercial_documents', 0);
     }
 
-    public function test_standard_contract_action_requires_review_and_generates_exact_saved_rows_only_after_explicit_action(): void
+    public static function contractDocumentTypes(): array
+    {
+        return [['quote'], ['invoice']];
+    }
+
+    #[DataProvider('contractDocumentTypes')]
+    public function test_standard_contract_action_requires_review_and_generates_exact_saved_rows_only_after_explicit_action(string $type): void
     {
         $source = app(MailQuoteHandoff::class)->prepare($this->thread);
         $source['items'] = array_map(fn ($row) => array_replace($row, ['vat_rate' => 20]), $source['items']);
-        app(MailQuoteHandoff::class)->stage($this->thread, $source + ['reviewed' => true]);
-        Livewire::withQueryParams(['mail_thread' => $this->thread->id])->test(CreateCommercialDocument::class)
+        app(MailQuoteHandoff::class)->stage($this->thread, $source + ['reviewed' => true], $type);
+        Livewire::withQueryParams(['mail_thread' => $this->thread->id, 'mail_document_type' => $type])->test(CreateCommercialDocument::class)
             ->fillForm(['client_name' => 'Покупатель', 'client_company' => 'Тестовый покупатель', 'client_email' => 'buyer@example.test'])
             ->call('create')->assertHasNoFormErrors();
         $quote = CommercialDocument::sole();
         $view = Livewire::test(ViewCommercialDocument::class, ['record' => $quote->id])
-            ->assertActionVisible('convert')
             ->assertActionHasUrl('open_mail_thread', CrmMailThreadResource::getUrl('view', ['record' => $this->thread]))
             ->mountAction('create_contract');
         $this->assertDatabaseCount('commercial_contracts', 0);
@@ -215,6 +221,7 @@ class MailQuoteContractHandoffTest extends TestCase
             ->callAction('convert')->assertHasNoActionErrors();
         $invoice = CommercialDocument::where('type', 'invoice')->sole();
         $this->assertSame($quote->id, $invoice->source_document_id);
+        $this->assertSame($invoice->id, app(MailQuoteHandoff::class)->linkedDocument($this->thread, 'invoice')->id);
         $this->assertEquals(186.43, $invoice->total);
         $this->assertSame(['AFRISO 63802', 'Electrolux ETB-16'], $invoice->items->pluck('name')->all());
         $this->assertSame([$invoice->id, $quote->id], app(MailQuoteHandoff::class)->linkedDocuments($this->thread)->pluck('id')->all());
@@ -225,6 +232,64 @@ class MailQuoteContractHandoffTest extends TestCase
         $this->assertDatabaseCount('crm_mail_messages', 2);
         Mail::assertNothingSent();
         Mail::assertNothingQueued();
+    }
+
+    public function test_confirmed_text_offer_can_go_directly_to_invoice_without_intermediate_quote_or_sending(): void
+    {
+        $this->thread->messages()->where('direction', 'outgoing')->firstOrFail()->update(['text_body' => "1. Термометр AFRISO BITh 63, 0–120 °C, арт. 63802, 1 шт. — 46,43 BYN.\n2. Механический терморегулятор Electrolux ETB-16, 16 А, с датчиком пола в комплекте, 1 шт. — 140,00 BYN.\nИтого: 186,43 BYN."]);
+        $source = app(MailQuoteHandoff::class)->prepare($this->thread);
+        $source['items'] = array_map(fn ($row) => array_replace($row, ['vat_rate' => 20]), $source['items']);
+        $source['reviewed'] = true;
+        Livewire::test(ViewCrmMailThread::class, ['record' => $this->thread->id])
+            ->assertActionVisible('mail_quote_handoff')->assertActionVisible('mail_invoice_handoff')
+            ->mountAction('mail_invoice_handoff')->assertActionDataSet(['currency' => 'BYN', 'reviewed' => false])
+            ->setActionData($source)->callMountedAction()->assertHasNoActionErrors()
+            ->assertRedirect(CommercialDocumentResource::getUrl('create', ['mail_thread' => $this->thread->id, 'mail_document_type' => 'invoice']));
+        $this->assertDatabaseCount('commercial_documents', 0);
+        $form = Livewire::withQueryParams(['mail_thread' => $this->thread->id, 'mail_document_type' => 'invoice'])
+            ->test(CreateCommercialDocument::class)->assertSet('mailHandoffType', 'invoice')->assertSet('data.type', 'invoice');
+        $this->assertSame([46.43, 140.0], collect($form->get('data.items'))->pluck('unit_price')->map(fn ($v) => (float) $v)->values()->all());
+        $form->fillForm(['client_name' => 'Покупатель', 'client_company' => 'Тестовый покупатель', 'client_email' => 'buyer@example.test'])
+            ->call('create')->assertHasNoFormErrors();
+        $invoice = CommercialDocument::sole();
+        $this->assertSame('invoice', $invoice->type);
+        $this->assertSame('draft', $invoice->status);
+        $this->assertSame($this->thread->id, $invoice->crm_mail_thread_id);
+        $this->assertEquals(186.43, $invoice->total);
+        $this->assertSame('BYN', $invoice->currency);
+        $this->assertCount(2, $invoice->items);
+        $this->assertSame([1.0, 1.0], $invoice->items->pluck('quantity')->map(fn ($v) => (float) $v)->all());
+        $this->assertNull($invoice->source_document_id);
+        $this->assertNull(app(MailQuoteHandoff::class)->linkedQuote($this->thread));
+        Livewire::test(ViewCrmMailThread::class, ['record' => $this->thread->id])
+            ->assertActionHasUrl('mail_invoice_handoff', CommercialDocumentResource::getUrl('view', ['record' => $invoice]));
+        Livewire::withQueryParams(['mail_thread' => $this->thread->id, 'mail_document_type' => 'invoice'])
+            ->test(CreateCommercialDocument::class)->assertRedirect(CommercialDocumentResource::getUrl('view', ['record' => $invoice]));
+        Livewire::test(ViewCommercialDocument::class, ['record' => $invoice->id])->assertActionVisible('create_contract');
+        $other = CrmMailThread::create(['mailbox_id' => $this->thread->mailbox_id, 'thread_key' => 'other-invoice-request', 'participant_email' => 'buyer@example.test', 'status' => 'new']);
+        $this->assertNull(app(MailQuoteHandoff::class)->linkedDocument($other, 'invoice'));
+        $this->assertDatabaseCount('commercial_documents', 1);
+        $this->assertDatabaseCount('commercial_contracts', 0);
+        $this->assertDatabaseCount('crm_mail_messages', 2);
+        Mail::assertNothingSent();
+        Mail::assertNothingQueued();
+        Queue::assertNothingPushed();
+        Http::assertNothingSent();
+    }
+
+    public function test_invoice_and_quote_tabs_cannot_consume_each_others_prefill_and_stale_invoice_save_cannot_duplicate(): void
+    {
+        $source = app(MailQuoteHandoff::class)->prepare($this->thread);
+        $source['items'] = array_map(fn ($row) => array_replace($row, ['vat_rate' => 20]), $source['items']);
+        app(MailQuoteHandoff::class)->stage($this->thread, $source + ['reviewed' => true], 'invoice');
+        Livewire::withQueryParams(['mail_thread' => $this->thread->id])->test(CreateCommercialDocument::class)
+            ->assertRedirect(CrmMailThreadResource::getUrl('view', ['record' => $this->thread]));
+        $this->assertSame('invoice', session()->get('commercial_document_mail_handoff_type'));
+        $form = Livewire::withQueryParams(['mail_thread' => $this->thread->id, 'mail_document_type' => 'invoice'])->test(CreateCommercialDocument::class);
+        $existing = CommercialDocument::create(['type' => 'invoice', 'status' => 'draft', 'crm_mail_thread_id' => $this->thread->id, 'client_name' => 'Существующий счёт']);
+        $form->fillForm(['client_name' => 'Покупатель', 'client_email' => 'buyer@example.test'])->call('create')->assertHasFormErrors();
+        $this->assertDatabaseCount('commercial_documents', 1);
+        $this->assertCount(0, $existing->fresh()->items);
     }
 
     public function test_two_tabs_cannot_consume_each_others_handoff(): void

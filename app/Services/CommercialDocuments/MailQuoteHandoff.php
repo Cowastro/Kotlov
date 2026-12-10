@@ -7,6 +7,7 @@ use App\Filament\Resources\CrmMailThreads\CrmMailThreadResource;
 use App\Models\CommercialDocument;
 use App\Models\CrmMailThread;
 use App\Services\OfficeAssistant\CurrentMailText;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Validator;
 
@@ -22,10 +23,27 @@ final class MailQuoteHandoff
 
     public function linkedQuote(CrmMailThread $thread): ?CommercialDocument
     {
-        $this->authorize($thread);
+        return $this->linkedDocument($thread, 'quote');
+    }
 
-        return $thread->commercialDocuments()->where('type', 'quote')->where('status', '!=', 'cancelled')
-            ->orderByDesc('id')->get()->first(fn ($doc) => CommercialDocumentResource::canView($doc));
+    public function documentQuery(CrmMailThread $thread, string $type): Builder
+    {
+        $this->authorize($thread);
+        abort_unless(in_array($type, ['quote', 'invoice'], true), 422);
+
+        return CommercialDocument::query()->where('type', $type)->where('status', '!=', 'cancelled')
+            ->where(function ($query) use ($thread, $type): void {
+                $query->where('crm_mail_thread_id', $thread->id);
+                if ($type === 'invoice') {
+                    $query->orWhereHas('sourceDocument', fn ($source) => $source->where('crm_mail_thread_id', $thread->id));
+                }
+            });
+    }
+
+    public function linkedDocument(CrmMailThread $thread, string $type = 'quote'): ?CommercialDocument
+    {
+        return $this->documentQuery($thread, $type)->orderByDesc('id')->get()
+            ->first(fn ($doc) => CommercialDocumentResource::canView($doc));
     }
 
     public function linkedDocuments(CrmMailThread $thread): Collection
@@ -46,7 +64,7 @@ final class MailQuoteHandoff
             ->orderByDesc('id')->get()->first(fn ($doc) => CommercialDocumentResource::canView($doc));
         if ($snapshot && ((float) $snapshot->discount_total !== 0.0 || (float) $snapshot->delivery_price !== 0.0)) {
             return ['currency' => $snapshot->currency, 'items' => [],
-                'source' => 'В сохранённом счёте есть отдельная скидка или стоимость доставки. Автоматический перенос неполного итога заблокирован: проверьте весь расчёт и заполните форму КП вручную.'];
+                'source' => 'В сохранённом счёте есть отдельная скидка или стоимость доставки. Автоматический перенос неполного итога заблокирован: проверьте весь расчёт и заполните форму документа вручную.'];
         }
         if ($snapshot) {
             return ['currency' => $snapshot->currency, 'source' => 'Строки сохранённого счёта '.$snapshot->reference(true).'. Проверьте перенос.',
@@ -76,10 +94,11 @@ final class MailQuoteHandoff
             'source' => $message ? 'Предложение к переносу из исходящего письма №'.$message->id.'. Это текст, не подтверждённые реквизиты. Сверьте все позиции, итог, валюту и НДС; добавьте пропущенное.' : 'Согласованных структурированных строк не найдено. Заполните позиции и проверьте цены по переписке.'];
     }
 
-    public function stage(CrmMailThread $thread, array $data): void
+    public function stage(CrmMailThread $thread, array $data, string $type = 'quote'): void
     {
         $this->authorize($thread);
         abort_unless(CommercialDocumentResource::canCreate(), 403);
+        abort_unless(in_array($type, ['quote', 'invoice'], true), 422);
         $data = Validator::make($data, [
             'reviewed' => ['accepted'], 'currency' => ['required', 'in:BYN,RUB,EUR,USD,PLN'], 'items' => ['required', 'array', 'min:1', 'max:100'],
             'items.*.name' => ['required', 'string', 'max:255'], 'items.*.quantity' => ['required', 'numeric', 'gt:0'],
@@ -88,9 +107,10 @@ final class MailQuoteHandoff
             'items.*.discount_percent' => ['nullable', 'numeric', 'between:0,100'], 'items.*.vat_rate' => ['nullable', 'numeric', 'min:0'],
         ])->validate();
         session()->forget(['commercial_document_product_ids', 'commercial_document_product_quantities']);
-        session()->put('commercial_document_prefill', array_replace(app(QuickCommercialOfferService::class)->mailDocumentPrefill($thread), ['currency' => $data['currency']]));
+        session()->put('commercial_document_prefill', array_replace(app(QuickCommercialOfferService::class)->mailDocumentPrefill($thread), ['currency' => $data['currency'], 'type' => $type]));
         session()->put('commercial_document_items', array_map(fn ($item) => $item + ['line_total' => round((float) $item['quantity'] * (float) $item['unit_price'] * (1 - (float) ($item['discount_percent'] ?? 0) / 100), 2)], $data['items']));
         session()->put('commercial_document_create_mail_draft', false);
         session()->put('commercial_document_mail_handoff_thread_id', $thread->id);
+        session()->put('commercial_document_mail_handoff_type', $type);
     }
 }

@@ -26,6 +26,9 @@ class CreateCommercialDocument extends CreateRecord
     #[Locked]
     public ?int $mailHandoffThreadId = null;
 
+    #[Locked]
+    public string $mailHandoffType = 'quote';
+
     public bool $createMailDraft = false;
 
     public bool $aiAssisted = false;
@@ -35,23 +38,27 @@ class CreateCommercialDocument extends CreateRecord
         $requestedThread = (int) request()->query('mail_thread', 0);
         $stagedThread = (int) session()->get('commercial_document_mail_handoff_thread_id', 0);
         if ($requestedThread) {
+            $requestedType = (string) request()->query('mail_document_type', 'quote');
+            abort_unless(in_array($requestedType, ['quote', 'invoice'], true), 422);
+            $stagedType = session()->get('commercial_document_mail_handoff_type', 'quote');
             $thread = CrmMailThread::findOrFail($requestedThread);
             app(MailQuoteHandoff::class)->authorize($thread);
-            if ($existing = app(MailQuoteHandoff::class)->linkedQuote($thread)) {
-                if ($stagedThread === $requestedThread) {
-                    session()->forget(['commercial_document_mail_handoff_thread_id', 'commercial_document_prefill', 'commercial_document_items', 'commercial_document_create_mail_draft', 'commercial_document_product_ids', 'commercial_document_product_quantities']);
+            if ($existing = app(MailQuoteHandoff::class)->linkedDocument($thread, $requestedType)) {
+                if ($stagedThread === $requestedThread && $stagedType === $requestedType) {
+                    session()->forget(['commercial_document_mail_handoff_thread_id', 'commercial_document_mail_handoff_type', 'commercial_document_prefill', 'commercial_document_items', 'commercial_document_create_mail_draft', 'commercial_document_product_ids', 'commercial_document_product_quantities']);
                 }
                 $this->redirect(CommercialDocumentResource::getUrl('view', ['record' => $existing]));
 
                 return;
             }
-            if ($stagedThread !== $requestedThread) {
-                Notification::make()->warning()->title('Подготовьте КП из исходной переписки ещё раз')->body('Предзаполнение относится к другой вкладке или уже использовано.')->send();
+            if ($stagedThread !== $requestedThread || $stagedType !== $requestedType) {
+                Notification::make()->warning()->title('Подготовьте документ из исходной переписки ещё раз')->body('Предзаполнение относится к другой вкладке или уже использовано.')->send();
                 $this->redirect(CrmMailThreadResource::getUrl('view', ['record' => $thread]));
 
                 return;
             }
             $this->mailHandoffThreadId = session()->pull('commercial_document_mail_handoff_thread_id');
+            $this->mailHandoffType = session()->pull('commercial_document_mail_handoff_type', 'quote');
         } elseif ($stagedThread) {
             // A manual create must not consume another tab's mail handoff.
             parent::mount();
@@ -67,6 +74,7 @@ class CreateCommercialDocument extends CreateRecord
             $this->createMailDraft = false;
             $this->aiAssisted = false;
             $prefill['crm_mail_thread_id'] = $this->mailHandoffThreadId;
+            $prefill['type'] = $this->mailHandoffType;
         }
         $productIds = collect(session()->pull('commercial_document_product_ids', []))->map(fn ($id): int => (int) $id)->filter()->unique();
         $quantities = session()->pull('commercial_document_product_quantities', []);
@@ -123,11 +131,13 @@ class CreateCommercialDocument extends CreateRecord
             return DB::transaction(function () use ($data) {
                 $thread = CrmMailThread::lockForUpdate()->findOrFail($this->mailHandoffThreadId);
                 app(MailQuoteHandoff::class)->authorize($thread);
-                if ($thread->commercialDocuments()->where('type', 'quote')->where('status', '!=', 'cancelled')->lockForUpdate()->first(['id'])) {
-                    throw ValidationException::withMessages(['data.items' => 'КП этой переписки уже сохранено. Вернитесь в письмо и нажмите «Открыть КП».']);
+                if (app(MailQuoteHandoff::class)->documentQuery($thread, $this->mailHandoffType)->lockForUpdate()->first(['id'])) {
+                    throw ValidationException::withMessages(['data.items' => $this->mailHandoffType === 'invoice'
+                        ? 'Счёт этой переписки уже сохранён. Вернитесь в письмо и нажмите «Открыть счёт».'
+                        : 'КП этой переписки уже сохранено. Вернитесь в письмо и нажмите «Открыть КП».']);
                 }
                 $data['crm_mail_thread_id'] = $thread->id;
-                $data['type'] = 'quote';
+                $data['type'] = $this->mailHandoffType;
                 $data['status'] = 'draft';
 
                 return parent::handleRecordCreation($data);

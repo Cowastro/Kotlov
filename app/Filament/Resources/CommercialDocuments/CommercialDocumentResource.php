@@ -107,7 +107,8 @@ class CommercialDocumentResource extends Resource
                 ->columnSpanFull()
                 ->schema([
                     Hidden::make('crm_mail_thread_id'),
-                    Select::make('type')->label('Тип')->options(CommercialDocument::TYPES)->default('quote')->required()->native(false)->live(),
+                    Select::make('type')->label('Тип')->options(CommercialDocument::TYPES)->default('quote')->required()->native(false)->live()
+                        ->disabled(fn ($livewire): bool => $livewire instanceof CreateCommercialDocument && (bool) $livewire->mailHandoffThreadId),
                     Select::make('status')->label('Статус')->options(CommercialDocument::STATUSES)->default('draft')->required()->native(false),
                     DatePicker::make('issued_at')->label('Дата')->default(today())->required()->native(false),
                     DatePicker::make('valid_until')->label('Действует до')->default(today()->addDays(10))->native(false),

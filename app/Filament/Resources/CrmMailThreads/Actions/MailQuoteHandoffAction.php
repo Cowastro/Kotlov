@@ -16,16 +16,22 @@ use Filament\Schemas\Components\Utilities\Get;
 
 final class MailQuoteHandoffAction
 {
-    public static function make(): Action
+    public static function make(string $type = 'quote'): Action
     {
-        return Action::make('mail_quote_handoff')
-            ->label(fn (CrmMailThread $record): string => app(MailQuoteHandoff::class)->linkedQuote($record) ? 'Открыть КП' : 'Подготовить КП')
+        if (! in_array($type, ['quote', 'invoice'], true)) {
+            throw new \InvalidArgumentException('Unsupported mail document type');
+        }
+        $invoice = $type === 'invoice';
+        $name = $invoice ? 'счёт' : 'КП';
+
+        return Action::make($invoice ? 'mail_invoice_handoff' : 'mail_quote_handoff')
+            ->label(fn (CrmMailThread $record): string => app(MailQuoteHandoff::class)->linkedDocument($record, $type) ? 'Открыть '.$name : 'Подготовить '.$name)
             ->icon('heroicon-o-document-text')->color('success')
             ->extraAttributes(['class' => 'crm-thread-action crm-thread-action--quote'])
-            ->visible(fn (CrmMailThread $record): bool => $record->status !== 'draft' && auth()->user()?->isManager() && (CommercialDocumentResource::canCreate() || app(MailQuoteHandoff::class)->linkedQuote($record)))
-            ->url(fn (CrmMailThread $record): ?string => ($doc = app(MailQuoteHandoff::class)->linkedQuote($record)) ? CommercialDocumentResource::getUrl('view', ['record' => $doc]) : null)
-            ->modalHeading('Перенос в КП и счета')->modalWidth('5xl')
-            ->modalDescription('Проверьте строки по переписке. Откроется штатная форма КП. Счёт, договор и письмо автоматически не создаются.')
+            ->visible(fn (CrmMailThread $record): bool => $record->status !== 'draft' && auth()->user()?->isManager() && (CommercialDocumentResource::canCreate() || app(MailQuoteHandoff::class)->linkedDocument($record, $type)))
+            ->url(fn (CrmMailThread $record): ?string => ($doc = app(MailQuoteHandoff::class)->linkedDocument($record, $type)) ? CommercialDocumentResource::getUrl('view', ['record' => $doc]) : null)
+            ->modalHeading($invoice ? 'Подготовить счёт из переписки' : 'Перенос в КП и счета')->modalWidth('5xl')
+            ->modalDescription('Проверьте строки по переписке. Откроется штатная форма '.($invoice ? 'счёта' : 'КП').'. Документ, договор и письмо автоматически не создаются.')
             ->fillForm(fn (CrmMailThread $record): array => app(MailQuoteHandoff::class)->prepare($record) + ['reviewed' => false])
             ->schema([
                 Hidden::make('source')->dehydrated(false),
@@ -42,15 +48,15 @@ final class MailQuoteHandoffAction
                 ]),
                 Checkbox::make('reviewed')->label('Сверил состав, количество, цены и валюту с согласованным предложением')->accepted()->required(),
             ])
-            ->modalSubmitActionLabel('Открыть форму КП')
-            ->action(function (CrmMailThread $record, array $data) {
+            ->modalSubmitActionLabel($invoice ? 'Открыть форму счёта' : 'Открыть форму КП')
+            ->action(function (CrmMailThread $record, array $data) use ($type, $invoice) {
                 $handoff = app(MailQuoteHandoff::class);
-                if ($doc = $handoff->linkedQuote($record)) {
+                if ($doc = $handoff->linkedDocument($record, $type)) {
                     return redirect(CommercialDocumentResource::getUrl('view', ['record' => $doc]));
                 }
-                $handoff->stage($record, $data);
+                $handoff->stage($record, $data, $type);
 
-                return redirect(CommercialDocumentResource::getUrl('create', ['mail_thread' => $record->id]));
+                return redirect(CommercialDocumentResource::getUrl('create', ['mail_thread' => $record->id] + ($invoice ? ['mail_document_type' => 'invoice'] : [])));
             });
     }
 }

@@ -288,9 +288,9 @@ class ViewCommercialDocument extends ViewRecord
                     ->label('Создать договор')
                     ->icon('heroicon-o-document-text')
                     ->color('success')
-                    ->visible(fn (): bool => $this->record->type === 'quote')
+                    ->visible(fn (): bool => in_array($this->record->type, ['quote', 'invoice'], true))
                     ->modalHeading('Создать договор по нашей форме')
-                    ->modalDescription('Данные клиента и товары будут взяты из КП. Проверьте реквизиты и выберите условия договора.')
+                    ->modalDescription('Данные клиента и товары будут взяты из документа. Проверьте реквизиты и выберите условия договора.')
                     ->modalSubmitActionLabel('Создать DOCX и PDF')
                     ->fillForm(fn (): array => [
                         'contract_date' => today(),
