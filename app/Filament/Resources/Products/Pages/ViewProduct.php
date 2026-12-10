@@ -6,6 +6,7 @@ use App\Filament\Resources\CrmMailThreads\CrmMailThreadResource;
 use App\Filament\Resources\Products\Actions\CreateCommercialDocumentAction;
 use App\Filament\Resources\Products\Actions\ManualPricingAction;
 use App\Filament\Resources\Products\Actions\RequestSupplierReserveAction;
+use App\Filament\Resources\Products\Actions\RetailProposalAction;
 use App\Filament\Resources\Products\Pages\Concerns\HasProductMarketResearchActions;
 use App\Filament\Resources\Products\ProductResource;
 use Filament\Actions\Action;
@@ -36,6 +37,7 @@ class ViewProduct extends ViewRecord
                 ->url(fn (): string => CrmMailThreadResource::getUrl('view', [
                     'record' => $this->record->latestSupplierMailThread,
                 ])),
+            RetailProposalAction::make(),
             ManualPricingAction::make(),
             ...$this->productMarketResearchActions(),
             EditAction::make(),
