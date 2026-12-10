@@ -66,8 +66,27 @@ class CommercialOfferAccountTest extends TestCase
     {
         [$doc,$link,$product] = $this->offer();
         $this->activate($link);
-        $this->get(route('commercial-portal.show', $link->public_id))->assertOk()->assertSeeInOrder(['Итого', 'Сохранить предложение', 'Открыть PDF'])->assertSee($product->name)->assertSee('246,90')->assertSee($product->url)->assertSee('Создайте кабинет, чтобы вернуться к этому КП в любой момент')->assertSee('Для компаний: стать B2B-партнёром')->assertSee(route('partners').'#company-connect');
+        $this->get(route('commercial-portal.show', $link->public_id))->assertOk()->assertSeeInOrder(['Итого', 'Сохранить предложение', 'Открыть PDF'])->assertSee($product->name)->assertSee('246,90')->assertSee($product->url)->assertSee('Создайте кабинет, чтобы сохранить предложение в разделе «Мои КП»')->assertSee('Для компаний: стать B2B-партнёром')->assertSee(route('partners').'#company-connect');
         $this->assertDatabaseCount('commercial_documents', 1);
+        $this->assertDatabaseCount('commercial_document_account_saves', 0);
+        $this->assertDatabaseCount('orders', 0);
+    }
+
+    public function test_long_offer_has_one_summary_target_and_one_save_form_for_mobile_jump(): void
+    {
+        [$doc, $link] = $this->offer();
+        for ($i = 2; $i <= 23; $i++) {
+            $doc->items()->create(['name' => 'Synthetic item '.$i, 'sku' => 'DEMO-LONG-'.$i, 'quantity' => 1, 'unit' => 'шт.', 'unit_price' => 10]);
+        }
+        $doc->recalculate();
+        $this->activate($link);
+        $response = $this->get(route('commercial-portal.show', $link->public_id))->assertOk()->assertSeeInOrder(['К итогу и сохранению', 'Synthetic item 23', 'Сохранить предложение']);
+        $dom = new \DOMDocument;
+        @$dom->loadHTML('<?xml encoding="UTF-8">'.$response->getContent());
+        $xpath = new \DOMXPath($dom);
+        $this->assertSame(1, $xpath->query('//*[@id="offer-summary"]')->length);
+        $this->assertSame(1, $xpath->query('//a[@href="#offer-summary"]')->length);
+        $this->assertSame(1, $xpath->query('//form[contains(@action,"/save-account")]')->length);
         $this->assertDatabaseCount('commercial_document_account_saves', 0);
         $this->assertDatabaseCount('orders', 0);
     }
