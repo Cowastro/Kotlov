@@ -252,6 +252,7 @@ class ViewCrmMailThread extends ViewRecord
                     }
                 }),
             MailQuoteHandoffAction::make(),
+            MailQuoteHandoffAction::make('invoice'),
             Action::make('create_quote')
                 ->label('Подобрать товары для КП')
                 ->icon('heroicon-o-document-currency-dollar')
@@ -331,7 +332,7 @@ class ViewCrmMailThread extends ViewRecord
                     $newProducts = ($data['create_missing_products'] ?? false)
                         ? $saver->createDraftProducts($missingItems, (int) $data['draft_category_id'])
                         : [];
-                    session()->forget(['commercial_document_mail_handoff_thread_id', 'commercial_document_items']);
+                    session()->forget(['commercial_document_mail_handoff_thread_id', 'commercial_document_mail_handoff_type', 'commercial_document_items']);
                     session()->put('commercial_document_prefill', array_merge($prepared['prefill'], [
                         'client_company' => $data['client_company'],
                         'client_name' => $data['client_name'] ?? null,
@@ -486,7 +487,7 @@ class ViewCrmMailThread extends ViewRecord
         $primary = [];
         $secondary = [];
         foreach ($actions as $action) {
-            if (in_array($action->getName(), ['reviewMeaning', 'reviewVirtualAssistant', 'reanalyseVirtualAssistant', 'manage_notes', 'mail_quote_handoff', 'take', 'reply', 'edit_draft', 'send_draft'], true)) {
+            if (in_array($action->getName(), ['reviewMeaning', 'reviewVirtualAssistant', 'reanalyseVirtualAssistant', 'manage_notes', 'mail_quote_handoff', 'mail_invoice_handoff', 'take', 'reply', 'edit_draft', 'send_draft'], true)) {
                 $primary[] = $action;
             } else {
                 $secondary[] = $action;
