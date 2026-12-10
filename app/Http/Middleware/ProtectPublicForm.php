@@ -24,7 +24,7 @@ class ProtectPublicForm
         $elapsed   = $startedAt > 0 ? time() - $startedAt : null;
         // Returning verified customers may submit a prefilled checkout at once.
         // Honeypot, request limits and Turnstile still run for these orders.
-        $prefilledCustomerCheckout = $request->routeIs('checkout.store')
+        $prefilledCustomerCheckout = $request->routeIs('checkout.store', 'contact-checkout.store')
             && $request->user()?->hasVerifiedEmail();
         if ($elapsed !== null && $elapsed < 5 && ! $prefilledCustomerCheckout) {
             $this->logBlocked($request, $formKey, 'too_fast', ['elapsed' => $elapsed]);
@@ -67,7 +67,7 @@ class ProtectPublicForm
     {
         // A rejected order must never look like a successfully placed order.
         // Keep the cart and entered non-secret fields available for a retry.
-        if ($request->routeIs('checkout.store')) {
+        if ($request->routeIs('checkout.store', 'contact-checkout.store')) {
             $message = 'Не удалось отправить заказ. Корзина сохранена. Подождите несколько минут и попробуйте ещё раз или свяжитесь с менеджером.';
             return $request->expectsJson()
                 ? response()->json(['message' => $message], 422)

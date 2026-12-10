@@ -1149,3 +1149,11 @@ Route::get('/{category}/{subcategory}/{product}', [ProductController::class, 'sh
     ->where('category', '[a-z0-9\-\_]+')
     ->where('subcategory', '[a-z0-9\-\_]+')
     ->where('product', '[a-z0-9\-\_,\(\)\.]+');
+
+
+Route::get('/o/{token}', [\App\Http\Controllers\ContactCheckoutController::class, 'show'])
+    ->where('token', '[A-Za-z0-9_-]{22}')->middleware('throttle:30,1')->name('contact-checkout.show');
+Route::post('/o/{token}', [\App\Http\Controllers\ContactCheckoutController::class, 'store'])
+    ->where('token', '[A-Za-z0-9_-]{22}')->middleware(['throttle:10,1', 'public.form.protect:checkout'])->block(120, 10)->name('contact-checkout.store');
+Route::post('/o/{token}/delivery-quote', [\App\Http\Controllers\ContactCheckoutController::class, 'quote'])
+    ->where('token', '[A-Za-z0-9_-]{22}')->middleware('throttle:20,1')->name('contact-checkout.quote');

@@ -117,11 +117,18 @@
                             </div>
                         @endguest
 
-                        <form action="{{ route('checkout.store') }}" method="POST"
+                        <form action="{{ $checkoutSubmitUrl ?? route('checkout.store') }}" method="POST"
                             class="tf-checkout-cart-main">
                             @csrf
                             <input type="hidden" name="order_token" value="{{ \Illuminate\Support\Str::uuid() }}">
                             <x-form-protection />
+                            @isset($checkoutOffer)
+                                <div class="mb-16" style="overflow-wrap:anywhere">
+                                    <strong>{{ $checkoutOffer->product->name }} · {{ $checkoutOffer->quantity }} шт. × {{ number_format((float) $checkoutOffer->retail_price, 2, '.', ' ') }} BYN</strong>
+                                    <p class="mt-8">Цена менеджера KOTLOV.BY. Доставка отдельно. До {{ $checkoutOffer->expires_at->timezone('Europe/Minsk')->format('d.m.Y H:i') }} (Минск).</p>
+                                    <p>Заказ создаётся только после подтверждения ниже.</p>
+                                </div>
+                            @endisset
 
                             {{-- 1. Контакты: только имя и телефон; у вернувшегося покупателя — из прошлого заказа --}}
                             <div class="box-ip-checkout estimate-shipping">
@@ -265,7 +272,7 @@
 
                                     @if (!empty($evropochtaDestinations))
                                         <div id="evropochta-fields" class="tf-grid-layout" style="display:none;"
-                                            data-quote-url="{{ route('checkout.evropochta.quote') }}">
+                                            data-quote-url="{{ $checkoutEvropochtaQuoteUrl ?? route('checkout.evropochta.quote') }}">
                                             <fieldset class="tf-field">
                                                 @include('partials.evropochta-branch-picker', [
                                                     'branches' => $evropochtaDestinations,
@@ -461,7 +468,13 @@
                                     <p class="mb-0 mt-4 cl-text-2">Наличие проверяется сразу, товар резервируется на складе. Менеджер подтвердит позиции и пришлёт заказ вам на согласование — после вашего подтверждения счёт сразу появится в B2B-кабинете и придёт на e-mail для счёта. При действующем кредитном лимите можно выбрать отсрочку платежа.</p>
                                 </div>
                             @else
-                                <x-order-confirmation-notice class="mt-20" />
+                                @isset($checkoutOffer)
+                                    <aside role="note" aria-label="Подтверждение заказа" class="mt-20">
+                                        После оформления менеджер подтвердит наличие, комплектацию и срок. Цена выбранной позиции закреплена в предложении; доставка и дополнительные услуги рассчитываются отдельно.
+                                    </aside>
+                                @else
+                                    <x-order-confirmation-notice class="mt-20" />
+                                @endisset
                             @endif
 
                             <button type="submit" class="tf-btn animate-btn w-100 mt-20" data-checkout-submit>

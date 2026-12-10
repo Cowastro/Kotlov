@@ -13,7 +13,7 @@ class CartAvailabilityGuard
      *
      * @return array{cart: array, removed_ids: array<int, int>, price_changed_ids: array<int, int>}
      */
-    public function reconcileRetailItems(array $cart): array
+    public function reconcileRetailItems(array $cart, array $approvedRetailPrices = []): array
     {
         $retailIds = collect($cart)
             ->filter(fn (array $item): bool => ($item['pricing_type'] ?? 'retail') !== 'b2b')
@@ -52,7 +52,7 @@ class CartAvailabilityGuard
             $cart[$key]['requires_availability_confirmation'] = $product->requiresAvailabilityConfirmation();
             $cart[$key]['category_slug'] = $product->category?->slug ?? 'catalog';
 
-            $currentPrice = round((float) $product->price, 2);
+            $currentPrice = round((float) ($approvedRetailPrices[$productId] ?? $product->price), 2);
             if (abs((float) ($item['price'] ?? 0) - $currentPrice) >= 0.01) {
                 $cart[$key]['price'] = $currentPrice;
                 $priceChangedIds[] = $productId;

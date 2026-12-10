@@ -2,8 +2,10 @@
 
 namespace App\Filament\Resources\ContactRequests\Schemas;
 
+use App\Filament\Resources\ContactRequests\Actions\ContactCheckoutLinkActions;
 use App\Filament\Resources\Orders\OrderResource;
 use App\Models\ContactRequest;
+use App\Services\Crm\ContactCheckoutOffers;
 use App\Support\AdminPhoneLinks;
 use Filament\Infolists\Components\TextEntry;
 use Filament\Schemas\Components\Section;
@@ -18,6 +20,12 @@ class ContactRequestInfolist
         return $schema
             ->columns(3)
             ->components([
+                Section::make('Ссылка на оформление')
+                    ->columnSpanFull()->compact()
+                    ->visible(fn (ContactRequest $record): bool => app(ContactCheckoutOffers::class)->canManage($record, auth()->user())
+                        && (bool) ContactCheckoutLinkActions::latest($record))
+                    ->schema([View::make('filament.contact-requests.checkout-link')]),
+
                 Section::make('Переписка')
                     ->icon('heroicon-o-chat-bubble-left-right')
                     ->columnSpanFull()
