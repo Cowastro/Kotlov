@@ -66,7 +66,7 @@ class CommercialOfferAccountTest extends TestCase
     {
         [$doc,$link,$product] = $this->offer();
         $this->activate($link);
-        $this->get(route('commercial-portal.show', $link->public_id))->assertOk()->assertSee('Сохранить КП в личном кабинете')->assertSee($product->name)->assertSee('246,90')->assertSee($product->url);
+        $this->get(route('commercial-portal.show', $link->public_id))->assertOk()->assertSee('Сохранить КП в личном кабинете')->assertSee($product->name)->assertSee('246,90')->assertSee($product->url)->assertSee('Войдите или зарегистрируйтесь, чтобы сохранить это и следующие предложения')->assertSee('Для компаний: стать B2B-партнёром')->assertSee(route('partners').'#company-connect');
         $this->assertDatabaseCount('commercial_documents', 1);
         $this->assertDatabaseCount('commercial_document_account_saves', 0);
         $this->assertDatabaseCount('orders', 0);

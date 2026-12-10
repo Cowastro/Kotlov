@@ -90,8 +90,9 @@
                     <form method="post" action="{{ route('commercial-portal.save-account',$link->public_id) }}">@csrf
                         <button class="button secondary" type="submit">Сохранить КП в личном кабинете</button>
                     </form>
-                    <p class="small">Просмотр без регистрации. Для сохранения войдите или зарегистрируйтесь с email получателя КП.</p>
+                    <p class="small">Войдите или зарегистрируйтесь, чтобы сохранить это и следующие предложения в разделе «Мои КП».</p>
                 @endif
+                <p class="small"><a href="{{ route('partners') }}#company-connect">Для компаний: стать B2B-партнёром</a></p>
             @endif
 
             @if($preview)

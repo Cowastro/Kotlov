@@ -29,3 +29,4 @@ Expected: one existing ДЕМО-1555 document, one account save, zero orders, ze
 ## Release note
 
 Requires the additive `2026_12_10_190000_create_commercial_document_account_saves` migration. It creates only the reference table. Deploy separately after review; no backfill or pilot configuration change. Rolling back application code can leave this table in place; do not drop saved customer links as a routine rollback.
+The guest Save explanation explicitly invites login/registration for My Quotes. A separate optional B2B link uses the existing /partners#company-connect route with no quote token or identifiers. Browser navigation reached the existing partnership form; no application was submitted. New-device guest access was also checked through its genuine locally captured email code. The revised guest CTA test passed (12 assertions).
