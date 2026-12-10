@@ -88,10 +88,19 @@ class CommercialDocumentPortalTest extends TestCase
             ->get(route('admin.commercial-documents.online-preview', $quote))
             ->assertOk()
             ->assertSee('Режим предпросмотра администратора')
+            ->assertSeeInOrder(['Итого', 'Сохранить предложение', 'Открыть PDF'])
+            ->assertSee('Создайте кабинет, чтобы сохранить предложение в разделе «Мои КП»')
+            ->assertSee('В предпросмотре сохранение отключено')
+            ->assertSee('href="#offer-summary"', false)
+            ->assertSee('id="offer-summary"', false)
+            ->assertSee('type="button" disabled', false)
+            ->assertDontSee(route('commercial-portal.save-account', $link->public_id))
+            ->assertSee('Для компаний: стать B2B-партнёром')
             ->assertSee('Кнопки принятия, изменения и отказа доступны только клиенту');
 
         $this->assertDatabaseCount('commercial_document_portal_sessions', 0);
         $this->assertSame(0, $link->fresh()->open_count);
+        $this->assertDatabaseCount('commercial_document_account_saves', 0);
         $this->assertDatabaseMissing('commercial_document_portal_events', [
             'portal_link_id' => $link->id,
             'type' => 'proposal_viewed',

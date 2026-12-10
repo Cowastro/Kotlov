@@ -1,6 +1,6 @@
 # Save an online quote to the customer account
 
-The existing protected online quote has a **Сохранить КП в личном кабинете** button. Guest viewing remains unchanged. Saving requires an authenticated user with a verified email exactly matching the CRM quote recipient. A forwarded access link or matching company/name is not ownership evidence.
+The existing protected online quote has a **Сохранить предложение** button. Guest viewing remains unchanged. Saving requires an authenticated user with a verified email exactly matching the CRM quote recipient. A forwarded access link or matching company/name is not ownership evidence.
 
 ## Stored data and security
 
@@ -30,3 +30,11 @@ Expected: one existing ДЕМО-1555 document, one account save, zero orders, ze
 
 Requires the additive `2026_12_10_190000_create_commercial_document_account_saves` migration. It creates only the reference table. Deploy separately after review; no backfill or pilot configuration change. Rolling back application code can leave this table in place; do not drop saved customer links as a routine rollback.
 The guest Save explanation explicitly invites login/registration for My Quotes. A separate optional B2B link uses the existing /partners#company-connect route with no quote token or identifiers. Browser navigation reached the existing partnership form; no application was submitted. New-device guest access was also checked through its genuine locally captured email code. The revised guest CTA test passed (12 assertions).
+
+## Prominent save action and manager preview
+
+The existing save POST is now immediately below the total in a highlighted block. Guest copy: «Создайте кабинет, чтобы сохранить предложение в разделе «Мои КП»». PDF is below the block. The independent B2B link remains optional. Saved recipients still open My Quotes. Existing access checks and account linking are unchanged.
+
+The manager uses the same standard /admin/commercial-documents/{id}/online-preview page. It shows the same save block and guest explanation with a disabled button and an explicit preview note; it contains no save form. It cannot bind an account or activate a customer device. Local targeted verification: 35 tests / 250 assertions, including guest viewing, preview non-mutation and the existing login/register/save protection paths. No migration needed for this UI follow-up.
+
+For long offers (synthetic 23-row case), a mobile-only «К итогу и сохранению» link in the title card targets the single #offer-summary block. It introduces no second save form. The same link is present in manager preview. Browser check at 390x844: jump visible on the first screen (top 464px including preview banner); click brings the total and disabled save block into view. Guest copy describes My Quotes rather than promising indefinite access. Final local regression: 36 tests / 261 assertions.
