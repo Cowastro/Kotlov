@@ -270,6 +270,11 @@ class CommercialContractGenerator
         $body .= '<w:p><w:r><w:br w:type="page"/></w:r></w:p>';
         $body .= $this->paragraph('ПРИЛОЖЕНИЕ № 1. СПЕЦИФИКАЦИЯ К ДОГОВОРУ', true, true, 24);
         $body .= $this->itemsTable($document->items->all(), (float) $document->total, (string) $document->currency);
+        $body .= $this->paragraph('Настоящая спецификация является неотъемлемой частью договора.', false, false, 20);
+        $body .= '<w:tbl><w:tblGrid><w:gridCol w:w="4800"/><w:gridCol w:w="4800"/></w:tblGrid><w:tr><w:trPr><w:cantSplit/></w:trPr>'
+            .$this->cell("ПОСТАВЩИК\n".($seller['name'] ?? '')."\n\nПодпись: ________________ ".($seller['director'] ?? '')."\n\nМ.П. (при наличии)", 4800)
+            .$this->cell("ПОКУПАТЕЛЬ\n".($buyer['name'] ?? '')."\n\nПодпись: ________________ ".($buyer['representative'] ?? '')."\n\nМ.П. (при наличии)", 4800)
+            .'</w:tr></w:tbl>';
 
         return '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
             .'<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body>'

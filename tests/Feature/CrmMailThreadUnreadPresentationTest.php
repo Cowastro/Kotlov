@@ -31,7 +31,7 @@ class CrmMailThreadUnreadPresentationTest extends TestCase
         ]);
         $contract = $invoice->contracts()->create([
             'number' => 'CONTRACT-THREAD-1571', 'status' => 'generated', 'template_mode' => 'own',
-            'template_version' => 'test', 'seller_snapshot' => [], 'buyer_snapshot' => [], 'terms_snapshot' => [],
+            'template_version' => 1, 'seller_snapshot' => [], 'buyer_snapshot' => [], 'terms_snapshot' => [],
             'generated_pdf_path' => 'commercial-contracts/test.pdf',
             'generated_docx_path' => 'commercial-contracts/test.docx',
         ]);

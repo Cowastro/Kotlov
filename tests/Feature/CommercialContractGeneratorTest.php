@@ -77,6 +77,19 @@ class CommercialContractGeneratorTest extends TestCase
         $this->assertStringContainsString('ООО «Покупатель»', $xml);
         $this->assertStringContainsString('Котёл тестовый', $xml);
         $this->assertStringContainsString('100% предварительную оплату', $xml);
+
+        $data = app(CommercialContractGenerator::class)->data($contract);
+        $pdfHtml = view('pdf.commercial-contract', $data)->render();
+
+        foreach ([$xml, $pdfHtml] as $content) {
+            $appendix = strstr($content, 'ПРИЛОЖЕНИЕ № 1');
+            $this->assertIsString($appendix);
+            $this->assertStringContainsString('ПОСТАВЩИК', $appendix);
+            $this->assertStringContainsString('ПОКУПАТЕЛЬ', $appendix);
+            $this->assertStringContainsString('Иванов Иван Иванович', $appendix);
+            $this->assertSame(2, substr_count($appendix, 'Подпись: ________________'));
+            $this->assertSame(2, substr_count($appendix, 'М.П. (при наличии)'));
+        }
     }
 
     public function test_it_preserves_and_fills_a_client_docx_template(): void
