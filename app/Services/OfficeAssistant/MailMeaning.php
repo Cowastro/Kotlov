@@ -79,9 +79,21 @@ final class MailMeaning
         };
         // Priority is the NEW request, not the quoted campaign or its subject.
         $buy = (bool) preg_match('/(?:выстав\pL*|пришл\pL*|сдела\pL*|подготов\pL*|посчита\pL*|рассчита\pL*|нуж(?:н|ен)\pL*|заказыва\pL*|требу\pL*|купить|прошу|просим|SKU[-_ :]|\bDN\s*\d+).*(?:сч[её]т|предложени|\d|кот[её]л|насос|затвор|товар|доставк)/isu', $new);
-        $buy = $buy || (bool) preg_match('/(?:please\s+)?(?:send|issue|prepare|provide)\s+(?:(?:us|me)\s+)?(?:(?:a|an)\s+)?(?:quote|quotation|invoice)\b|\bwe\s+need\s+\d/iu', $new);
+        $englishRequest = (bool) preg_match('/(?:please\s+)?(?:send|issue|prepare|provide)\s+(?:(?:us|me)\s+)?(?:(?:a|an)\s+)?(?:quote|quotation|invoice)\b|\bwe\s+need\s+\d/iu', $new);
+        $buy = $buy || $englishRequest;
         $marketing = (bool) preg_match('/(?:предлагаем|акци[яию]|распродажа|скидк|рассылк|отписаться|специальное предложение|unsubscribe|opt[ -]?out|view this (?:email|message) as (?:a )?webpage)/iu', $new);
         $cooperation = (bool) preg_match('/(?:сотрудничеств|стать\s+(?:дилер|партн[её]р)|дилерск\pL*\s+(?:сеть|услов)|поставляем|производим|производитель|оптов\pL*\s+постав)/iu', $new);
+        // Provider speech about transport services is not a request to buy goods.
+        // Evaluate NEW text only and preserve explicit buyer requests, including a delivery question.
+        $transportOffer = preg_match('/(?<!\pL)(?:предлагаем|оказываем|осуществляем|организуем|предоставляем)(?!\pL)/iu', $new)
+            && preg_match('/железнодорожн\pL*|грузоперевоз\pL*|транспортн\pL*\s+услуг\pL*|логистическ\pL*\s+услуг\pL*|экспедирован\pL*/iu', $new);
+        $directedRequest = $englishRequest || preg_match('/(?<!\pL)(?:выставьте|пришлите|сделайте|подготовьте|посчитайте|рассчитайте|заказываю|заказываем)(?!\pL)|(?<!\pL)(?:прошу|просим)\h+(?:выстав\pL*|пришл\pL*|сдела\pL*|подготов\pL*|посчита\pL*|рассчита\pL*)/iu', $new);
+        $productNeed = preg_match('/(?<!\pL)(?:нуж\pL*|требу\pL*)[^.!?\r\n]{0,100}(?:кот(?:[её]л|л)\pL*|насос\pL*|затвор\pL*|клапан\pL*|кран\pL*|фильтр\pL*|реле|водонагреват\pL*|термометр\pL*|артикул\pL*|SKU[-_ :]|\bDN\s*\d+)/iu', $new);
+        if ($transportOffer && ! $directedRequest && ! $productNeed) {
+            $buy = false;
+            $marketing = true;
+            $cooperation = false;
+        }
         // A terse literal product + explicit quantity can be an inquiry without a buying verb.
         // Known supplier traffic and spreadsheets cannot enter this fallback.
         if (! $buy && ! $supplier && ! $tables && ! $marketing && ! $cooperation
