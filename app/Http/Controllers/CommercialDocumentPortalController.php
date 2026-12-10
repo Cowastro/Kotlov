@@ -8,6 +8,7 @@ use App\Models\CommercialDocumentPortalLink;
 use App\Services\CommercialDocuments\CommercialDocumentPdf;
 use App\Services\CommercialDocuments\CommercialDocumentPortal;
 use App\Services\CommercialDocuments\CommercialDocumentWorkflow;
+use App\Services\CommercialDocuments\CommercialOfferAccount;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Response;
@@ -105,7 +106,7 @@ class CommercialDocumentPortalController extends Controller
         }
     }
 
-    public function show(CommercialDocumentPortalLink $link, Request $request, CommercialDocumentPortal $portal)
+    public function show(CommercialDocumentPortalLink $link, Request $request, CommercialDocumentPortal $portal, CommercialOfferAccount $account)
     {
         [$link, $session] = $this->authorize($link, $request, $portal);
         $portal->ensureSnapshot($link->document);
@@ -118,9 +119,24 @@ class CommercialDocumentPortalController extends Controller
             'document' => $link->document,
             'session' => $session,
             'preview' => false,
+            'accountSaveNotice' => $account->resume($link, $request),
+            'savedToAccount' => $account->isSaved($link, $request->user()),
         ])->header('Cache-Control', 'private, no-store, max-age=0')
             ->header('Referrer-Policy', 'no-referrer')
             ->header('X-Robots-Tag', 'noindex, nofollow');
+    }
+
+    public function saveToAccount(CommercialDocumentPortalLink $link, Request $request, CommercialDocumentPortal $portal, CommercialOfferAccount $account): RedirectResponse
+    {
+        [$link] = $this->authorize($link, $request, $portal);
+        if (! $request->user()?->hasVerifiedEmail()) {
+            $account->remember($link, $request);
+
+            return redirect()->route($request->user() ? 'verification.notice' : 'login');
+        }
+        $account->save($link, $request->user());
+
+        return redirect()->route('commercial-portal.show', $link->public_id)->with('portal_success', 'КП сохранено в личном кабинете, в разделе «Мои КП».');
     }
 
     public function pdf(
