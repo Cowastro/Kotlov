@@ -352,7 +352,30 @@ class CrmMailThread extends Model
             ->where(fn (Builder $stages): Builder => $stages->whereNull('crm_mail_threads.sales_stage')->orWhereNotIn('crm_mail_threads.sales_stage', self::CLIENT_EXCLUDED_STAGES))
             ->whereNull('crm_mail_threads.supplier_id')
             ->whereNull('crm_mail_threads.supplier_order_request_id')
-            ->whereRaw("LOWER(COALESCE(crm_mail_threads.participant_email, '')) NOT LIKE ?", ['%'.self::MARKETPLACE_MAIL_DOMAIN]);
+            ->whereRaw(...self::notMarketplaceEmailSql('crm_mail_threads.participant_email'));
+    }
+
+    /**
+     * An address at the marketplace domain or one of its subdomains, case-insensitive: a foreign
+     * domain that merely ends in "21vek.by" (my21vek.by, shop.not21vek.by) is not the marketplace.
+     */
+    public static function isMarketplaceEmail(?string $email): bool
+    {
+        $email = mb_strtolower(trim((string) $email));
+
+        return str_ends_with($email, '@'.self::MARKETPLACE_MAIL_DOMAIN) || str_ends_with($email, '.'.self::MARKETPLACE_MAIL_DOMAIN);
+    }
+
+    /**
+     * SQL twin of isMarketplaceEmail() for whereRaw: the column is not the marketplace (NULL passes).
+     *
+     * @return array{0: string, 1: list<string>}
+     */
+    private static function notMarketplaceEmailSql(string $column): array
+    {
+        $email = "LOWER(TRIM(COALESCE($column, '')))";
+
+        return ["$email NOT LIKE ? AND $email NOT LIKE ?", ['%@'.self::MARKETPLACE_MAIL_DOMAIN, '%.'.self::MARKETPLACE_MAIL_DOMAIN]];
     }
 
     /** Report token of the thread-level condition this thread fails, null when it passes all of them. */
@@ -362,7 +385,7 @@ class CrmMailThread extends Model
             in_array($this->status, self::CLIENT_EXCLUDED_STATUSES, true) => $this->status,
             in_array($this->sales_stage, self::CLIENT_EXCLUDED_STAGES, true) => 'won_lost',
             $this->supplier_id !== null || $this->supplier_order_request_id !== null => 'supplier',
-            str_ends_with(mb_strtolower((string) $this->participant_email), self::MARKETPLACE_MAIL_DOMAIN) => '21vek',
+            self::isMarketplaceEmail($this->participant_email) => '21vek',
             default => null,
         };
     }
@@ -421,7 +444,7 @@ class CrmMailThread extends Model
             ->when($since, fn ($window) => $window->whereRaw($incomingTime.' >= ?', [$since->copy()->utc()->toDateTimeString()]));
 
         if ($applies('not_marketplace')) {
-            $query->whereRaw("LOWER(COALESCE(waiting_mail.from_email, '')) NOT LIKE ?", ['%'.self::MARKETPLACE_MAIL_DOMAIN]);
+            $query->whereRaw(...self::notMarketplaceEmailSql('waiting_mail.from_email'));
         }
         if ($applies('not_classified')) {
             $query->whereNotExists(fn ($assessments) => $assessments->selectRaw('1')
