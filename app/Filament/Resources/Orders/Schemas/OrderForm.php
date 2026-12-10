@@ -6,6 +6,7 @@ use App\Models\Category;
 use App\Models\Order;
 use App\Models\Product;
 use App\Models\Supplier;
+use App\Rules\CheckoutPhone;
 use App\Models\OrderItem;
 use App\Services\Orders\OrderItemSupplyContextResolver;
 use App\Services\StorefrontProductSearch;
@@ -74,7 +75,10 @@ class OrderForm
                     ->columns(2)
                     ->schema([
                         TextInput::make('customer_name')->label('Имя клиента')->required(),
-                        TextInput::make('customer_phone')->label('Телефон')->tel()->required(),
+                        TextInput::make('customer_phone')->label('Телефон')->tel()
+                            ->telRegex(CheckoutPhone::REGEX)
+                            ->validationMessages(['regex' => CheckoutPhone::MESSAGE])
+                            ->maxLength(30)->required(),
                         TextInput::make('customer_email')->label('Email')->email()->columnSpanFull(),
                     ]),
 

@@ -8,6 +8,7 @@ use App\Models\ContactRequest;
 use App\Models\Order;
 use App\Models\Product;
 use App\Models\User;
+use App\Rules\CheckoutPhone;
 use App\Services\CommercialDocuments\QuickCommercialOfferService;
 use App\Services\Orders\QuickOrderService;
 use App\Services\Shipping\EvropochtaCheckout;
@@ -54,7 +55,10 @@ final class QuickOrderAction
             ->form([
                 Section::make('Клиент')->schema([
                     Grid::make(3)->schema([
-                        TextInput::make('customer_phone')->label('Телефон')->tel()->required()->placeholder('+375 (29) 000-00-00')->autofocus(),
+                        TextInput::make('customer_phone')->label('Телефон')->tel()
+                            ->telRegex(CheckoutPhone::REGEX)
+                            ->validationMessages(['regex' => CheckoutPhone::MESSAGE])
+                            ->maxLength(30)->required()->placeholder('+375 (29) 000-00-00')->autofocus(),
                         TextInput::make('customer_name')->label('Имя')->required()->maxLength(255),
                         TextInput::make('customer_email')->label('Email')->email()->maxLength(255),
                     ]),
