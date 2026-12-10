@@ -26,7 +26,7 @@ final class DotContext
         $children = CrmMailThread::where('source_thread_id', $task->thread_id)
             ->pluck('id')->all();
 
-        return CrmMailThread::visibleTo($actor)->whereIn('id', array_unique([$task->thread_id, $task->source_thread_id, ...$draftIds, ...$children]))
+        return CrmMailThread::visibleTo($actor)->whereIn('id', array_unique([$task->thread_id, ...$draftIds, ...$children]))
             ->get()->filter(fn ($t) => app(DotReview::class)->allowed($t, requireOpen: false))->modelKeys();
     }
 
@@ -62,7 +62,8 @@ final class DotContext
         abort_unless(app(DotReview::class)->canAccess($task, $actor), 403);
         $task = $task->fresh(['message', 'thread', 'sourceThread']);
         $ids = $this->threadIds($task, $actor);
-        $messages = CrmMailMessage::visibleTo($actor)->whereIn('thread_id', $ids)->reorder()->orderBy('id')->get();
+        $linked = app(DotMailLinks::class)->messages($task->thread_id, $actor);
+        $messages = CrmMailMessage::visibleTo($actor)->where(fn ($q) => $q->whereIn('thread_id', $ids)->orWhereIn('id', [...$linked->pluck('id')->all(), $task->message_id]))->reorder()->orderBy('id')->get();
         $references = [];
         foreach ($messages as $m) {
             $references['message:'.$m->id] = ['label' => 'Письмо №'.$m->id,
@@ -92,7 +93,10 @@ final class DotContext
             $candidates = CrmMailMessage::visibleTo($actor)->where('direction', 'outgoing')->whereNotNull('sent_at')
                 ->whereNotIn('thread_id', $ids)->whereIn('mailbox_id', DotReviewConnection::settings()->mailbox_ids)
                 ->where('sent_at', '>=', $task->message->received_at)->reorder()->latest('id')->limit(100)->get()
-                ->filter(function ($m) use ($technicalNames, $stems): bool {
+                ->filter(function ($m) use ($technicalNames, $stems, $messages): bool {
+                    if ($messages->contains('id', $m->id) || ($m->metadata['dot_deal_link']['thread_id'] ?? null)) {
+                        return false;
+                    }
                     if (array_intersect($technicalNames, array_column($m->metadata['attachments'] ?? [], 'name'))) {
                         return true;
                     }
@@ -124,7 +128,7 @@ final class DotContext
         ];
     }
 
-    /** A manager confirms the existing source_thread_id relation; no heuristic can write it. */
+    /** A manager confirms one outgoing message; mixed supplier threads stay independent. */
     public function linkCorrespondence(DotReviewTask $task, User $actor, int $messageId, string $expectedVersion): void
     {
         $actor = $actor->fresh();
@@ -140,12 +144,9 @@ final class DotContext
             $branch = CrmMailThread::visibleTo($actor)->lockForUpdate()->findOrFail($message->thread_id);
             if (! app(DotReview::class)->allowed($root) || ! app(DotReview::class)->allowed($branch)
                 || app(DotReview::class)->excluded($message) || $branch->id === $root->id
-                || $root->source_thread_id || $branch->source_thread_id || $branch->splitRequests()->exists()
-                || $branch->order_id || $branch->commercialDocuments()->exists()
-                || OfficeAssistantCase::where('mail_thread_id', $branch->id)->exists()) {
-                throw ValidationException::withMessages(['message_id' => 'У ветки уже есть связь, документы или самостоятельное дело. Автоматически переносить её нельзя.']);
+                || $root->source_thread_id || $branch->source_thread_id || ($message->metadata['dot_deal_link']['thread_id'] ?? null)) {
+                throw ValidationException::withMessages(['message_id' => 'Письмо или ветка уже связаны с другим делом. Существующую связь нельзя перезаписать.']);
             }
-            $branch->update(['source_thread_id' => $root->id]);
             $metadata = $message->metadata ?? [];
             $metadata['dot_deal_link'] = ['thread_id' => $root->id, 'confirmed_by' => $actor->id, 'confirmed_at' => now()->toIso8601String()];
             $message->update(['metadata' => $metadata]);

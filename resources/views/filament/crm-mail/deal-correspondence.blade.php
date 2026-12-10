@@ -7,8 +7,8 @@
         <x-slot name="description">Черновик не означает отправку. Ответы и файлы относятся только к своему запросу.</x-slot>
         <div style="display: grid; gap: 1rem; min-width: 0; overflow-wrap: anywhere;">
             @foreach ($dealMail['rows'] as $branch)
-                <x-filament::section compact wire:key="deal-mail-{{ $branch['draft_id'] ?? 'thread-'.$branch['id'] }}">
-                    <x-slot name="heading">Запрос №{{ $branch['draft_id'] ?? $branch['id'] }} · {{ $branch['recipient'] ?: 'Получатель не выбран' }}</x-slot>
+                <x-filament::section compact wire:key="deal-mail-{{ $branch['request_message_id'] ?? $branch['draft_id'] ?? 'thread-'.$branch['id'] }}">
+                    <x-slot name="heading">Запрос №{{ $branch['request_message_id'] ?? $branch['draft_id'] ?? $branch['id'] }} · {{ $branch['recipient'] ?: 'Получатель не выбран' }}</x-slot>
                     <div style="display: grid; gap: 0.5rem; min-width: 0;">
                         <p><strong>{{ $branch['state'] }}</strong>{{ $branch['selected'] ? ' · Выбран для поставки' : '' }}</p>
                         @if ($branch['sent_at'])<p>Фактическая отправка: {{ $branch['sent_at'] }}</p>@endif

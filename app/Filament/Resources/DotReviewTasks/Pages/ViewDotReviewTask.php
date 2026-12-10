@@ -56,7 +56,7 @@ final class ViewDotReviewTask extends ViewRecord
             Action::make('linkDotCorrespondence')->label('Подтвердить связь исходящего со сделкой')->modalSubmitActionLabel('Сохранить связь')
                 ->authorize(fn (): bool => app(DotReview::class)->canAccess($this->record, auth()->user()))
                 ->visible(fn (): bool => $this->record->state !== 'ready')
-                ->modalDescription('Подтвердите, что вся выбранная ветка относится именно к этой сделке. Совпадения темы или товара недостаточно. Письма не перемещаются и не объединяются; сохраняется явная связь, автор и дата. Ответственный остаётся прежним.')
+                ->modalDescription('Подтвердите, что выбранное исходящее письмо относится именно к этой сделке. Совпадения темы или товара недостаточно. Ветка может содержать другие запросы: они не привязываются. Сохраняются связь письма, автор и дата. Ответственный остаётся прежним.')
                 ->fillForm(fn (): array => ['context_version' => app(DotContext::class)->read($this->record, auth()->user())['version']])
                 ->schema([
                     Hidden::make('context_version')->required(),
@@ -64,7 +64,7 @@ final class ViewDotReviewTask extends ViewRecord
                         ->options(fn (): array => collect(app(DotContext::class)->read($this->record, auth()->user())['references'])
                             ->filter(fn ($ref, $key) => str_starts_with($key, 'candidate_message:'))
                             ->mapWithKeys(fn ($ref, $key) => [substr($key, strlen('candidate_message:')) => $ref['label']])->all()),
-                    Checkbox::make('confirm_relation')->label('Проверил: эта ветка относится к текущей сделке')->accepted(),
+                    Checkbox::make('confirm_relation')->label('Проверил: это письмо относится к текущей сделке')->accepted(),
                 ])
                 ->action(function (array $data): void {
                     abort_unless($data['confirm_relation'] ?? false, 422);

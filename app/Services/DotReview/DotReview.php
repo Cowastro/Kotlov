@@ -132,7 +132,7 @@ final class DotReview
             'customer_request', 'document', 'complaint', 'cancellation', 'unclear' => 'customer_message', 'supplier_reply' => 'supplier_reply', default => null,
         };
         $link = app(SupplierReplyLink::class)->inspect($message);
-        if ($link['candidate_thread_ids'] || $this->supplierRoot($message->thread)) {
+        if ($link['candidate_thread_ids'] || $this->supplierRoot($message->thread) || app(DotMailLinks::class)->inspectIncoming($message)) {
             $type = 'supplier_reply';
         }
         if (! $type || ! in_array($type, $settings->event_types, true)) {
@@ -158,7 +158,7 @@ final class DotReview
     private function supplierRoot(CrmMailThread $thread): ?int
     {
         if ($thread->source_thread_id && ($thread->supplier_id || $thread->supplier_order_request_id
-            || $thread->messages()->where('direction', 'outgoing')->where('metadata->dot_deal_link->thread_id', $thread->source_thread_id)->exists())) {
+        )) {
             return (int) $thread->source_thread_id;
         }
         $roots = OfficeAssistantDraft::where('kind', 'supplier_request')->where('mail_thread_id', $thread->id)
@@ -173,6 +173,7 @@ final class DotReview
             $message = CrmMailMessage::lockForUpdate()->findOrFail($message->id);
             $link = app(SupplierReplyLink::class)->inspect($message);
             $root = $this->supplierRoot($message->thread);
+            $messageLink = app(DotMailLinks::class)->inspectIncoming($message);
             $explicit = (bool) ($message->thread->source_thread_id && $root);
             if (! $root && $link['automatic'] && count($link['candidate_thread_ids']) === 1) {
                 $branch = CrmMailThread::find($link['candidate_thread_ids'][0]);
@@ -180,6 +181,10 @@ final class DotReview
                 $explicit = (bool) $root;
             } elseif ($root && ! $explicit) {
                 $explicit = $link['automatic'];
+            }
+            if (! $root && ($messageLink['automatic'] ?? false)) {
+                $root = $messageLink['root_id'];
+                $explicit = true;
             }
             $target = $root && $explicit ? CrmMailThread::find($root) : $message->thread;
             if (! $target || ! $this->allowed($target) || CrmMailThread::isMarketplaceEmail($target->participant_email)) {

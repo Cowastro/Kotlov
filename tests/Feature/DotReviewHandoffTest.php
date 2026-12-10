@@ -13,6 +13,7 @@ use App\Models\OfficeAssistantCase;
 use App\Models\OfficeAssistantDraft;
 use App\Models\Supplier;
 use App\Models\User;
+use App\Services\CrmMail\DealCorrespondence;
 use App\Services\CrmMail\IncomingMailTelegramNotifier;
 use App\Services\DotReview\DotContext;
 use App\Services\DotReview\DotReview;
@@ -336,7 +337,8 @@ class DotReviewHandoffTest extends TestCase
         Livewire::actingAs($this->actor)->test(ViewDotReviewTask::class, ['record' => $task->id])
             ->callAction('linkDotCorrespondence', ['context_version' => $context['version'], 'message_id' => $sent->id, 'confirm_relation' => true])
             ->assertHasNoActionErrors();
-        $this->assertSame($client->thread_id, $supplier->thread->fresh()->source_thread_id);
+        $this->assertNull($supplier->thread->fresh()->source_thread_id);
+        $this->assertSame($client->thread_id, $sent->fresh()->metadata['dot_deal_link']['thread_id']);
         $this->assertSame($this->actor->id, $sent->fresh()->metadata['dot_deal_link']['confirmed_by']);
         $this->assertSame('negotiation', $client->thread->fresh()->sales_stage);
         $this->assertSame($this->actor->id, $supplier->thread->fresh()->assigned_user_id);
@@ -359,5 +361,44 @@ class DotReviewHandoffTest extends TestCase
         $other = $this->incoming()->thread;
         $m->update(['thread_id' => $other->id]);
         $this->assertFalse(app(DotReview::class)->canAccess($task, $this->actor));
+    }
+
+    public function test_two_deals_in_same_supplier_thread_link_only_their_own_outgoing_and_direct_answer(): void
+    {
+        $client = $this->incoming('Нужны реле DN50, 16 шт.');
+        $other = $this->incoming('Нужен насос PUMP-90, 1 шт.');
+        $task = $this->task($client);
+        $otherTask = $this->task($other);
+        $branch = $this->incoming('Переписка поставщика')->thread;
+        $request = CrmMailMessage::create(['thread_id' => $branch->id, 'mailbox_id' => $this->box->id, 'direction' => 'outgoing',
+            'from_email' => 'review@example.test', 'to' => [['email' => 'supplier@example.test']], 'message_id' => '<relay@example.test>',
+            'sent_at' => now(), 'text_body' => 'Просим реле DN50, 16 шт.']);
+        $context = app(DotContext::class)->read($task, $this->actor);
+        app(DotContext::class)->linkCorrespondence($task, $this->actor, $request->id, $context['version']);
+        $reply = CrmMailMessage::create(['thread_id' => $branch->id, 'mailbox_id' => $this->box->id, 'direction' => 'incoming',
+            'from_email' => 'supplier@example.test', 'in_reply_to' => $request->message_id, 'message_id' => '<relay-answer@example.test>',
+            'received_at' => now(), 'text_body' => 'Реле есть, паспорт во вложении.']);
+        $replyTask = DotReviewTask::where('message_id', $reply->id)->sole();
+        $this->assertSame($client->thread_id, $replyTask->thread_id);
+        $pump = CrmMailMessage::create(['thread_id' => $branch->id, 'mailbox_id' => $this->box->id, 'direction' => 'outgoing',
+            'from_email' => 'review@example.test', 'to' => [['email' => 'supplier@example.test']], 'message_id' => '<pump@example.test>',
+            'in_reply_to' => $reply->message_id, 'sent_at' => now(), 'text_body' => 'Теперь другой запрос: насос PUMP-90, 1 шт.']);
+        $context = app(DotContext::class)->read($otherTask, $this->actor);
+        app(DotContext::class)->linkCorrespondence($otherTask, $this->actor, $pump->id, $context['version']);
+        $a = app(DotContext::class)->read($task->fresh(), $this->actor);
+        $b = app(DotContext::class)->read($otherTask->fresh(), $this->actor);
+        $this->assertContains($reply->id, $a['messages']->modelKeys());
+        $this->assertNotContains($pump->id, $a['messages']->modelKeys());
+        $this->assertNotContains($request->id, $b['messages']->modelKeys());
+        $this->assertNotContains($reply->id, $b['messages']->modelKeys());
+        $this->assertContains($pump->id, $b['messages']->modelKeys());
+        $projection = app(DealCorrespondence::class)->read($client->thread_id, $this->actor);
+        $this->assertCount(1, $projection['rows']);
+        $this->assertEqualsCanonicalizing([$request->id, $reply->id], $projection['rows'][0]['messages']->pluck('id')->all());
+        $forward = $this->incoming('Ответ с нового адреса', fields: ['from_email' => 'unknown@example.test', 'in_reply_to' => $request->message_id]);
+        $unresolved = DotReviewTask::where('message_id', $forward->id)->sole();
+        $this->assertSame($forward->thread_id, $unresolved->thread_id);
+        $this->assertSame('review', $unresolved->link_state);
+        $this->assertNull($branch->fresh()->source_thread_id);
     }
 }
