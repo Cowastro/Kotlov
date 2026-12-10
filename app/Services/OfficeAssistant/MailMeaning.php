@@ -88,7 +88,7 @@ final class MailMeaning
         $transportOffer = preg_match('/(?<!\pL)(?:предлагаем|оказываем|осуществляем|организуем|предоставляем)(?!\pL)/iu', $new)
             && preg_match('/железнодорожн\pL*|грузоперевоз\pL*|транспортн\pL*\s+услуг\pL*|логистическ\pL*\s+услуг\pL*|экспедирован\pL*/iu', $new);
         $directedRequest = $englishRequest || preg_match('/(?<!\pL)(?:выставьте|пришлите|сделайте|подготовьте|посчитайте|рассчитайте|заказываю|заказываем)(?!\pL)|(?<!\pL)(?:прошу|просим)\h+(?:выстав\pL*|пришл\pL*|сдела\pL*|подготов\pL*|посчита\pL*|рассчита\pL*)/iu', $new);
-        $productNeed = preg_match('/(?<!\pL)(?:нуж\pL*|требу\pL*|заказ\pL*|поставк\pL*)[^.!?\r\n]{0,100}(?:кот(?:[её]л|л)\pL*|насос\pL*|затвор\pL*|клапан\pL*|кран\pL*|фильтр\pL*|реле|водонагреват\pL*|термометр\pL*|артикул\pL*|SKU[-_ :]|\bDN\s*\d+)/iu', $new);
+        $productNeed = preg_match('/(?<!\pL)(?:нуж\pL*|требу\pL*)[^.!?\r\n]{0,100}(?:кот(?:[её]л|л)\pL*|насос\pL*|затвор\pL*|клапан\pL*|кран\pL*|фильтр\pL*|реле|водонагреват\pL*|термометр\pL*|артикул\pL*|SKU[-_ :]|\bDN\s*\d+)/iu', $new);
         if ($transportOffer && ! $directedRequest && ! $productNeed) {
             $buy = false;
             $marketing = true;
