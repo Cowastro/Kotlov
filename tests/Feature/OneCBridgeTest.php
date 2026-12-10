@@ -220,11 +220,14 @@ class OneCBridgeTest extends TestCase
 
         $body = json_encode(['value' => [['Ref_Key' => 'aaaaaaaa-0000-0000-0000-000000000001', 'Description' => 'Основной склад', 'IsFolder' => false]]], JSON_UNESCAPED_UNICODE);
         $this->sendPart('/1c/agent/tasks/'.$task->id.'/part?name=warehouses&code=200', $body)->assertOk();
+        $this->assertArrayHasKey('currencies', $task->payload['queries']);
+        $this->sendPart('/1c/agent/tasks/'.$task->id.'/part?name=currencies&code=200', json_encode(['value' => [['Ref_Key' => 'aaaaaaaa-0000-0000-0000-000000000933', 'Description' => 'Белорусский рубль', 'Code' => '933', 'DeletionMark' => false]]]))->assertOk();
         $this->sendPart('/1c/agent/tasks/'.$task->id.'/part?name=vat_rates&code=404', '{"odata.error":{"message":{"value":"Нет такого"}}}')->assertOk();
         $this->sendPart('/1c/agent/tasks/'.$task->id.'/part?name=passwords&code=200', '{}')->assertStatus(409);
         $this->agent()->post('/1c/agent/tasks/'.$task->id.'/result', ['ok' => '1', 'read' => '1'])->assertOk();
-        $this->assertStringStartsWith('Прочитано 1 из 21, заказов 1С: 0. Не отдала 1С (добавьте в состав REST): Организации', $task->fresh()->summary);
+        $this->assertStringStartsWith('Прочитано 2 из 22, заказов 1С: 0. Не отдала 1С (добавьте в состав REST): Организации', $task->fresh()->summary);
         $this->assertSame('Основной склад', OneCReference::query()->where('kind', 'warehouse')->value('description'));
+        $this->assertSame('933', OneCReference::where('kind', 'currency')->value('code'));
 
         Livewire::test(ViewOneCAgentTask::class, ['record' => $task->getRouteKey()])
             ->assertOk()->assertSee('Основной склад')->assertSee('aaaaaaaa-0000-0000-0000-000000000001')->assertSee('Нет такого');
