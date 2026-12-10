@@ -10,7 +10,7 @@
 namespace Tests\Support {
     final class FakeImap
     {
-        /** @var array<int, array{header: object, raw: string, body: string}> */
+        /** @var array<int, array{header: object, raw: string, body: string, attachments?: list<array{0: string, 1: string}>}> */
         public static array $messages = [];
 
         /** Connections opened through the stub, so tests can prove the fake was used. */
@@ -22,7 +22,8 @@ namespace Tests\Support {
             self::$opened = 0;
         }
 
-        public static function add(int $uid, string $from, string $subject, string $body, \DateTimeInterface $at, ?string $inReplyTo = null, string $extraHeaders = ''): void
+        /** @param list<array{0: string, 1: string}> $attachments [file name, bytes]: a multipart letter with the text as part 1. */
+        public static function add(int $uid, string $from, string $subject, string $body, \DateTimeInterface $at, ?string $inReplyTo = null, string $extraHeaders = '', array $attachments = []): void
         {
             [$mailbox, $host] = explode('@', $from);
             $messageId = 'fake-'.$uid.'@example.com';
@@ -39,7 +40,7 @@ namespace Tests\Support {
             ];
             $raw = "From: {$from}\r\nTo: auto-test@kotlov.by\r\nSubject: {$subject}\r\nMessage-ID: <{$messageId}>\r\n"
                 .($inReplyTo ? "In-Reply-To: <{$inReplyTo}>\r\n" : '').$extraHeaders."\r\n";
-            self::$messages[$uid] = ['header' => $header, 'raw' => $raw, 'body' => $body];
+            self::$messages[$uid] = ['header' => $header, 'raw' => $raw, 'body' => $body, 'attachments' => $attachments];
         }
     }
 }
@@ -86,8 +87,19 @@ namespace App\Services\CrmMail {
 
     function imap_fetchstructure($imap, $number, $flags = 0)
     {
-        return (object) ['type' => 0, 'encoding' => 0, 'subtype' => 'PLAIN',
+        $text = (object) ['type' => 0, 'encoding' => 0, 'subtype' => 'PLAIN',
             'parameters' => [(object) ['attribute' => 'charset', 'value' => 'utf-8']]];
+        $files = FakeImap::$messages[$number]['attachments'] ?? [];
+        if ($files === []) {
+            return $text;
+        }
+        $parts = [$text];
+        foreach ($files as [$name]) {
+            $parts[] = (object) ['type' => 3, 'encoding' => 3, 'subtype' => 'VND.MS-EXCEL', 'disposition' => 'attachment',
+                'dparameters' => [(object) ['attribute' => 'filename', 'value' => '=?UTF-8?B?'.base64_encode($name).'?=']]];
+        }
+
+        return (object) ['type' => 1, 'subtype' => 'MIXED', 'parts' => $parts];
     }
 
     function imap_body($imap, $number, $flags = 0)
@@ -97,7 +109,9 @@ namespace App\Services\CrmMail {
 
     function imap_fetchbody($imap, $number, $section, $flags = 0)
     {
-        return FakeImap::$messages[$number]['body'] ?? '';
+        $file = FakeImap::$messages[$number]['attachments'][(int) $section - 2] ?? null;
+
+        return $file ? chunk_split(base64_encode($file[1])) : (FakeImap::$messages[$number]['body'] ?? '');
     }
 }
 

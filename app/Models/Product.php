@@ -464,6 +464,12 @@ class Product extends Model
         return $this->hasMany(ProductPurchasePriceSource::class);
     }
 
+    /** The open retail price a supplier import proposes for a card held for price confirmation. */
+    public function openRetailProposal(): HasOne
+    {
+        return $this->hasOne(ProductRetailProposal::class)->where('state', ProductRetailProposal::OPEN)->latestOfMany();
+    }
+
     public function scopeWithSupplierChannels($query)
     {
         return $query->with([
