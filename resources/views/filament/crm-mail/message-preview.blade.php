@@ -20,7 +20,7 @@
     $hasOriginalHtml = $hasVisibleBody && filled($originalHtml);
 @endphp
 
-<article
+<article id="message-{{ $message->id }}"
     class="crm-mail-card {{ $isIncoming ? 'is-incoming' : 'is-outgoing' }} {{ $wasUnread ? 'is-unread' : '' }}"
     x-data="{ originalOpen: @js($hasOriginalHtml) }"
 >
