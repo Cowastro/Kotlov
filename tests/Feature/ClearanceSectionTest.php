@@ -3,14 +3,17 @@
 namespace Tests\Feature;
 
 use App\Console\Commands\PrepareEcokaminClearanceCommand;
+use App\Filament\Resources\Products\Pages\ListProducts;
 use App\Models\Brand;
 use App\Models\Category;
 use App\Models\Product;
 use App\Models\ProductPurchasePriceSource;
 use App\Models\Supplier;
 use App\Models\SupplierProduct;
+use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Http;
+use Livewire\Livewire;
 use Tests\TestCase;
 
 class ClearanceSectionTest extends TestCase
@@ -161,9 +164,9 @@ class ClearanceSectionTest extends TestCase
         $drafts = $this->drafts();
         $published = $this->publish($drafts->first(), 2470);
         $other = Product::query()->create(['category_id' => $published->category_id, 'name' => 'Не распродажа', 'slug' => 'ne-rasprodazha', 'price' => 10, 'is_active' => true]);
-        $admin = \App\Models\User::factory()->create(['role' => 'admin', 'is_active' => true]);
+        $admin = User::factory()->create(['role' => 'admin', 'is_active' => true]);
 
-        \Livewire\Livewire::actingAs($admin)->test(\App\Filament\Resources\Products\Pages\ListProducts::class)
+        Livewire::actingAs($admin)->test(ListProducts::class)
             ->filterTable('clearance', true)
             ->assertCanSeeTableRecords([$published])
             ->assertCanNotSeeTableRecords([...$drafts->reject(fn ($p) => $p->is($published))->all(), $other])
