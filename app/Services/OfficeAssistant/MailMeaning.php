@@ -2,7 +2,6 @@
 
 namespace App\Services\OfficeAssistant;
 
-use App\Jobs\Suppliers\ApplyBeregMailStock;
 use App\Models\CrmMailAssessment;
 use App\Models\CrmMailbox;
 use App\Models\CrmMailMessage;
@@ -212,12 +211,9 @@ final class MailMeaning
         if ($previewOnly && ($entry = app(AssistantPilotScope::class)->entryId()) && ($assessment->payload['pilot_entry_id'] ?? null) !== $entry) {
             $assessment->update(['payload' => array_replace($assessment->payload, ['pilot_entry_id' => $entry])]);
         }
-        // Exact supplier, mailbox, sender and daily attachment name; the job checks date, schema and version itself.
-        if (! $previewOnly && $assessment->wasRecentlyCreated && BeregMailStockImport::enabled()
-            && is_array(app(BeregMailStockImport::class)->eligible($message))) {
-            // The daily stock file goes to the standard import and journal; the separate mail apply below stays off for it.
-            ApplyBeregMailStock::dispatch($message->id)->afterCommit();
-        } elseif (! $previewOnly && $assessment->wasRecentlyCreated && config('mail_intent.enabled') && config('mail_intent.automatic_price_updates') && $result['price_preview']) {
+        // The daily stock file of Чистый берег is queued by the mail ingest itself (BeregMailStockImport::queue) for the
+        // standard import and journal; the separate mail apply below stays off for it.
+        if (! $previewOnly && $assessment->wasRecentlyCreated && ! app(BeregMailStockImport::class)->accepts($message) && config('mail_intent.enabled') && config('mail_intent.automatic_price_updates') && $result['price_preview']) {
             $profile = SupplierMailProfile::where('supplier_id', $result['supplier_id'])->first();
             if ($profile?->automatic_updates && $profile->approved_by && $result['price_preview']['state'] === 'preview') {
                 try {

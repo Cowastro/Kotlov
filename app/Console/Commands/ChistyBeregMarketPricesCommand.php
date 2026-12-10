@@ -5,6 +5,7 @@ namespace App\Console\Commands;
 use App\Models\Supplier;
 use App\Models\SupplierProduct;
 use App\Services\Market\MarketWebResearchService;
+use App\Services\Pricing\SupplierRetailPrice;
 use Illuminate\Console\Command;
 
 /**
@@ -33,7 +34,7 @@ class ChistyBeregMarketPricesCommand extends Command
     {
         $supplier = Supplier::query()->where('code', SyncChistyBeregCommand::SUPPLIER_CODE)->first();
         $offers = $supplier ? $this->candidates($supplier) : collect();
-        $stats = ['no_margin' => $offers->count(), 'researched' => 0, 'priced' => 0, 'below_cost' => 0, 'not_found' => 0, 'errors' => 0];
+        $stats = ['no_margin' => $offers->count(), 'researched' => 0, 'priced' => 0, 'proposed' => 0, 'below_cost' => 0, 'not_found' => 0, 'errors' => 0];
         $due = $offers->filter(fn (SupplierProduct $offer): bool => ! filled($offer->raw['market_checked_at'] ?? null)
             || now()->subDays(max(1, (int) $this->option('recheck-days')))->gt($offer->raw['market_checked_at']));
         if ($since = $this->option('reset-misses-since')) {
@@ -128,7 +129,14 @@ class ChistyBeregMarketPricesCommand extends Command
             return;
         }
 
-        $product->forceFill(['price' => $market, 'requires_price_confirmation' => false])->save();
+        // The same rule as the import: the minimum over the card's suppliers; a held card gets a proposal, keeps its hold.
+        $retail = app(SupplierRetailPrice::class)->apply($product->fresh(), 'supplier:chisty-bereg-market-prices');
+        if ($retail['action'] === 'proposed') {
+            $stats['proposed']++;
+            $this->line(sprintf('audit.chisty_bereg_market.proposed=%d:%.2f:%.2f', $product->id, $wholesale, $market));
+
+            return;
+        }
         $stats['priced']++;
         $this->line(sprintf('audit.chisty_bereg_market.priced=%d:%.2f:%.2f', $product->id, $wholesale, $market));
     }

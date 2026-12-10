@@ -3,7 +3,6 @@
 namespace App\Jobs\Suppliers;
 
 use App\Models\CrmMailMessage;
-use App\Services\OfficeAssistant\AssistantOwnership;
 use App\Services\Suppliers\BeregMailStockImport;
 use Illuminate\Bus\Queueable;
 use Illuminate\Contracts\Queue\ShouldQueue;
@@ -15,7 +14,7 @@ use Illuminate\Queue\SerializesModels;
  * Runs the standard Чистый берег import for one letter. Own connection and queue («supplier-mail»):
  * retry_after 2400 s outlives the 1800 s timeout, so a running import is never handed to a second worker,
  * and the minutes-long import never holds up the assistant's customer mail on «office-assistant».
- * The assistant's global pause holds the job; the five-letter pilot limit is not touched.
+ * Apart from the assistant: the global pause holds customer work, not this import; the five-letter pilot limit is not touched.
  */
 final class ApplyBeregMailStock implements ShouldQueue
 {
@@ -25,7 +24,7 @@ final class ApplyBeregMailStock implements ShouldQueue
 
     public const QUEUE = 'supplier-mail';
 
-    /** Busy lock or pause: try again after this many seconds, until retryUntil(). */
+    /** Busy lock: try again after this many seconds, until retryUntil(). */
     public const RETRY_SECONDS = 600;
 
     public int $tries = 0;
@@ -39,7 +38,7 @@ final class ApplyBeregMailStock implements ShouldQueue
         $this->onConnection(self::CONNECTION)->onQueue(self::QUEUE);
     }
 
-    /** Busy and paused retries end here; then a person gets the letter as an exception. */
+    /** Busy retries end here; then a person gets the letter as an exception. */
     public function retryUntil(): \DateTimeInterface
     {
         return now()->addHours(6);
@@ -49,11 +48,6 @@ final class ApplyBeregMailStock implements ShouldQueue
     {
         $message = CrmMailMessage::query()->find($this->messageId);
         if (! $message) {
-            return;
-        }
-        if (! app(AssistantOwnership::class)->running()) {
-            $this->release(self::RETRY_SECONDS); // the assistant's global pause holds supplier imports too
-
             return;
         }
         $result = $import->run($message);

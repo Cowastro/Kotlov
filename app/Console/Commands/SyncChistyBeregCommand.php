@@ -7,6 +7,7 @@ use App\Models\Supplier;
 use App\Models\SupplierProduct;
 use App\Models\SupplierSync;
 use App\Models\SupplierSyncRun;
+use App\Services\Pricing\SupplierRetailPrice;
 use App\Services\SupplierProductAvailabilityService;
 use App\Services\Suppliers\ChistyBeregPriceList;
 use App\Services\SupplierSyncJournalRecorder;
@@ -22,8 +23,9 @@ use Illuminate\Support\Str;
  * Every row is kept as a supplier offer (article = the supplier's 8-digit code); a row is linked to a
  * card only by a sure key — its earlier link, the manufacturer code (as a card SKU or another supplier's
  * article) or the exact name — and only within the same brand. The rest wait for manual linking.
- * The recommended retail becomes the card price where Чистый берег is the card's only supplier; where the file
- * gives no margin (РРЦ equals опт) the market price found by supplier:chisty-bereg-market-prices is used instead.
+ * The card price is the minimum РРЦ over the card's suppliers in stock or on order (SupplierRetailPrice); where a
+ * supplier gives no margin (РРЦ equals опт) its market price from supplier:chisty-bereg-market-prices counts instead.
+ * The import never lifts «requires price confirmation»: a held card keeps its price and gets a proposal.
  *
  *   php artisan supplier:sync-chisty-bereg                 # dry run on the last uploaded file
  *   php artisan supplier:sync-chisty-bereg --apply
@@ -396,7 +398,8 @@ class SyncChistyBeregCommand extends Command
             'last_run_at' => now(),
             'last_status' => 'running',
         ]);
-        $stats = ['offers' => 0, 'retail_updated' => 0, 'retail_kept_other_supplier' => 0, 'retail_no_margin' => 0, 'retail_market' => 0, 'gone_from_file' => 0, 'errors' => 0];
+        $stats = ['offers' => 0, 'retail_updated' => 0, 'retail_proposed' => 0, 'retail_from_other_supplier' => 0, 'retail_market' => 0, 'retail_no_candidate' => 0, 'retail_kept_onec_or_sale' => 0, 'gone_from_file' => 0, 'errors' => 0];
+        $retailRule = app(SupplierRetailPrice::class);
         $touched = [];
         $seen = [];
         foreach ($rows as $row) {
@@ -448,22 +451,18 @@ class SyncChistyBeregCommand extends Command
                 if (! $product) {
                     continue;
                 }
-                if ($row['rrc'] > 0) {
-                    $otherSupplier = $product->operationalSupplierProducts()->contains(fn (SupplierProduct $item): bool => (int) $item->supplier_id !== (int) $supplier->id);
-                    if ($otherSupplier) {
-                        $stats['retail_kept_other_supplier']++;
-                    } else {
-                        $retail = self::retailPrice((float) $row['wholesale'], (float) $row['rrc'], $market['market_price'] ?? null);
-                        if ($retail !== (float) $row['rrc']) {
-                            $stats['retail_market']++;
-                        } elseif ($row['rrc'] <= $row['wholesale'] + 0.005) {
-                            $stats['retail_no_margin']++;
-                        }
-                        if (abs((float) $product->price - $retail) > 0.005 || $product->requires_price_confirmation) {
-                            $product->forceFill(['price' => $retail, 'requires_price_confirmation' => false])->save();
-                            $stats['retail_updated']++;
-                        }
-                    }
+                // One retail per card: the minimum РРЦ (or market price) of its suppliers; a held card gets a proposal.
+                $retail = $retailRule->apply($product, self::COMMAND);
+                match ($retail['action']) {
+                    'updated' => $stats['retail_updated']++,
+                    'proposed' => $stats['retail_proposed']++,
+                    'no_candidate' => $stats['retail_no_candidate']++,
+                    'onec', 'sale' => $stats['retail_kept_onec_or_sale']++,
+                    default => null,
+                };
+                if ($retail['candidate'] && in_array($retail['action'], ['updated', 'proposed'], true)) {
+                    $stats['retail_from_other_supplier'] += (int) ($retail['candidate']['supplier_id'] !== (int) $supplier->id);
+                    $stats['retail_market'] += (int) ($retail['candidate']['basis'] === 'market');
                 }
                 if ($product->brand_id) {
                     $supplier->brands()->syncWithoutDetaching([$product->brand_id]);

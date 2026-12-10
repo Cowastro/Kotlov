@@ -10,10 +10,12 @@ use App\Models\SupplierMailProfile;
 use App\Models\SupplierSyncRun;
 use App\Services\OfficeAssistant\AssistantOwnership;
 use App\Services\OfficeAssistant\MailMeaning;
+use App\Jobs\Suppliers\ApplyBeregMailStock;
 use App\Services\SupplierSyncJournalRecorder;
 use Carbon\CarbonImmutable;
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Log;
 use Symfony\Component\Console\Input\ArrayInput;
 use Symfony\Component\Console\Input\InputDefinition;
 use Symfony\Component\Console\Input\InputOption;
@@ -25,7 +27,9 @@ use Symfony\Component\Console\Output\BufferedOutput;
  * the standard sync journal — the same rules as the 09:00 run: one import per file version (SHA-256), no
  * older or undated price, no file over an unproven journal, one applying run at a time.
  * No manager confirmation for a valid daily file; a person gets only the exceptions.
- * Off unless mail_intent.enabled and mail_intent.bereg_stock_import are both on.
+ * Its own switch (mail_intent.bereg_stock_import), apart from the assistant: the mail ingest queues the letter
+ * on «supplier-mail» whether or not the mail-intent classifier is on and whether or not the assistant is paused.
+ * The global pause (office_assistant_controls.paused) holds customer work only; it does not hold this import.
  */
 final class BeregMailStockImport
 {
@@ -36,7 +40,25 @@ final class BeregMailStockImport
 
     public static function enabled(): bool
     {
-        return (bool) config('mail_intent.enabled') && (bool) config('mail_intent.bereg_stock_import');
+        return (bool) config('mail_intent.bereg_stock_import');
+    }
+
+    /** The import is on and the letter is the daily file of the allowed sender in an allowed shared mailbox. */
+    public function accepts(CrmMailMessage $message): bool
+    {
+        return self::enabled() && $message->mailbox && ! $message->mailbox->isPersonal() && ! $message->mailbox->isServiceMailbox()
+            && is_array($this->eligible($message));
+    }
+
+    /** Hands a newly received letter to the «supplier-mail» queue; the job checks date, schema and version itself. */
+    public function queue(CrmMailMessage $message): bool
+    {
+        if (! $this->accepts($message)) {
+            return false;
+        }
+        ApplyBeregMailStock::dispatch($message->id)->afterCommit();
+
+        return true;
     }
 
     /**
@@ -199,9 +221,20 @@ final class BeregMailStockImport
         return $this->record($message, ['state' => 'exception', 'exception' => true, 'reason' => $reason]);
     }
 
-    /** The assistant's result on the existing mail assessment; a person is asked only for exceptions. */
+    /**
+     * The result on the letter itself and, where the classifier assessed it, on the mail assessment;
+     * a person is asked only for exceptions.
+     */
     private function record(CrmMailMessage $message, array $result): array
     {
+        $stored = CrmMailMessage::query()->find($message->id);
+        if ($stored) {
+            $stored->forceFill(['metadata' => array_replace((array) $stored->metadata, ['stock_import' => $result])])->saveQuietly();
+        }
+        if (! empty($result['exception'])) {
+            Log::warning('Чистый берег: файл из письма не применён автоматически.', ['crm_mail_message_id' => $message->id,
+                'state' => $result['state'] ?? null, 'reason' => $result['reason'] ?? null]);
+        }
         $assessment = CrmMailAssessment::query()->where('message_id', $message->id)->first();
         if ($assessment) {
             $payload = $assessment->payload ?? [];
