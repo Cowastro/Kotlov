@@ -81,19 +81,26 @@
             <div class="sum-row"><span>Товары</span><strong>{{ number_format((float)$document->subtotal, 2, ',', ' ') }}</strong></div>
             @if((float)$document->discount_total > 0)<div class="sum-row"><span>Скидка</span><strong>− {{ number_format((float)$document->discount_total, 2, ',', ' ') }}</strong></div>@endif
             <div class="sum-row total"><span>Итого</span><span>{{ number_format((float)$document->total, 2, ',', ' ') }} {{ $document->currency }}</span></div>
-            <a class="button secondary" href="{{ $preview ? route('admin.commercial-documents.pdf', $document) : route('commercial-portal.pdf', $link->public_id) }}" target="_blank">Открыть PDF</a>
-
-            @if(!$preview)
-                @if($savedToAccount ?? false)
+            <div class="account-save" aria-label="Сохранение предложения">
+                @if($preview)
+                    <button class="button save-offer" type="button" disabled aria-describedby="save-offer-preview">Сохранить предложение</button>
+                    <p class="small">Создайте кабинет, чтобы вернуться к этому КП в любой момент</p>
+                    <p class="small preview-help" id="save-offer-preview">Так выглядит блок для клиента. В предпросмотре сохранение отключено.</p>
+                @elseif($savedToAccount ?? false)
                     <a class="button secondary" href="{{ route('account.offers.index') }}">Сохранено · Мои КП</a>
                 @else
                     <form method="post" action="{{ route('commercial-portal.save-account',$link->public_id) }}">@csrf
-                        <button class="button secondary" type="submit">Сохранить КП в личном кабинете</button>
+                        <button class="button save-offer" type="submit">Сохранить предложение</button>
                     </form>
-                    <p class="small">Войдите или зарегистрируйтесь, чтобы сохранить это и следующие предложения в разделе «Мои КП».</p>
+                    @guest
+                        <p class="small">Создайте кабинет, чтобы вернуться к этому КП в любой момент</p>
+                    @else
+                        <p class="small">Предложение появится в разделе «Мои КП» вашего кабинета.</p>
+                    @endguest
                 @endif
                 <p class="small"><a href="{{ route('partners') }}#company-connect">Для компаний: стать B2B-партнёром</a></p>
-            @endif
+            </div>
+            <a class="button secondary" href="{{ $preview ? route('admin.commercial-documents.pdf', $document) : route('commercial-portal.pdf', $link->public_id) }}" target="_blank">Открыть PDF</a>
 
             @if($preview)
                 <div class="notice" style="margin-top:14px">Кнопки принятия, изменения и отказа доступны только клиенту.</div>

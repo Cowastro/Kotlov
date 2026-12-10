@@ -15,7 +15,7 @@
                 @if($available)<a class="tf-btn btn-primary" href="{{ route('account.offers.open',$saved->id) }}">Открыть КП</a>@endif
             </article>
         @empty
-            <div class="account-offer-card"><p>Пока нет сохранённых КП. Откройте предложение из письма и нажмите «Сохранить КП в личном кабинете».</p></div>
+            <div class="account-offer-card"><p>Пока нет сохранённых КП. Откройте предложение из письма и нажмите «Сохранить предложение».</p></div>
         @endforelse
         </div>
     </div></section>

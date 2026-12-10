@@ -67,7 +67,7 @@ final class CommercialOfferAccount
         $url = $this->pendingUrl($request);
         $request->session()->forget(self::PENDING_KEY);
         if (! $url) {
-            return ['error' => true, 'text' => 'Сохранение не завершено: время входа истекло. Нажмите «Сохранить КП в личном кабинете» ещё раз.'];
+            return ['error' => true, 'text' => 'Сохранение не завершено: время входа истекло. Нажмите «Сохранить предложение» ещё раз.'];
         }
         try {
             $this->save($link, $request->user());
