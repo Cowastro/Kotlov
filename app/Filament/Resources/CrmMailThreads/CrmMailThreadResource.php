@@ -250,7 +250,7 @@ class CrmMailThreadResource extends Resource
             Section::make('КП и счета этой переписки')->collapsible()->compact()
                 ->schema([
                     RepeatableEntry::make('thread_documents')->hiddenLabel()
-                        ->state(fn (CrmMailThread $record) => $record->commercialDocuments()->orderByDesc('id')->get()->filter(fn ($doc) => CommercialDocumentResource::canView($doc))->values())
+                        ->state(fn (CrmMailThread $record) => app(MailQuoteHandoff::class)->linkedDocuments($record))
                         ->schema([
                             TextEntry::make('number')->label('Документ')->url(fn (CommercialDocument $record) => CommercialDocumentResource::getUrl('view', ['record' => $record])),
                             TextEntry::make('type')->label('Вид')->formatStateUsing(fn ($state) => CommercialDocument::TYPES[$state] ?? $state),

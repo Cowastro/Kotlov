@@ -7,6 +7,7 @@ use App\Filament\Resources\CrmMailThreads\CrmMailThreadResource;
 use App\Models\CommercialDocument;
 use App\Models\CrmMailThread;
 use App\Services\OfficeAssistant\CurrentMailText;
+use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Validator;
 
 /** Review-only handoff to the existing document form; never creates or sends a document. */
@@ -25,6 +26,16 @@ final class MailQuoteHandoff
 
         return $thread->commercialDocuments()->where('type', 'quote')->where('status', '!=', 'cancelled')
             ->orderByDesc('id')->get()->first(fn ($doc) => CommercialDocumentResource::canView($doc));
+    }
+
+    public function linkedDocuments(CrmMailThread $thread): Collection
+    {
+        $this->authorize($thread);
+
+        return CommercialDocument::query()->where(function ($query) use ($thread): void {
+            $query->where('crm_mail_thread_id', $thread->id)
+                ->orWhereHas('sourceDocument', fn ($source) => $source->where('crm_mail_thread_id', $thread->id));
+        })->orderByDesc('id')->get()->filter(fn ($doc) => CommercialDocumentResource::canView($doc))->values();
     }
 
     public function prepare(CrmMailThread $thread): array

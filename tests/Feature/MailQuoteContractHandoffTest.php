@@ -141,6 +141,32 @@ class MailQuoteContractHandoffTest extends TestCase
         Mail::assertNothingQueued();
     }
 
+    public function test_explicit_standard_invoice_keeps_rows_and_is_visible_from_its_source_thread_only(): void
+    {
+        $source = app(MailQuoteHandoff::class)->prepare($this->thread);
+        $source['items'] = array_map(fn ($row) => array_replace($row, ['vat_rate' => 20]), $source['items']);
+        app(MailQuoteHandoff::class)->stage($this->thread, $source + ['reviewed' => true]);
+        Livewire::withQueryParams(['mail_thread' => $this->thread->id])->test(CreateCommercialDocument::class)
+            ->fillForm(['client_name' => 'Покупатель', 'client_email' => 'buyer@example.test'])
+            ->call('create')->assertHasNoFormErrors();
+        $quote = CommercialDocument::sole();
+        $this->assertDatabaseCount('commercial_documents', 1);
+        Livewire::test(ViewCommercialDocument::class, ['record' => $quote->id])
+            ->callAction('convert')->assertHasNoActionErrors();
+        $invoice = CommercialDocument::where('type', 'invoice')->sole();
+        $this->assertSame($quote->id, $invoice->source_document_id);
+        $this->assertEquals(186.43, $invoice->total);
+        $this->assertSame(['AFRISO 63802', 'Electrolux ETB-16'], $invoice->items->pluck('name')->all());
+        $this->assertSame([$invoice->id, $quote->id], app(MailQuoteHandoff::class)->linkedDocuments($this->thread)->pluck('id')->all());
+        $other = CrmMailThread::create(['mailbox_id' => $this->thread->mailbox_id, 'thread_key' => 'other-invoice-source',
+            'participant_email' => 'buyer@example.test', 'status' => 'new']);
+        $this->assertCount(0, app(MailQuoteHandoff::class)->linkedDocuments($other));
+        $this->assertDatabaseCount('commercial_contracts', 0);
+        $this->assertDatabaseCount('crm_mail_messages', 2);
+        Mail::assertNothingSent();
+        Mail::assertNothingQueued();
+    }
+
     public function test_two_tabs_cannot_consume_each_others_handoff(): void
     {
         $source = app(MailQuoteHandoff::class)->prepare($this->thread);
