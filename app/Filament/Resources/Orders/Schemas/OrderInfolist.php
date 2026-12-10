@@ -128,11 +128,11 @@ class OrderInfolist
 
                         TextEntry::make('created_at')
                             ->label('Создан')
-                            ->dateTime('d.m.Y H:i'),
+                            ->dateTime('d.m.Y H:i', config('app.display_timezone', 'Europe/Minsk')),
 
                         TextEntry::make('corrected_at')
                             ->label('Скорректирован')
-                            ->dateTime('d.m.Y H:i')
+                            ->dateTime('d.m.Y H:i', config('app.display_timezone', 'Europe/Minsk'))
                             ->visible(fn (Order $record): bool => $record->corrected_at !== null)
                             ->helperText(fn (Order $record): ?string => $record->correctedBy?->name),
 
@@ -1428,8 +1428,8 @@ class OrderInfolist
                                         default => 'Ожидает отправки',
                                     }),
                                 TextEntry::make('sent_at')
-                                    ->label('Время отправки')
-                                    ->dateTime('d.m.Y H:i')
+                                    ->label('Время отправки (Минск)')
+                                    ->dateTime('d.m.Y H:i', config('app.display_timezone', 'Europe/Minsk'))
                                     ->placeholder('—'),
                                 TextEntry::make('sms_id')->label('ID сообщения SMS.BY')->placeholder('—'),
                             ]),
@@ -1440,8 +1440,8 @@ class OrderInfolist
                             ->contained(false)
                             ->schema([
                                 TextEntry::make('created_at')
-                                    ->label('Дата')
-                                    ->dateTime('d.m.Y H:i'),
+                                    ->label('Дата (Минск)')
+                                    ->dateTime('d.m.Y H:i', config('app.display_timezone', 'Europe/Minsk')),
 
                                 TextEntry::make('user.name')
                                     ->label('Кто изменил')
