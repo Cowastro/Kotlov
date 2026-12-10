@@ -486,7 +486,7 @@ class ViewCrmMailThread extends ViewRecord
         $primary = [];
         $secondary = [];
         foreach ($actions as $action) {
-            if (in_array($action->getName(), ['reviewMeaning', 'reviewVirtualAssistant', 'reanalyseVirtualAssistant', 'manage_notes', 'take', 'reply', 'edit_draft', 'send_draft'], true)) {
+            if (in_array($action->getName(), ['reviewMeaning', 'reviewVirtualAssistant', 'reanalyseVirtualAssistant', 'manage_notes', 'mail_quote_handoff', 'take', 'reply', 'edit_draft', 'send_draft'], true)) {
                 $primary[] = $action;
             } else {
                 $secondary[] = $action;
