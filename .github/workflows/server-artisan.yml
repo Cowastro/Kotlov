@@ -395,6 +395,9 @@ jobs:
             grep -E '^deploy\.stage=(git|composer|package-discover|migrate|optimize|complete)$' "$detail_log" || true
             echo "safe_deploy_diagnostic_end"
           fi
+          if [[ ( "$TASK" == "artisan-dry-run" || "$TASK" == "artisan-apply" ) && "${ARTISAN_ARGV[0]:-}" == "inbox:archive-telegram-start" ]]; then
+            grep -E '^metric\.telegram_start\.(matched|archived)=[0-9]+$' "$detail_log" || true
+          fi
           if [[ "$TASK" == "verify-commercial-pdf" ]]; then
             echo "safe_diagnostic_output_begin"
             cat "$detail_log"
