@@ -111,5 +111,20 @@
     </tbody>
 </table>
 <p>Настоящая спецификация является неотъемлемой частью договора.</p>
+<table class="requisites">
+    <tr><th>ПОСТАВЩИК</th><th>ПОКУПАТЕЛЬ</th></tr>
+    <tr>
+        <td>
+            {{ $seller['name'] ?? '' }}
+            <div class="signature">Подпись: ________________ {{ $seller['director'] ?? '' }}</div>
+            <div class="signature">М.П. (при наличии)</div>
+        </td>
+        <td>
+            {{ $buyer['name'] ?? '' }}
+            <div class="signature">Подпись: ________________ {{ $buyer['representative'] ?? '' }}</div>
+            <div class="signature">М.П. (при наличии)</div>
+        </td>
+    </tr>
+</table>
 </body>
 </html>
