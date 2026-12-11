@@ -10,6 +10,8 @@ use Illuminate\Support\Facades\DB;
 
 class EvropochtaShipmentManagement
 {
+    public const RECIPIENT_PHONE_CHANGE_COMMENT = 'Европочта подтвердила новый телефон получателя.';
+
     public const RECIPIENT_CHANGE_COMMENT = 'Европочта подтвердила исправление ФИО получателя.';
 
     private const NAME_FIELDS = ['surname', 'name', 'patronymic_name'];
@@ -121,18 +123,29 @@ class EvropochtaShipmentManagement
             $fields[$field] = $value;
         }
 
+        if (filled($data['receiver_phone_number'] ?? null)) {
+            $fields['phone_number'] = EvropochtaRecipient::validate($data)['receiver_phone_number'];
+        }
+
         $this->mutate($order, $actor, function (Order $locked) use ($actor, $fields, $data): void {
             $number = $locked->evropochta_tracking_number;
             $recipient = $this->carrier->recipientForCorrection($number);
             if (! hash_equals($this->recipientSignature($locked, $recipient), (string) ($data['recipient_review'] ?? ''))) {
                 throw new EvropochtaShipmentException('Данные отправления изменились. Откройте форму заново.');
             }
-            $changes = array_filter($fields, fn (string $value, string $field): bool => $recipient['receiver_'.$field] !== $value, ARRAY_FILTER_USE_BOTH);
+            $changes = array_filter($fields, fn (string $value, string $field): bool => ($field === 'phone_number' ? preg_replace('/\D/', '', $recipient['receiver_phone_number'] ?? '') : $recipient['receiver_'.$field]) !== $value, ARRAY_FILTER_USE_BOTH);
             if ($changes === []) {
                 return;
             }
 
             $this->carrier->updateRecipientName($number, $changes);
+            if (isset($changes['phone_number'])) {
+                $confirmed = $this->carrier->recipientForCorrection($number);
+                if (preg_replace('/\D/', '', $confirmed['receiver_phone_number'] ?? '') !== $changes['phone_number']) {
+                    throw new EvropochtaShipmentException('Европочта не подтвердила новый телефон. Обновите данные получателя перед повторной попыткой.');
+                }
+            }
+
             foreach ($changes as $field => $value) {
                 $recipient['receiver_'.$field] = $value;
             }
@@ -143,7 +156,9 @@ class EvropochtaShipmentManagement
             $locked->save();
             $locked->statusHistory()->create([
                 'user_id' => $actor->id, 'status_from' => $locked->status, 'status_to' => $locked->status,
-                'comment' => self::RECIPIENT_CHANGE_COMMENT,
+                'comment' => isset($changes['phone_number'])
+                    ? self::RECIPIENT_PHONE_CHANGE_COMMENT
+                    : self::RECIPIENT_CHANGE_COMMENT,
             ]);
         }, onlyCreated: false);
     }
@@ -152,7 +167,7 @@ class EvropochtaShipmentManagement
     {
         $names = array_map(fn (string $field): string => $recipient['receiver_'.$field], self::NAME_FIELDS);
 
-        return hash_hmac('sha256', json_encode([$order->id, $order->evropochta_tracking_number, ...$names], JSON_THROW_ON_ERROR), config('app.key'));
+        return hash_hmac('sha256', json_encode([$order->id, $order->evropochta_tracking_number, ...$names, $recipient['receiver_phone_number'] ?? null], JSON_THROW_ON_ERROR), config('app.key'));
     }
 
     private function mutate(Order $order, User $actor, callable $action, bool $onlyCreated = true): void

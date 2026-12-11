@@ -239,10 +239,10 @@ class Evropochta
         try {
             $response = $this->request()->patch("postal/{$number}", ['receiver' => $fields]);
         } catch (ConnectionException) {
-            throw new EvropochtaShipmentException('Европочта не подтвердила изменение. Откройте форму заново, чтобы проверить ФИО.');
+            throw new EvropochtaShipmentException('Европочта не подтвердила изменение. Откройте форму заново, чтобы проверить данные получателя.');
         }
         if (! $response->successful() || $response->json('message') !== 'Внесены изменения в заявку') {
-            throw new EvropochtaShipmentException('Европочта не подтвердила изменение ФИО. Проверьте статус отправления и данные получателя.');
+            throw new EvropochtaShipmentException('Европочта не подтвердила изменение данных получателя. Проверьте статус отправления и данные получателя.');
         }
     }
 

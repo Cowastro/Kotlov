@@ -392,6 +392,31 @@ class EvropochtaOrderShipmentTest extends TestCase
         $this->assertSame('processing', $order->fresh()->status);
     }
 
+    public function test_cancelled_shipment_can_be_reissued_once_from_the_order(): void
+    {
+        $this->signIn();
+        Bus::fake();
+        $order = $this->order(['status' => 'shipped', 'evropochta_tracking_number' => self::TRACK]);
+        $order->forceFill(['carrier_status_text' => 'Отменена'])->save();
+        $replacement = 'BY080027046774';
+        Http::fake([
+            self::API.'postal/'.self::TRACK => Http::response($this->carrierStatus(90, 'Отменено')),
+            self::API.'postal/create' => Http::response(['number' => $replacement]),
+        ]);
+
+        Livewire::test(ViewOrder::class, ['record' => $order->id])
+            ->assertActionEnabled('createEvropochtaShipment')
+            ->callAction('createEvropochtaShipment', $this->recipient() + ['label_format' => 'thermal', 'notify_receiver' => false])
+            ->assertHasNoActionErrors();
+
+        $this->assertSame($replacement, $order->fresh()->evropochta_tracking_number);
+        $this->assertSame('shipped', $order->fresh()->status);
+        $this->assertSame($replacement, app(EvropochtaOrderShipment::class)->create($order, $this->recipient()));
+        Http::assertSent(fn (Request $request): bool => $request->method() === 'POST'
+            && $request['external_id'] === 'KOTLOV-ORDER-'.$order->id.'-'.self::TRACK);
+        Http::assertSentCount(2);
+    }
+
     public function test_cancellation_checks_the_current_status_even_if_the_button_was_visible(): void
     {
         $order = $this->order(['evropochta_tracking_number' => self::TRACK]);
