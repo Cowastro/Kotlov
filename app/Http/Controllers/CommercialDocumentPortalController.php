@@ -9,6 +9,7 @@ use App\Services\CommercialDocuments\CommercialDocumentPdf;
 use App\Services\CommercialDocuments\CommercialDocumentPortal;
 use App\Services\CommercialDocuments\CommercialDocumentWorkflow;
 use App\Services\CommercialDocuments\CommercialOfferAccount;
+use App\Services\CommercialDocuments\PublicCommercialOffer;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Response;
@@ -20,12 +21,16 @@ class CommercialDocumentPortalController extends Controller
 {
     public function preview(CommercialDocument $commercialDocument, CommercialDocumentPortal $portal)
     {
+        abort_unless(auth()->user()?->isManager() && auth()->user()?->is_active, 403);
         $link = $commercialDocument->portalLinks()
             ->whereNull('revoked_at')
             ->where('expires_at', '>', now())
             ->latest('id')
             ->firstOrFail();
 
+        if ($link->isLinkAccess()) {
+            return $this->sharedResponse($link, request(), app(CommercialOfferAccount::class), true);
+        }
         $portal->ensureSnapshot($commercialDocument);
         $link->loadMissing(['document.items.product', 'document.manager', 'document.order']);
 
@@ -50,6 +55,10 @@ class CommercialDocumentPortalController extends Controller
                 ->header('X-Robots-Tag', 'noindex, nofollow');
         }
 
+        if ($link->isLinkAccess()) {
+            return redirect()->to($portal->url($link));
+        }
+
         return response()->view('commercial-portal.activate', [
             'link' => $link,
             'token' => $token,
@@ -63,6 +72,9 @@ class CommercialDocumentPortalController extends Controller
     {
         try {
             $link = $portal->resolveToken($token);
+            if ($link->isLinkAccess()) {
+                return redirect()->to($portal->url($link));
+            }
             $existing = $portal->authorizedSession($link, $request);
             if ($existing) {
                 return redirect()->route('commercial-portal.show', $link->public_id);
@@ -108,6 +120,9 @@ class CommercialDocumentPortalController extends Controller
 
     public function show(CommercialDocumentPortalLink $link, Request $request, CommercialDocumentPortal $portal, CommercialOfferAccount $account)
     {
+        if ($link->isLinkAccess()) {
+            return $this->sharedResponse($link, $request, $account);
+        }
         [$link, $session] = $this->authorize($link, $request, $portal);
         $portal->ensureSnapshot($link->document);
         $link->increment('open_count');
@@ -128,7 +143,11 @@ class CommercialDocumentPortalController extends Controller
 
     public function saveToAccount(CommercialDocumentPortalLink $link, Request $request, CommercialDocumentPortal $portal, CommercialOfferAccount $account): RedirectResponse
     {
-        [$link] = $this->authorize($link, $request, $portal);
+        if ($link->isLinkAccess()) {
+            $this->assertSharedUsable($link);
+        } else {
+            [$link] = $this->authorize($link, $request, $portal);
+        }
         if (! $request->user()?->hasVerifiedEmail()) {
             $account->remember($link, $request);
 
@@ -145,6 +164,14 @@ class CommercialDocumentPortalController extends Controller
         CommercialDocumentPortal $portal,
         CommercialDocumentPdf $pdf,
     ): Response {
+        if ($link->isLinkAccess()) {
+            $this->assertSharedUsable($link);
+
+            return response(app(PublicCommercialOffer::class)->pdf($link->document), 200, [
+                'Content-Type' => 'application/pdf', 'Content-Disposition' => 'inline; filename=offer.pdf',
+                'Cache-Control' => 'private, no-store, max-age=0', 'Referrer-Policy' => 'no-referrer', 'X-Robots-Tag' => 'noindex, nofollow, noarchive',
+            ]);
+        }
         [$link, $session] = $this->authorize($link, $request, $portal);
         $portal->event($link, $session, 'pdf_downloaded', $request);
 
@@ -249,11 +276,32 @@ class CommercialDocumentPortalController extends Controller
         }
     }
 
+    private function assertSharedUsable(CommercialDocumentPortalLink $link): void
+    {
+        $link->loadMissing('document.items.product.category');
+        abort_unless($link->isLinkAccess() && $link->isUsable() && $link->document->type === 'quote'
+            && ! in_array($link->document->status, ['expired', 'cancelled'], true)
+            && (! $link->document->valid_until || $link->document->valid_until->copy()->endOfDay()->isFuture()), 410);
+    }
+
+    private function sharedResponse(CommercialDocumentPortalLink $link, Request $request, CommercialOfferAccount $account, bool $preview = false): Response
+    {
+        $this->assertSharedUsable($link);
+
+        return response()->view('commercial-portal.public-show', [
+            'offer' => app(PublicCommercialOffer::class)->data($link->document),
+            'urls' => ['pdf' => route('commercial-portal.pdf', $link->public_id), 'save' => route('commercial-portal.save-account', $link->public_id)],
+            'preview' => $preview, 'savedToAccount' => ! $preview && $account->isSaved($link, $request->user()),
+            'accountSaveNotice' => $preview ? null : $account->resume($link, $request),
+        ])->header('Cache-Control', 'private, no-store, max-age=0')->header('Referrer-Policy', 'no-referrer')->header('X-Robots-Tag', 'noindex, nofollow, noarchive');
+    }
+
     private function authorize(
         CommercialDocumentPortalLink $link,
         Request $request,
         CommercialDocumentPortal $portal,
     ): array {
+        abort_if($link->isLinkAccess(), 403, 'Ссылка разрешает только просмотр предложения.');
         $link->loadMissing(['document.items.product', 'document.manager', 'document.order']);
         if ($link->revoked_at) {
             abort(410, 'Доступ к предложению был отозван.');

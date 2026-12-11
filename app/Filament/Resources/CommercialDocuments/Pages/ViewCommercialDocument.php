@@ -7,6 +7,7 @@ use App\Filament\Resources\CommercialDocuments\CommercialDocumentResource;
 use App\Filament\Resources\CrmMailThreads\CrmMailThreadResource;
 use App\Filament\Resources\Orders\OrderResource;
 use App\Models\CommercialDocument;
+use App\Models\CommercialDocumentPortalLink;
 use App\Models\IntegrationSource;
 use App\Models\Supplier;
 use App\Services\CommercialContracts\ClientContractTemplateGenerator;
@@ -544,10 +545,16 @@ class ViewCommercialDocument extends ViewRecord
                     ->color('primary')
                     ->visible(fn (): bool => $this->record->type === 'quote'
                         && ! in_array($this->record->status, ['expired', 'cancelled'], true))
-                    ->action(function (): void {
+                    ->schema([
+                        Select::make('access_mode')->label('Кто может открыть')->options(CommercialDocumentPortalLink::ACCESS_MODES)
+                            ->default(CommercialDocumentPortalLink::DEVICE)->required()
+                            ->helperText('«У кого есть ссылка» можно переслать. На странице и в её PDF будут только товары и цены, без данных получателя. Старые защищённые ссылки не изменятся.'),
+                    ])
+                    ->modalHeading('Создать ссылку на это КП')->modalSubmitActionLabel('Получить ссылку')
+                    ->action(function (array $data): void {
                         try {
                             $portal = app(CommercialDocumentPortal::class);
-                            $link = $portal->publish($this->record, auth()->user());
+                            $link = $portal->publish($this->record, auth()->user(), $data['access_mode']);
                             Notification::make()
                                 ->success()
                                 ->title('Онлайн-предложение готово')
@@ -590,8 +597,13 @@ class ViewCommercialDocument extends ViewRecord
                     ->visible(fn (): bool => $this->record->portalLinks()
                         ->whereNull('revoked_at')->where('expires_at', '>', now())->exists())
                     ->requiresConfirmation()
-                    ->action(function (): void {
-                        $link = $this->record->portalLinks()->whereNull('revoked_at')->latest('id')->firstOrFail();
+                    ->schema([
+                        Select::make('link_id')->label('Ссылка для отзыва')->required()
+                            ->options(fn (): array => $this->record->portalLinks()->whereNull('revoked_at')->where('expires_at', '>', now())->latest('id')->get()->mapWithKeys(fn ($link): array => [$link->id => (CommercialDocumentPortalLink::ACCESS_MODES[$link->access_mode] ?? 'Подтверждённое устройство').' · до '.$link->expires_at->format('d.m.Y')])->all())
+                            ->default(fn () => $this->record->portalLinks()->whereNull('revoked_at')->latest('id')->value('id')),
+                    ])
+                    ->action(function (array $data): void {
+                        $link = $this->record->portalLinks()->findOrFail((int) $data['link_id']);
                         app(CommercialDocumentPortal::class)->revoke($link);
                         Notification::make()->success()->title('Онлайн-доступ отозван')->send();
                     }),
@@ -627,7 +639,7 @@ class ViewCommercialDocument extends ViewRecord
                     ->modalHeading('Отключить выбранное устройство?')
                     ->modalDescription('На этом устройстве потребуется повторное подтверждение кодом из email.')
                     ->action(function (array $data): void {
-                        $link = $this->record->portalLinks()->latest('id')->firstOrFail();
+                        $link = $this->record->portalLinks()->whereHas('sessions', fn ($query) => $query->whereKey((int) $data['session_id']))->latest('id')->firstOrFail();
                         $session = $link->sessions()->findOrFail((int) $data['session_id']);
                         app(CommercialDocumentPortal::class)->revokeSession($session, auth()->user());
                         Notification::make()->success()->title('Устройство отключено')->send();

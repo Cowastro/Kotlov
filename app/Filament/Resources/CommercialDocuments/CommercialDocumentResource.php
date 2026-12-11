@@ -12,6 +12,7 @@ use App\Filament\Resources\MarketResearchReports\MarketResearchReportResource;
 use App\Filament\Resources\Orders\OrderResource;
 use App\Models\Category;
 use App\Models\CommercialDocument;
+use App\Models\CommercialDocumentPortalLink;
 use App\Models\CrmContact;
 use App\Models\CrmCounterparty;
 use App\Models\Product;
@@ -773,15 +774,20 @@ class CommercialDocumentResource extends Resource
                                 return $link->expires_at->isPast() ? 'Срок ссылки истёк' : 'Активен';
                             })
                             ->color(fn (string $state): string => $state === 'Активен' ? 'success' : 'gray'),
+                        TextEntry::make('portal_access_mode')->label('Кто может открыть')
+                            ->state(fn (CommercialDocument $record): string => CommercialDocumentPortalLink::ACCESS_MODES[$record->portalLinks()->latest('id')->value('access_mode')] ?? 'Подтверждённое устройство'),
                         TextEntry::make('portal_views')
+                            ->visible(fn (CommercialDocument $record): bool => ! $record->portalLinks()->latest('id')->first()?->isLinkAccess())
                             ->label('Просмотры')
                             ->state(fn (CommercialDocument $record): int => $record->portalEvents()->where('type', 'proposal_viewed')->count()),
                         TextEntry::make('portal_devices')
+                            ->visible(fn (CommercialDocument $record): bool => ! $record->portalLinks()->latest('id')->first()?->isLinkAccess())
                             ->label('Подтверждённые устройства')
                             ->state(fn (CommercialDocument $record): int => $record->portalLinks()
                                 ->withCount(['sessions' => fn ($query) => $query->whereNull('revoked_at')->where('expires_at', '>', now())])
                                 ->latest('id')->first()?->sessions_count ?? 0),
                         TextEntry::make('portal_last_opened')
+                            ->visible(fn (CommercialDocument $record): bool => ! $record->portalLinks()->latest('id')->first()?->isLinkAccess())
                             ->label('Последнее открытие')
                             ->state(fn (CommercialDocument $record) => $record->portalLinks()->max('last_opened_at'))
                             ->dateTime('d.m.Y H:i')
@@ -796,6 +802,7 @@ class CommercialDocumentResource extends Resource
                             ->copyable()
                             ->columnSpanFull(),
                         ViewEntry::make('portal_devices_list')
+                            ->visible(fn (CommercialDocument $record): bool => ! $record->portalLinks()->latest('id')->first()?->isLinkAccess())
                             ->hiddenLabel()
                             ->view('filament.commercial-documents.portal-devices', function (CommercialDocument $record): array {
                                 $link = $record->portalLinks()->latest('id')->first();

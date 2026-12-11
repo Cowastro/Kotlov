@@ -18,19 +18,25 @@ use RuntimeException;
 
 class CommercialDocumentPortal
 {
-    public function publish(CommercialDocument $document, ?User $user = null): CommercialDocumentPortalLink
+    public function publish(CommercialDocument $document, ?User $user = null, string $accessMode = CommercialDocumentPortalLink::DEVICE): CommercialDocumentPortalLink
     {
+        if (! array_key_exists($accessMode, CommercialDocumentPortalLink::ACCESS_MODES)) {
+            throw new RuntimeException('Неизвестный режим доступа.');
+        }
+        if ($accessMode === CommercialDocumentPortalLink::LINK && (! $user?->isManager() || ! $user?->is_active || in_array($document->status, ['expired', 'cancelled'], true))) {
+            throw new RuntimeException('Общую ссылку создаёт активный менеджер для действующего КП.');
+        }
         if ($document->type !== 'quote') {
             throw new RuntimeException('Онлайн-доступ создаётся только для коммерческого предложения.');
         }
-        if (! filter_var((string) $document->client_email, FILTER_VALIDATE_EMAIL)) {
+        if ($accessMode === CommercialDocumentPortalLink::DEVICE && ! filter_var((string) $document->client_email, FILTER_VALIDATE_EMAIL)) {
             throw new RuntimeException('Для онлайн-доступа нужен корректный email клиента.');
         }
         if ($document->valid_until?->isPast()) {
             throw new RuntimeException('Нельзя опубликовать предложение с истёкшим сроком действия.');
         }
 
-        $active = $document->portalLinks()
+        $active = $document->portalLinks()->where('access_mode', $accessMode)
             ->whereNull('revoked_at')
             ->where('expires_at', '>', now())
             ->latest('id')
@@ -49,6 +55,7 @@ class CommercialDocumentPortal
         }
 
         $link = $document->portalLinks()->create([
+            'access_mode' => $accessMode,
             'public_id' => (string) Str::uuid(),
             'token_hash' => hash('sha256', $token),
             'token_encrypted' => $token,
@@ -64,6 +71,10 @@ class CommercialDocumentPortal
 
     public function url(CommercialDocumentPortalLink $link): string
     {
+        if ($link->isLinkAccess()) {
+            return route('commercial-portal.show', $link->public_id);
+        }
+
         return rtrim((string) config('app.url'), '/').'/offer/access/'.rawurlencode($link->token_encrypted);
     }
 
@@ -83,6 +94,9 @@ class CommercialDocumentPortal
 
     public function activateFirstDevice(CommercialDocumentPortalLink $link, Request $request): ?CommercialDocumentPortalSession
     {
+        if ($link->isLinkAccess()) {
+            throw new RuntimeException('Для просмотра по ссылке подтверждение устройства не используется.');
+        }
         if ($link->sessions()->whereNull('revoked_at')->where('expires_at', '>', now())->exists()) {
             return null;
         }
@@ -96,6 +110,9 @@ class CommercialDocumentPortal
 
     public function requestCode(CommercialDocumentPortalLink $link, Request $request): CommercialDocumentPortalChallenge
     {
+        if ($link->isLinkAccess()) {
+            throw new RuntimeException('Для просмотра по ссылке подтверждение устройства не используется.');
+        }
         $code = (string) random_int(100000, 999999);
         $challenge = $link->challenges()->create([
             'public_id' => (string) Str::uuid(),
@@ -114,6 +131,9 @@ class CommercialDocumentPortal
     public function verifyCode(CommercialDocumentPortalChallenge $challenge, string $code, Request $request): CommercialDocumentPortalSession
     {
         $challenge->loadMissing('link.document');
+        if ($challenge->link->isLinkAccess()) {
+            throw new RuntimeException('Подтверждение устройства недоступно.');
+        }
         if ($challenge->consumed_at || $challenge->expires_at->isPast() || $challenge->attempts >= 5) {
             throw new RuntimeException('Код просрочен. Запросите новый код.');
         }
