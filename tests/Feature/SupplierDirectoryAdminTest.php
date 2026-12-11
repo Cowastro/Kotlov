@@ -75,10 +75,16 @@ class SupplierDirectoryAdminTest extends TestCase
             ->searchTable('Поставщик из справочника')
             ->assertSeeText('Бренд справочника')
             ->assertSeeText('Онлайн-прайс и остатки')
-            ->assertSeeText('Последнее обновление (Минск) 11.12.2026 06:35')
             ->assertSeeText('Google Таблица · Ежедневно в 09:00 · автообновление включено')
             ->assertSee('href="https://docs.google.com/spreadsheets/d/example"', false)
             ->assertSee('target="_blank"', false);
+
+        $supplier->sources()->update(['is_active' => false]);
+
+        Livewire::actingAs($admin)
+            ->test(ListSuppliers::class)
+            ->searchTable('Поставщик из справочника')
+            ->assertSeeText('Последнее обновление (Минск) 11.12.2026 06:35');
     }
 
     public function test_brand_knows_which_suppliers_sell_it(): void
