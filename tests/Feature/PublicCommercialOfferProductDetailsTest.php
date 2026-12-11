@@ -81,6 +81,7 @@ class PublicCommercialOfferProductDetailsTest extends TestCase
             'whole quantity' => [[], [], 'шт.', 'В наличии'],
             'insufficient quantity' => [[], ['stock_quantity' => 1], 'шт.', 'Наличие уточняется'],
             'stale quantity' => [[], ['last_stock_synced_at' => 'stale'], 'шт.', 'Наличие уточняется'],
+            'undated quantity is not confirmed by row updated_at' => [[], ['last_stock_synced_at' => null, 'last_synced_at' => null], 'шт.', 'Наличие уточняется'],
             'unknown quantity including always-available flag' => [[], ['stock_quantity' => null, 'stock_status' => 'always_available'], 'шт.', 'Наличие уточняется'],
             'zero is not explicit out-of-stock' => [[], ['stock_quantity' => 0, 'in_stock' => false], 'шт.', 'Наличие уточняется'],
             'fresh preorder' => [[], ['stock_quantity' => 0, 'in_stock' => false, 'stock_status' => 'preorder'], 'шт.', 'Под заказ'],

@@ -90,7 +90,8 @@ final class PublicCommercialOffer
         $catalogue = clone $product;
         $catalogue->setRelation('integrationProducts', $product->operationalIntegrationProducts());
         $catalogue->setRelation('supplierProducts', $product->operationalSupplierProducts()
-            ->filter(fn (SupplierProduct $link) => $link->exactFileStock() === null)->values());
+            ->filter(fn (SupplierProduct $link) => $link->exactFileStock() === null
+                && ($link->last_stock_synced_at ?? $link->last_synced_at) !== null)->values());
         if ($catalogue->effectiveAvailabilityStatus() === Product::AVAILABILITY_OUT_OF_STOCK) {
             return 'out_of_stock';
         }
