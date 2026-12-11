@@ -108,8 +108,16 @@ class EnrichTskAqualiderFullTest extends TestCase
         $this->assertEquals($before, $product->fresh()->documents);
         $this->assertCount(2, $product->fresh()->drawings, 'complete drawings are still saved');
 
+        // A chart saved before the mark was painted over is cleaned on the next run.
+        $chart = public_path(ltrim(collect($product->fresh()->drawings)->first(fn ($d) => str_contains($d['url'], 'grafik-'))['url'], '/'));
+        $marked = imagecreatetruecolor(1800, 1040);
+        imagefill($marked, 0, 0, imagecolorallocate($marked, 255, 255, 255));
+        imagefilledrectangle($marked, 1585, 62, 1745, 90, imagecolorallocate($marked, 195, 202, 211));
+        imagepng($marked, $chart);
+
         $this->artisan('supplier:enrich-tsk-nasosy', ['--full' => true, '--apply' => true, '--sleep' => 0, '--skip-ai' => true])
             ->expectsOutputToContain('metric.tsk_enrich.skipped_done=0')->assertSuccessful();
+        $this->assertSame(0xFFFFFF, imagecolorat(imagecreatefrompng($chart), 1660, 75) & 0xFFFFFF);
     }
 
     public function test_the_supplier_mark_is_painted_over_on_the_chart_and_grid_lines_stay(): void
