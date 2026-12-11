@@ -20,6 +20,8 @@ class IncomingMailTelegramNotifier
     public function send(CrmMailMessage $message): bool
     {
         if (app(\App\Services\DotReview\DotReview::class)->suppressesLegacy($message)) {
+            // Keep the content-free handoff private, but never silently lose an actionable letter.
+            app(\App\Services\DotReview\DotMailControl::class)->ensure($message);
             return false;
         }
         $assessment = null;

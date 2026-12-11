@@ -2,8 +2,11 @@
 
 namespace Tests\Feature;
 
+use App\Filament\Resources\CommercialDocuments\CommercialDocumentResource;
 use App\Filament\Resources\CrmMailThreads\Pages\ViewCrmMailThread;
 use App\Filament\Resources\DotReviewTasks\Pages\ViewDotReviewTask;
+use App\Models\CommercialContract;
+use App\Models\CommercialDocument;
 use App\Models\CrmMailbox;
 use App\Models\CrmMailMessage;
 use App\Models\CrmMailThread;
@@ -400,5 +403,36 @@ class DotReviewHandoffTest extends TestCase
         $this->assertSame($forward->thread_id, $unresolved->thread_id);
         $this->assertSame('review', $unresolved->link_state);
         $this->assertNull($branch->fresh()->source_thread_id);
+    }
+
+    public function test_native_case_reuses_its_invoice_and_contract_and_ready_does_not_change_commercial_stage(): void
+    {
+        $message = $this->incoming('Согласны на две позиции, просим договор.', ['sales_stage' => 'negotiation']);
+        $task = $this->task($message);
+        $invoice = CommercialDocument::create(['type' => 'invoice', 'status' => 'draft',
+            'crm_mail_thread_id' => $message->thread_id, 'manager_id' => $this->actor->id, 'created_by' => $this->actor->id,
+            'currency' => 'BYN', 'total' => 186.43, 'client_name' => 'Synthetic buyer']);
+        $contract = CommercialContract::create(['commercial_document_id' => $invoice->id,
+            'created_by' => $this->actor->id, 'status' => 'generated', 'seller_snapshot' => ['name' => 'Synthetic seller'],
+            'buyer_snapshot' => ['name' => 'Synthetic buyer'], 'terms_snapshot' => []]);
+        $url = CommercialDocumentResource::getUrl('view', ['record' => $invoice]);
+        foreach ([1, 2] as $attempt) {
+            Livewire::actingAs($this->actor)->test(ViewCrmMailThread::class, ['record' => $message->thread_id])
+                ->assertActionHasUrl('mail_invoice_handoff', $url)->assertSee($contract->number);
+        }
+        Livewire::actingAs($this->actor)->test(ViewDotReviewTask::class, ['record' => $task->id])
+            ->mountAction('writeDotRecommendation')->setActionData($this->recommendation($message))
+            ->callMountedAction()->assertHasNoActionErrors();
+        $this->assertSame('ready', $task->fresh()->state);
+        $this->assertSame('negotiation', $message->thread->fresh()->sales_stage);
+        $this->assertSame($this->actor->id, $message->thread->fresh()->assigned_user_id);
+        $this->assertSame('Manager note stays', $message->thread->fresh()->manager_note);
+        $this->assertDatabaseCount('commercial_documents', 1);
+        $this->assertDatabaseCount('commercial_contracts', 1);
+        $this->assertDatabaseCount('dot_review_tasks', 1);
+        $this->assertDatabaseCount('orders', 0);
+        Mail::assertNothingSent();
+        Queue::assertNothingPushed();
+        Http::assertNothingSent();
     }
 }

@@ -18,6 +18,10 @@ final class DotSignals
 
     public function send(int $taskId): bool
     {
+        $pending = DotReviewTask::find($taskId);
+        if ($pending?->message) {
+            app(DotMailControl::class)->ensure($pending->message);
+        }
         $claimed = DB::transaction(function () use ($taskId): ?DotReviewTask {
             $task = DotReviewTask::lockForUpdate()->find($taskId);
             $settings = DotReviewConnection::settings();

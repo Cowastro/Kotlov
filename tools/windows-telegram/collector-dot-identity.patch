@@ -1,0 +1,16 @@
+--- a/kotlov_telegram.py
++++ b/kotlov_telegram.py
+@@ -2,2 +2,3 @@
+ import argparse
++from dot_signal import annotate_dot_message
+ import ctypes
+@@ -98,5 +99,6 @@
+             link = f"https://t.me/c/{str(chat['id'])[4:]}/{m['message_id']}"
+-        rows.append({"update_id": update, "message_id": m["message_id"], "date": m["date"],
+-                     "author": name or m.get("sender_chat", {}).get("title", ""),
+-                     "text": m["text"], "link": link})
++        row = {"update_id": update, "message_id": m["message_id"], "date": m["date"],
++               "author": name or m.get("sender_chat", {}).get("title", ""),
++               "text": m["text"], "link": link}
++        rows.append(annotate_dot_message(row, m, state["chat_id"]))
+     state["messages"] = rows[-2000:]
