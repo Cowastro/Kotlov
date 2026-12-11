@@ -13,6 +13,16 @@ use Illuminate\Support\Facades\Http;
  */
 trait ScrapesAqualiderCard
 {
+    /** Pause after every request to aqualider.by, ms (0 = none). */
+    protected int $aqualiderPauseMs = 0;
+
+    protected function aqualiderPause(): void
+    {
+        if ($this->aqualiderPauseMs > 0) {
+            usleep($this->aqualiderPauseMs * 1000);
+        }
+    }
+
     /** Download a page; null on any failure. */
     protected function fetchCard(string $url): ?string
     {
@@ -133,6 +143,86 @@ trait ScrapesAqualiderCard
 
         return compact('name', 'brand', 'article', 'price', 'specs', 'image', 'images', 'breadcrumb', 'desc',
             'stockText', 'stockStatus', 'inStock');
+    }
+
+    /**
+     * Everything beyond the basics on a current aqualider.by card: full-size
+     * photos (zoom «-lg»), the description pane, documents (PDF) and the
+     * «Размеры и графики» pane (head/flow chart + dimension drawing).
+     *
+     * @return array{images: string[], desc_text: string, documents: array<int, array{label: string, url: string}>, drawings: array<int, array{label: string, url: string}>}
+     */
+    protected function parseCardExtras(string $html): array
+    {
+        $base = 'https://aqualider.by';
+        $abs = fn (string $u): string => str_starts_with($u = html_entity_decode($u, ENT_QUOTES | ENT_HTML5, 'UTF-8'), 'http') ? $u : $base.'/'.ltrim($u, '/');
+        $markup = preg_replace('#<script\b.*?</script>#is', '', $html) ?? $html;
+
+        $images = [];
+        if (preg_match_all('#<img[^>]+class="aq-zoom__img"[^>]+src="([^"]+)"|<img[^>]+src="([^"]+)"[^>]+class="aq-zoom__img"#i', $markup, $zm, PREG_SET_ORDER)) {
+            foreach ($zm as $z) {
+                $images[$abs($z[1] ?: $z[2])] = true;
+            }
+        }
+        if ($images === [] && preg_match_all('#aq-gallery__slide[^>]*>\s*<img[^>]+src="([^"]+)"#isu', $markup, $gm)) {
+            foreach ($gm[1] as $u) {
+                $images[$abs($u)] = true;
+            }
+        }
+
+        $descText = '';
+        if (preg_match('#aq-tabs__pane--desc">(.*?)<div class="aq-tabs__pane aq-tabs__pane--#su', $markup, $dm)) {
+            $descText = trim((string) preg_replace("/\n{3,}/", "\n\n", strip_tags(str_replace(['</p>', '<br>', '<br/>', '</li>', '</h2>', '</h3>'], "\n", $dm[1]))));
+            $descText = html_entity_decode($descText, ENT_QUOTES | ENT_HTML5, 'UTF-8');
+        }
+
+        $documents = [];
+        if (preg_match_all('#<a[^>]+href="[^"]*dokumenty\?file=([^"&]+)"[^>]*class="aq-doc"[^>]*>.*?<span>(.*?)</span>#su', $markup, $dc, PREG_SET_ORDER)) {
+            foreach ($dc as $d) {
+                $url = rawurldecode(html_entity_decode($d[1], ENT_QUOTES | ENT_HTML5, 'UTF-8'));
+                if (preg_match('#^https://aqualider\.by/static/document-archive/[0-9a-f]{16,}\.pdf$#i', $url)) {
+                    $documents[$url] = ['label' => $this->documentLabel($this->htmlText($d[2])), 'url' => $url];
+                }
+            }
+        }
+
+        $drawings = [];
+        if (preg_match('#aq-tabs__pane--razmery">(.*?)(?:<div class="aq-tabs__pane aq-tabs__pane--|$)#su', $markup, $rm)
+            && preg_match_all('#<img[^>]+src="([^"]+)"[^>]*alt="([^"]*)"#iu', $rm[1], $im, PREG_SET_ORDER)) {
+            foreach ($im as $i) {
+                $url = $abs($i[1]);
+                $label = str_contains($url, '/api/grafik') ? 'График напора и расхода'
+                    : (str_starts_with($this->htmlText($i[2]), 'Размеры') ? 'Габаритные размеры' : 'Схема');
+                $drawings[$url] = ['label' => $label, 'url' => $url];
+            }
+        }
+
+        return ['images' => array_keys($images), 'desc_text' => $descText,
+            'documents' => array_values($documents), 'drawings' => array_values($drawings)];
+    }
+
+    /** «Instruktsiya-UNIPUMP-serii-ESO-VINT-0_V2312» → «Инструкция UNIPUMP серии ESO VINT 0». */
+    protected function documentLabel(string $raw): string
+    {
+        $text = trim((string) preg_replace('/[-_]+/u', ' ', $raw));
+        $low = mb_strtolower($text);
+        $kind = match (true) {
+            str_contains($low, 'sertifikat') || str_contains($low, 'сертификат') => 'Сертификат соответствия',
+            str_contains($low, 'deklarats') || str_contains($low, 'декларац') => 'Декларация о соответствии',
+            str_contains($low, 'pasport') || str_contains($low, 'паспорт') => 'Паспорт',
+            str_contains($low, 'instruktsi') || str_contains($low, 'rukovodstv') || str_contains($low, 'инструкц') || str_contains($low, 'руководств') => 'Инструкция по эксплуатации',
+            str_contains($low, 'katalog') || str_contains($low, 'каталог') => 'Каталог',
+            str_contains($low, 'skhema') || str_contains($low, 'схем') => 'Схема',
+            default => null,
+        };
+        if ($kind === null) {
+            return ($text !== '' ? $text : 'Документ').' (PDF)';
+        }
+        // Keep the Latin model part («UNIPUMP ESO VINT 0»): it tells documents of a card apart.
+        $model = trim((string) preg_replace('/\b(?:sertifikat|sootvetstviya|sootvetstvii|deklaratsiya|deklaratsii|o|pasport|instruktsiya|instruktsii|po|ekspluatatsii|rukovodstvo|serii|nasosy|pogruzhnye|skvazhinnye|tr|ts|\d{3}|\d{4}|v\d{3,4})\b/iu', ' ', $text));
+        $model = trim((string) preg_replace('/\s+/u', ' ', $model));
+
+        return $kind.($model !== '' && mb_strlen($model) <= 40 ? ' '.$model : '').' (PDF)';
     }
 
     /** @return array<string,mixed> */
@@ -310,6 +400,8 @@ trait ScrapesAqualiderCard
                 $resp = Http::timeout(25)->withOptions(['verify' => false])->withHeaders(['User-Agent' => 'Mozilla/5.0'])->get($url);
             } catch (\Throwable) {
                 continue;
+            } finally {
+                $this->aqualiderPause();
             }
             if (! $resp->successful() || ! str_starts_with((string) $resp->header('Content-Type'), 'image/')) {
                 continue;

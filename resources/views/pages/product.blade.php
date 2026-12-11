@@ -858,6 +858,8 @@
                         return [trim((string) $label) => (string) $value];
                     })->all();
                 $documents = is_array($product->documents) ? array_filter($product->documents) : [];
+                $drawings = collect(is_array($product->drawings) ? $product->drawings : [])
+                    ->filter(fn ($drawing) => is_array($drawing) && filled($drawing['url'] ?? null))->values();
                 $xoControllerManualUrl = '/docs/kotlov-xo-controller-1-2os-ru.pdf';
                 $isXoCeramicPro100 = $product->slug === 'pelletnaya-gorelka-kotlov-xo-ceramic-pro-100-kvt';
                 $renderedProductContent = (string) $product->content;
@@ -995,6 +997,13 @@
                     <li class="nav-tab-item" role="presentation">
                         <a href="#documents" data-bs-toggle="tab" class="tf-btn-tab" role="tab">
                             <span class="h5 fw-medium">Документы</span>
+                        </a>
+                    </li>
+                @endif
+                @if ($drawings->isNotEmpty())
+                    <li class="nav-tab-item" role="presentation">
+                        <a href="#drawings" data-bs-toggle="tab" class="tf-btn-tab" role="tab">
+                            <span class="h5 fw-medium">Размеры и графики</span>
                         </a>
                     </li>
                 @endif
@@ -1231,6 +1240,22 @@
                                     @endif
                                 @endforeach
                             </div>
+                        </div>
+                    </div>
+                @endif
+
+                {{-- Размеры и графики --}}
+                @if ($drawings->isNotEmpty())
+                    <div class="tab-pane" id="drawings" role="tabpanel">
+                        <div class="product-drawings">
+                            @foreach ($drawings as $drawing)
+                                <figure class="product-drawings__item">
+                                    <a href="{{ $drawing['url'] }}" target="_blank" rel="noopener" title="Открыть в полном размере">
+                                        <img src="{{ $drawing['url'] }}" alt="{{ ($drawing['label'] ?? 'Схема') . ': ' . $product->name }}" loading="lazy" decoding="async">
+                                    </a>
+                                    <figcaption>{{ $drawing['label'] ?? 'Схема' }}</figcaption>
+                                </figure>
+                            @endforeach
                         </div>
                     </div>
                 @endif

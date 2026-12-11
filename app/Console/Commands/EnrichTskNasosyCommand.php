@@ -34,6 +34,8 @@ class EnrichTskNasosyCommand extends Command
         {--sheet-url= : Override the default Google Sheet URL}
         {--limit= : Process only the first N linked products}
         {--sleep=600 : Delay between card requests, ms}
+        {--full : Everything from the card: full-size photos, missing specs, documents (PDF), charts and dimension drawings}
+        {--redo : With --full: also cards done in the last 30 days}
         {--in-stock-only : Only products currently in stock}
         {--only-missing : Only products missing a photo or description}
         {--max-current-attrs= : Process only products with this many or fewer current attribute rows}
@@ -49,9 +51,17 @@ class EnrichTskNasosyCommand extends Command
     private const IMAGE_DIR = 'img/products/tsk-nasosy';
     private const DEFAULT_SHEET_URL = 'https://docs.google.com/spreadsheets/d/1NlqXqVky2cDDAELEEKKAO0e07mpZjpkhLOQN13YWiuU/edit';
 
+    private const DOCS_DIR = 'docs/tsk-nasosy';
+    private const DRAWINGS_DIR = 'img/products/tsk-nasosy/razmery';
+    private const STATE_PATH = 'suppliers/tsk-nasosy/aqualider-full-done.json';
+
     private bool $apply;
+
+    /** @var array<int, string> product id => date of the last --full pass */
+    private array $done = [];
     private array $stats = ['linked' => 0, 'candidates' => 0, 'scraped' => 0, 'images' => 0,
-                            'content' => 0, 'attrs' => 0, 'url_updated' => 0, 'fetch_failed' => 0, 'errors' => 0];
+                            'content' => 0, 'attrs' => 0, 'url_updated' => 0, 'fetch_failed' => 0, 'errors' => 0,
+                            'documents' => 0, 'drawings' => 0, 'files_downloaded' => 0, 'skipped_done' => 0];
 
     public function handle(): int
     {
@@ -97,6 +107,11 @@ class EnrichTskNasosyCommand extends Command
             ->get(['sp.id as sp_id', 'sp.supplier_article', 'sp.source_url', 'sp.in_stock',
                    'p.id as product_id', 'p.category_id', 'p.name', 'p.images', 'p.content', DB::raw('COALESCE(pav.attribute_rows, 0) as attribute_rows')]);
 
+        $full = (bool) $this->option('full');
+        if ($full) {
+            $this->aqualiderPauseMs = max(0, (int) $this->option('sleep'));
+            $this->done = json_decode((string) (\Illuminate\Support\Facades\Storage::disk('local')->get(self::STATE_PATH) ?? '[]'), true) ?: [];
+        }
         $candidates = [];
         foreach ($rows as $r) {
             $article = $this->foldArticle((string) $r->supplier_article);
@@ -106,6 +121,11 @@ class EnrichTskNasosyCommand extends Command
             }
             $this->stats['linked']++;
             if ($this->option('only-missing') && ! $this->needsContent($r)) {
+                continue;
+            }
+            if ($full && ! $this->option('redo') && isset($this->done[(int) $r->product_id])
+                && strtotime($this->done[(int) $r->product_id]) > time() - 30 * 86400) {
+                $this->stats['skipped_done']++;
                 continue;
             }
             $r->card_url = $url;
@@ -118,7 +138,7 @@ class EnrichTskNasosyCommand extends Command
         $candidates = array_slice($candidates, 0, $limit);
 
         if (! $this->apply) {
-            foreach (['linked', 'candidates'] as $key) {
+            foreach (['linked', 'candidates', 'skipped_done'] as $key) {
                 $this->line("metric.tsk_enrich.{$key}={$this->stats[$key]}");
             }
             $this->line('metric.tsk_enrich.map=' . count($map));
@@ -136,6 +156,9 @@ class EnrichTskNasosyCommand extends Command
                 $this->warn("[error] {$r->supplier_article}: " . $e->getMessage());
             }
             usleep((int) $this->option('sleep') * 1000);
+        }
+        if ($full && $this->apply) {
+            \Illuminate\Support\Facades\Storage::disk('local')->put(self::STATE_PATH, json_encode($this->done));
         }
 
         $this->newLine();
@@ -162,6 +185,12 @@ class EnrichTskNasosyCommand extends Command
 
         $pid = (int) $r->product_id;
         $catId = (int) $r->category_id;
+
+        if ($this->option('full')) {
+            $this->enrichFull($r, $html, $d, $now);
+
+            return;
+        }
 
         $onlyAi = (bool) $this->option('only-ai');
 
@@ -195,6 +224,102 @@ class EnrichTskNasosyCommand extends Command
         $this->line(sprintf('<fg=cyan>%s</> #%d %s | фото:%d specs:%d',
             $r->supplier_article, $pid, mb_substr((string) $r->name, 0, 40),
             count($d['images']), count($d['specs'])));
+    }
+
+    /** --full: everything the card offers, without touching what our own sources filled. */
+    private function enrichFull(object $r, string $html, array $d, $now): void
+    {
+        $pid = (int) $r->product_id;
+        $x = $this->parseCardExtras($html);
+
+        // Photos: our earlier aqualider downloads (aq-*) were medium size — replace them with the
+        // full-size set; photos from any other source stay.
+        $current = array_values(array_filter((array) json_decode((string) $r->images, true), fn ($v) => is_string($v) && trim($v) !== ''));
+        $ownAqualider = $current !== [] && ! array_filter($current, fn (string $p) => ! str_contains($p, '/aq-'.$pid.'-'));
+        $photos = $x['images'] !== [] ? $x['images'] : $d['images'];
+        if ($current === [] || ($ownAqualider && count($photos) >= 1)) {
+            $this->stats['images'] += $this->downloadCardImages($pid, $photos, self::IMAGE_DIR, true);
+        }
+
+        // Characteristics: add the ones the card lacks; existing values stay.
+        if ($d['specs'] !== []) {
+            $this->stats['attrs'] += $this->writeCardSpecs($pid, (int) $r->category_id, $d['specs']);
+        }
+
+        $update = [];
+        $documents = [];
+        foreach ($x['documents'] as $doc) {
+            $local = $this->storeFile($doc['url'], self::DOCS_DIR.'/'.basename(parse_url($doc['url'], PHP_URL_PATH)), 'application/pdf');
+            if ($local !== null) {
+                $documents[] = ['label' => $doc['label'], 'url' => '/'.$local];
+            }
+        }
+        if ($documents !== []) {
+            $kept = array_values(array_filter((array) json_decode((string) DB::table('products')->where('id', $pid)->value('documents'), true),
+                fn ($doc) => ! str_starts_with((string) (is_array($doc) ? ($doc['url'] ?? '') : $doc), '/'.self::DOCS_DIR.'/')));
+            $update['documents'] = json_encode(array_merge($kept, $documents), JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+            $this->stats['documents'] += count($documents);
+        }
+
+        $drawings = [];
+        foreach ($x['drawings'] as $drawing) {
+            $file = str_contains($drawing['url'], '/api/grafik')
+                ? 'grafik-'.preg_replace('/[^0-9A-Za-z]+/', '-', (string) $r->supplier_article).'-'.substr(md5($drawing['url']), 0, 8).'.png'
+                : basename((string) parse_url($drawing['url'], PHP_URL_PATH));
+            $local = $this->storeFile($drawing['url'], self::DRAWINGS_DIR.'/'.$file, 'image/');
+            if ($local !== null) {
+                $drawings[] = ['label' => $drawing['label'], 'url' => '/'.$local];
+            }
+        }
+        if ($drawings !== []) {
+            $update['drawings'] = json_encode($drawings, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+            $this->stats['drawings'] += count($drawings);
+        }
+        if ($update !== []) {
+            DB::table('products')->where('id', $pid)->update($update + ['updated_at' => $now]);
+        }
+
+        if (! (bool) $this->option('skip-ai') && trim((string) $r->content) === '') {
+            $this->generateAiContent($pid, (string) $r->name, $x['desc_text'] !== '' ? $x['desc_text'] : $d['desc'], $d['specs'], $now);
+        }
+        if ($r->source_url !== $r->card_url) {
+            DB::table('supplier_products')->where('id', $r->sp_id)->update(['source_url' => $r->card_url, 'updated_at' => $now]);
+            $this->stats['url_updated']++;
+        }
+        $this->done[$pid] = $now->toDateString();
+        $this->line(sprintf('audit.tsk_enrich.card=%d:%d:%d:%d:%d', $pid, count($photos), count($d['specs']), count($documents), count($drawings)));
+    }
+
+    /**
+     * Download once into public/$relative (documents and drawings repeat across a series).
+     * Returns the relative path, or null when the file could not be fetched.
+     */
+    private function storeFile(string $url, string $relative, string $typePrefix): ?string
+    {
+        $path = public_path($relative);
+        if (is_file($path) && filesize($path) > 0) {
+            return $relative;
+        }
+        try {
+            $response = \Illuminate\Support\Facades\Http::timeout(60)->withOptions(['verify' => false])
+                ->withHeaders(['User-Agent' => 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/124 Safari/537.36'])->get($url);
+        } catch (\Throwable) {
+            return null;
+        } finally {
+            $this->aqualiderPause();
+        }
+        $body = $response->body();
+        if (! $response->successful() || ! str_starts_with((string) $response->header('Content-Type'), $typePrefix)
+            || $body === '' || strlen($body) > 40 * 1024 * 1024) {
+            return null;
+        }
+        if (! is_dir(dirname($path))) {
+            mkdir(dirname($path), 0755, true);
+        }
+        file_put_contents($path, $body);
+        $this->stats['files_downloaded']++;
+
+        return $relative;
     }
 
     private function generateAiContent(int $pid, string $name, string $rawDesc, array $specs, $now): void

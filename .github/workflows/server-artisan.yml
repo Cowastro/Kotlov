@@ -1063,6 +1063,7 @@ jobs:
             grep -E '^audit\.tsk_sync\.would_create_category=[0-9]+:[0-9]+$' "$detail_log" || true
             grep -E '^audit\.tsk_sync\.would_create_brand=[a-z0-9-]+:[0-9]+$' "$detail_log" || true
             grep -E '^audit\.tsk_sync\.trace(_row)?=[0-9]+:[0-9A-Za-z,:_ -]+$' "$detail_log" || true
+            grep -E '^audit\.tsk_enrich\.card=[0-9:]+$' "$detail_log" | tail -n 50 || true
             echo "safe_tsk_metrics_end"
           fi
           if [[ "${ARTISAN_ARGV[0]:-}" == "supplier:repair-tsk-pump-categories" ]]; then

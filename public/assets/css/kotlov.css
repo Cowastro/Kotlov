@@ -4274,3 +4274,47 @@ button.icon-close-popup { border: 0; background: transparent; padding: 0; min-wi
 
 /* Staff entry points use the same authorization as the editable B2B workspace. */
 .header-account-identity{max-width:110px;line-height:1.25;text-align:left}.header-account-identity>span{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.header-account-identity small{display:block;font-size:10px;color:#6b7280;margin-top:3px;font-weight:500}.account-quick-menu .account-workspace-role{padding:6px 8px 3px;color:#687481;font-size:11px}.account-quick-menu .account-workspace-entry{background:#fdf0f0;color:#bb3039;font-weight:600;min-height:40px;display:flex;align-items:center}.account-workspace-access{display:flex;align-items:center;justify-content:space-between;gap:24px;border:1px solid #e0e5e9;border-radius:14px;padding:22px;margin-bottom:24px;background:#f8fafb}.account-workspace-access small{font-size:12px;color:#657280}.account-workspace-access h4{font-size:22px;line-height:1.4;margin:4px 0 8px}.account-workspace-access p{font-size:14px;color:#56616e;line-height:1.6;max-width:680px}.account-workspace-actions{display:flex;flex-wrap:wrap;gap:10px;flex-shrink:0}.account-workspace-actions a{min-height:44px}@media(max-width:900px){.account-workspace-access{flex-direction:column;align-items:stretch;gap:16px;padding:16px}.account-workspace-actions{flex-shrink:1}.account-workspace-actions a{flex:1;justify-content:center;white-space:normal}}
+
+/* Карточка товара: «Размеры и графики» (графики напора, габаритные чертежи) */
+.product-drawings {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 360px), 1fr));
+    gap: 20px;
+}
+
+.product-drawings__item {
+    margin: 0;
+    padding: 16px;
+    background: #fff;
+    border: 1px solid #ececec;
+    border-radius: 12px;
+}
+
+.product-drawings__item a {
+    display: block;
+}
+
+.product-drawings__item img {
+    display: block;
+    width: 100%;
+    height: auto;
+    max-height: 520px;
+    object-fit: contain;
+}
+
+.product-drawings__item figcaption {
+    margin-top: 10px;
+    color: #555;
+    font-size: 14px;
+    text-align: center;
+}
+
+@media (max-width: 575.98px) {
+    .product-drawings {
+        gap: 12px;
+    }
+
+    .product-drawings__item {
+        padding: 10px;
+    }
+}
