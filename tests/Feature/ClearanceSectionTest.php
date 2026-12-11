@@ -34,10 +34,10 @@ class ClearanceSectionTest extends TestCase
         return Product::query()->where('sku', 'like', PrepareEcokaminClearanceCommand::SKU_PREFIX.'%')->orderBy('sku')->get();
     }
 
-    /** What a manager does in the admin once the retail and availability are agreed. */
-    private function publish(Product $product, float $price, ?float $old = null): Product
+    /** What a manager does in the admin once availability is confirmed: turns the draft on (the price is already set). */
+    private function publish(Product $product, ?float $old = null): Product
     {
-        $product->forceFill(['is_active' => true, 'price' => $price, 'price_old' => $old, 'requires_price_confirmation' => false, 'availability_status' => Product::AVAILABILITY_IN_STOCK])->save();
+        $product->forceFill(['is_active' => true, 'price_old' => $old, 'availability_status' => Product::AVAILABILITY_IN_STOCK])->save();
 
         return $product->fresh();
     }
@@ -55,9 +55,9 @@ class ClearanceSectionTest extends TestCase
             $this->assertTrue($draft->is_sale);
             $this->assertSame(Product::SALE_CLEARANCE, $draft->sale_campaign);
             $this->assertNull($draft->sale_ends_at);
-            $this->assertSame(0.0, (float) $draft->price, 'no retail until it is agreed');
+            $this->assertGreaterThan(0, (float) $draft->price, 'retail by the ЭкоКамин rule');
             $this->assertNull($draft->price_old, 'no crossed-out price without a real previous one');
-            $this->assertTrue((bool) $draft->requires_price_confirmation);
+            $this->assertFalse((bool) $draft->requires_price_confirmation);
             $this->assertNotEmpty($draft->imagePaths());
         }
 
@@ -84,12 +84,18 @@ class ClearanceSectionTest extends TestCase
         $this->assertSame('Изменено в админке', $munich[0]->fresh()->name);
     }
 
-    public function test_recommended_retail_formula(): void
+    public function test_retail_is_the_ecokamin_rule_with_vat_and_without_transport(): void
     {
-        // 1 466,07 × 1,12 × 1,2 × 1,25 = 2 463,0 → 2 470
-        $this->assertSame(2470, PrepareEcokaminClearanceCommand::recommendedRetail(1466.07));
-        $this->assertSame(8630, PrepareEcokaminClearanceCommand::recommendedRetail(5132.17));
-        $this->assertSame(4930, PrepareEcokaminClearanceCommand::recommendedRetail(2932.61));
+        // Dealer price = retail − 25 % (the ЭкоКамин sync): 39 990 ÷ 0,75 = 53 320 RUB.
+        $this->assertSame(53320.0, PrepareEcokaminClearanceCommand::retailRub(39990));
+        // НБРБ unreachable in tests: the rate recorded with the XLSX, 3,6661 BYN per 100 RUB.
+        $this->artisan('catalog:prepare-ecokamin-clearance --apply')->assertSuccessful();
+        $price = fn (string $key) => (float) Product::query()->where('sku', PrepareEcokaminClearanceCommand::SKU_PREFIX.$key)->value('price');
+        $this->assertSame(1954.76, $price('MYUNHEN-PEREMYCHKI-1')); // 53 320 × 0,036661
+        $this->assertSame(1954.76, $price('MYUNHEN-PEREMYCHKI-2'));
+        $this->assertSame(6842.90, $price('TOKIO-1'));             // 186 653,33 × 0,036661
+        $this->assertSame(6842.90, $price('TOKIO-2'));
+        $this->assertSame(3910.02, $price('SOFIYA-BAROKKO'));      // 106 653,33 × 0,036661
     }
 
     public function test_page_shows_only_published_items_in_byn_without_wholesale_or_invented_old_price(): void
@@ -101,13 +107,13 @@ class ClearanceSectionTest extends TestCase
         $this->get('/akcii')->assertOk()->assertDontSee('Смотреть распродажу');
 
         $drafts = $this->drafts();
-        $munich = $this->publish($drafts->first(fn ($p) => str_contains($p->sku, 'MYUNHEN-PEREMYCHKI-1')), 2470);
-        $sofia = $this->publish($drafts->first(fn ($p) => str_contains($p->sku, 'SOFIYA')), 4930, 5600);
+        $munich = $this->publish($drafts->first(fn ($p) => str_contains($p->sku, 'MYUNHEN-PEREMYCHKI-1')));
+        $sofia = $this->publish($drafts->first(fn ($p) => str_contains($p->sku, 'SOFIYA')), 5600);
 
         $html = $this->get('/rasprodazha')->assertOk()->assertSee($munich->name)->assertSee($sofia->name)->getContent();
         $this->assertStringContainsString('2 позиции в распродаже', $html);
         $this->assertStringNotContainsString('noindex', $html);
-        $this->assertStringContainsString('2 470', $html);
+        $this->assertStringContainsString('1 954.76', $html);
         $this->assertStringContainsString('BYN', $html);
         // Hidden drafts and the wholesale price never reach the buyer.
         $this->assertStringNotContainsString('Токио', $html);
@@ -124,7 +130,7 @@ class ClearanceSectionTest extends TestCase
 
         // The card page: BYN price, no wholesale.
         $card = $this->get('/pechi-kaminy/'.$munich->slug)->assertOk()->getContent();
-        $this->assertStringContainsString('2 470', $card);
+        $this->assertStringContainsString('1 954.76', $card);
         foreach (['39990', '39 990', '1466', '1 466'] as $wholesale) {
             $this->assertStringNotContainsString($wholesale, $card, $wholesale);
         }
@@ -133,7 +139,7 @@ class ClearanceSectionTest extends TestCase
     public function test_published_item_goes_to_the_cart_and_an_ended_clearance_leaves_the_page(): void
     {
         $this->artisan('catalog:prepare-ecokamin-clearance --apply')->assertSuccessful();
-        $tokio = $this->publish($this->drafts()->first(fn ($p) => str_contains($p->sku, 'TOKIO-1')), 8630);
+        $tokio = $this->publish($this->drafts()->first(fn ($p) => str_contains($p->sku, 'TOKIO-1')));
 
         $this->postJson('/cart/add', ['product_id' => $tokio->id, 'quantity' => 1])->assertOk();
         $this->getJson('/cart/data')->assertOk()->assertJsonFragment(['id' => $tokio->id]);
@@ -162,7 +168,7 @@ class ClearanceSectionTest extends TestCase
     {
         $this->artisan('catalog:prepare-ecokamin-clearance --apply')->assertSuccessful();
         $drafts = $this->drafts();
-        $published = $this->publish($drafts->first(), 2470);
+        $published = $this->publish($drafts->first());
         $other = Product::query()->create(['category_id' => $published->category_id, 'name' => 'Не распродажа', 'slug' => 'ne-rasprodazha', 'price' => 10, 'is_active' => true]);
         $admin = User::factory()->create(['role' => 'admin', 'is_active' => true]);
 
