@@ -324,6 +324,15 @@ class EnrichTskNasosyCommand extends Command
     {
         $path = public_path($relative);
         if (is_file($path) && filesize($path) > 0) {
+            // Charts saved before the mark was painted over are cleaned in place, no new request.
+            if (str_contains($url, '/api/grafik')) {
+                $png = (string) file_get_contents($path);
+                $clean = $this->withoutChartWatermark($png);
+                if ($clean !== $png) {
+                    file_put_contents($path, $clean);
+                }
+            }
+
             return $relative;
         }
         try {
