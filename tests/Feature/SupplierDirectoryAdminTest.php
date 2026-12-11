@@ -45,7 +45,7 @@ class SupplierDirectoryAdminTest extends TestCase
             'config' => ['url' => 'https://docs.google.com/spreadsheets/d/example'],
             'schedule_cron' => 'Ежедневно в 09:00',
             'is_active' => true,
-            'last_run_at' => now(),
+            'last_run_at' => '2026-12-11 03:30:00',
         ]);
         SupplierSync::query()->create([
             'supplier_id' => $supplier->id,
@@ -57,7 +57,7 @@ class SupplierDirectoryAdminTest extends TestCase
             'source_url' => 'https://docs.google.com/spreadsheets/d/example',
             'is_active' => true,
             'last_status' => 'updated',
-            'last_run_at' => now(),
+            'last_run_at' => '2026-12-11 03:35:37',
         ]);
 
         $this->actingAs($admin)
@@ -75,6 +75,7 @@ class SupplierDirectoryAdminTest extends TestCase
             ->searchTable('Поставщик из справочника')
             ->assertSeeText('Бренд справочника')
             ->assertSeeText('Онлайн-прайс и остатки')
+            ->assertSeeText('Последнее обновление (Минск) 11.12.2026 06:35')
             ->assertSeeText('Google Таблица · Ежедневно в 09:00 · автообновление включено')
             ->assertSee('href="https://docs.google.com/spreadsheets/d/example"', false)
             ->assertSee('target="_blank"', false);
