@@ -15,7 +15,7 @@
     @include('partials.ios-input-zoom-fix')
 </head>
 <body>
-<header class="top"><div class="wrap"><div class="brand">KOTLOV<span>.BY</span></div><div class="secure">Защищённое коммерческое предложение</div></div></header>
+<header class="top"><div class="wrap"><div class="brand">KOTLOV<span>.BY</span></div><div class="secure">{{ ($linkAccess ?? false) ? 'Коммерческое предложение' : 'Защищённое коммерческое предложение' }}</div></div></header>
 <main class="wrap">@yield('content')</main>
 <footer class="footer">KOTLOV.BY · Отопление, водоснабжение, профессиональный подбор</footer>
 </body>
