@@ -15,6 +15,7 @@ use App\Services\Shipping\VamExpressSettings;
 use App\Services\Suppliers\BeregMailStockImport;
 use App\Services\Suppliers\EurotermPortalCredentials;
 use App\Services\Suppliers\TdKomplektFeed;
+use App\Services\Suppliers\TskExportLink;
 use Illuminate\Foundation\Inspiring;
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\Schedule;
@@ -511,6 +512,16 @@ Schedule::command('supplier:enrich-100kaminov --apply --publish --pending --slee
 Schedule::command('supplier:sync-tsk-nasosy --apply')
     ->dailyAt('08:20')
     ->timezone($supplierSyncTimezone)
+    ->withoutOverlapping()
+    ->runInBackground()
+    ->appendOutputTo(storage_path('logs/tsk-nasosy-sync.log'));
+
+// ТСК Насосы, выгрузка кабинета: наличие живое — днём обновляем ещё три раза,
+// только когда выгрузка включена в карточке поставщика (иначе — старая таблица раз в день).
+Schedule::command('supplier:sync-tsk-nasosy --apply --source=export')
+    ->cron('20 11,14,17 * * *')
+    ->timezone($supplierSyncTimezone)
+    ->when(fn (): bool => app(TskExportLink::class)->enabled())
     ->withoutOverlapping()
     ->runInBackground()
     ->appendOutputTo(storage_path('logs/tsk-nasosy-sync.log'));
