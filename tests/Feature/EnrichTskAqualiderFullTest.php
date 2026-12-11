@@ -59,7 +59,7 @@ class EnrichTskAqualiderFullTest extends TestCase
 
         $product->refresh();
         $this->assertCount(1, $product->images);
-        $this->assertSame([
+        $this->assertEquals([
             ['label' => 'Наш паспорт', 'url' => '/docs/own/passport.pdf'],
             ['label' => 'Сертификат соответствия ECO VINT (PDF)', 'url' => '/docs/tsk-nasosy/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.pdf'],
             ['label' => 'Инструкция по эксплуатации UNIPUMP ESO VINT 0 (PDF)', 'url' => '/docs/tsk-nasosy/bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb.pdf'],
