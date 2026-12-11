@@ -56,6 +56,10 @@ class AdminPanelProvider extends PanelProvider
                 PanelsRenderHook::BODY_END,
                 fn () => view('filament.admin.capacity-feedback'),
             )
+            ->renderHook(
+                PanelsRenderHook::BODY_END,
+                fn () => view('filament.admin.background-polling'),
+            )
             ->databaseNotifications()
             ->globalSearch(ClientPhoneGlobalSearchProvider::class)
             ->renderHook(PanelsRenderHook::GLOBAL_SEARCH_BEFORE, fn () => view('filament.admin.contact-request-indicator'))
