@@ -53,6 +53,13 @@ class EnrichTskNasosyCommand extends Command
 
     private const DOCS_DIR = 'docs/tsk-nasosy';
     private const DRAWINGS_DIR = 'img/products/tsk-nasosy/razmery';
+    private const SKIP_FILE = '';
+
+    private const MAX_FILE_BYTES = 40 * 1024 * 1024;
+
+    /** @var array<string, true> files that will never fit, per run */
+    private array $skippedFiles = [];
+
     private const STATE_PATH = 'suppliers/tsk-nasosy/aqualider-full-done.json';
 
     private bool $apply;
@@ -62,7 +69,7 @@ class EnrichTskNasosyCommand extends Command
     private array $stats = ['linked' => 0, 'candidates' => 0, 'scraped' => 0, 'images' => 0,
                             'content' => 0, 'attrs' => 0, 'url_updated' => 0, 'fetch_failed' => 0, 'errors' => 0,
                             'documents' => 0, 'drawings' => 0, 'files_downloaded' => 0, 'skipped_done' => 0,
-                            'files_incomplete' => 0];
+                            'files_incomplete' => 0, 'files_skipped' => 0];
 
     public function handle(): int
     {
@@ -254,6 +261,9 @@ class EnrichTskNasosyCommand extends Command
         $documentsComplete = true;
         foreach ($x['documents'] as $doc) {
             $local = $this->storeFile($doc['url'], self::DOCS_DIR.'/'.basename(parse_url($doc['url'], PHP_URL_PATH)), 'application/pdf');
+            if ($local === self::SKIP_FILE) {
+                continue; // too large or gone at the supplier: the card gets the rest
+            }
             if ($local === null) {
                 $documentsComplete = false;
 
@@ -286,6 +296,9 @@ class EnrichTskNasosyCommand extends Command
                 ? 'grafik-'.preg_replace('/[^0-9A-Za-z]+/', '-', (string) $r->supplier_article).'-'.substr(md5($drawing['url']), 0, 8).'.png'
                 : basename((string) parse_url($drawing['url'], PHP_URL_PATH));
             $local = $this->storeFile($drawing['url'], self::DRAWINGS_DIR.'/'.$file, 'image/');
+            if ($local === self::SKIP_FILE) {
+                continue;
+            }
             if ($local === null) {
                 $drawingsComplete = false;
 
@@ -318,10 +331,14 @@ class EnrichTskNasosyCommand extends Command
 
     /**
      * Download once into public/$relative (documents and drawings repeat across a series).
-     * Returns the relative path, or null when the file could not be fetched.
+     * Returns the relative path, null when the file could not be fetched this time (the card is
+     * retried), or SKIP_FILE when it will never fit: larger than MAX_FILE_BYTES or gone (404/410).
      */
     private function storeFile(string $url, string $relative, string $typePrefix): ?string
     {
+        if (isset($this->skippedFiles[$url])) {
+            return self::SKIP_FILE;
+        }
         $path = public_path($relative);
         if (is_file($path) && filesize($path) > 0) {
             // Charts saved before the mark was painted over are cleaned in place, no new request.
@@ -335,17 +352,31 @@ class EnrichTskNasosyCommand extends Command
 
             return $relative;
         }
+        $client = fn () => \Illuminate\Support\Facades\Http::timeout(60)
+            ->withHeaders(['User-Agent' => 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/124 Safari/537.36']);
         try {
-            $response = \Illuminate\Support\Facades\Http::timeout(60)
-                ->withHeaders(['User-Agent' => 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/124 Safari/537.36'])->get($url);
+            // Ask the size first: a 67 MB series catalogue is not worth downloading on every card.
+            if ($typePrefix === 'application/pdf') {
+                $head = $client()->head($url);
+                $length = (int) $head->header('Content-Length');
+                if (in_array($head->status(), [404, 410], true) || $length > self::MAX_FILE_BYTES) {
+                    return $this->skipFile($url);
+                }
+            }
+            $response = $client()->get($url);
         } catch (\Throwable) {
             return null;
         } finally {
             $this->aqualiderPause();
         }
+        if (in_array($response->status(), [404, 410], true)) {
+            return $this->skipFile($url);
+        }
         $body = $response->body();
-        if (! $response->successful() || ! str_starts_with((string) $response->header('Content-Type'), $typePrefix)
-            || $body === '' || strlen($body) > 40 * 1024 * 1024) {
+        if (strlen($body) > self::MAX_FILE_BYTES) {
+            return $this->skipFile($url);
+        }
+        if (! $response->successful() || ! str_starts_with((string) $response->header('Content-Type'), $typePrefix) || $body === '') {
             return null;
         }
         if (str_contains($url, '/api/grafik')) {
@@ -358,6 +389,14 @@ class EnrichTskNasosyCommand extends Command
         $this->stats['files_downloaded']++;
 
         return $relative;
+    }
+
+    private function skipFile(string $url): string
+    {
+        $this->skippedFiles[$url] = true;
+        $this->stats['files_skipped']++;
+
+        return self::SKIP_FILE;
     }
 
     /**
