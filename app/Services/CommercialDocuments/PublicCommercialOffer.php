@@ -3,6 +3,8 @@
 namespace App\Services\CommercialDocuments;
 
 use App\Models\CommercialDocument;
+use App\Models\Product;
+use App\Models\SupplierProduct;
 use App\Support\ProductCanonicalUrl;
 use Dompdf\Dompdf;
 use Dompdf\Options;
@@ -36,6 +38,79 @@ final class PublicCommercialOffer
                 'catalog_url' => $item->product ? ProductCanonicalUrl::publicUrl($item->product) : null,
             ])->all(),
         ];
+    }
+
+    /** Live public catalogue details belong to the screen, never the printed offer. */
+    public function screenData(CommercialDocument $document): array
+    {
+        $offer = $this->data($document);
+        $document->loadMissing([
+            'items.product.supplierProducts.supplier.latestChannelTransition',
+            'items.product.integrationProducts.source.supplier',
+            'items.product.purchasePriceSources.supplier',
+        ]);
+        $quantities = $document->items->groupBy(fn ($item) => $item->product_id.'|'.$this->unit($item->unit))
+            ->map(fn ($items) => (float) $items->sum('quantity'));
+        foreach ($document->items->values() as $index => $item) {
+            $product = $item->product;
+            $image = $product && $product->imagePaths() !== [] ? $product->imageUrl() : null;
+            // Catalogue image paths may be relative or HTTP(S); never emit another URL scheme.
+            if ($image && (! preg_match('~^(https?://|/(?!/))~i', $image)
+                || preg_match('~^(?!https?://)[a-z][a-z0-9+.-]*:~i', $product->imagePaths()[0]))) {
+                $image = null;
+            }
+            $quantity = $quantities[$item->product_id.'|'.$this->unit($item->unit)];
+            $status = $this->availability($product, $quantity, $item->unit);
+            $offer['items'][$index] += [
+                'image_url' => $image,
+                'availability' => $status,
+                'availability_label' => match ($status) {
+                    'in_stock' => 'В наличии',
+                    'preorder' => 'Под заказ',
+                    'out_of_stock' => 'Нет в наличии',
+                    default => 'Наличие уточняется',
+                },
+            ];
+        }
+
+        return $offer;
+    }
+
+    private function unit(?string $unit): string
+    {
+        return rtrim(mb_strtolower(trim((string) $unit)), '.');
+    }
+
+    private function availability(?Product $product, float $quantity, ?string $unit): string
+    {
+        if (! $product) {
+            return 'unknown';
+        }
+        // Reuse catalogue rules, restricting their input to operational channels.
+        $catalogue = clone $product;
+        $catalogue->setRelation('integrationProducts', $product->operationalIntegrationProducts());
+        $catalogue->setRelation('supplierProducts', $product->operationalSupplierProducts()
+            ->filter(fn (SupplierProduct $link) => $link->exactFileStock() === null
+                && ($link->last_stock_synced_at ?? $link->last_synced_at) !== null)->values());
+        if ($catalogue->effectiveAvailabilityStatus() === Product::AVAILABILITY_OUT_OF_STOCK) {
+            return 'out_of_stock';
+        }
+        if ($quantity <= 0 || $this->unit($unit) !== $this->unit($product->unit ?: 'шт.')) {
+            return 'unknown';
+        }
+        $status = $catalogue->publicAvailabilityStatus();
+        if ($status === Product::AVAILABILITY_IN_STOCK) {
+            $available = $catalogue->confirmedStockQuantity();
+
+            return $available !== null && $available >= $quantity ? 'in_stock' : 'unknown';
+        }
+        if (! $catalogue->requires_price_confirmation && $catalogue->operationalSupplierProducts()
+            ->contains(fn (SupplierProduct $link) => $link->stock_status === 'preorder'
+                && ($link->last_stock_synced_at ?? $link->last_synced_at)?->gte(now()->subHours(SupplierProduct::STALE_AFTER_HOURS)))) {
+            return 'preorder';
+        }
+
+        return 'unknown';
     }
 
     public function pdfHtml(CommercialDocument $document): string

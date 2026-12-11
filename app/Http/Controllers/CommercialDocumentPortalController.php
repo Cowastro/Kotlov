@@ -289,7 +289,7 @@ class CommercialDocumentPortalController extends Controller
         $this->assertSharedUsable($link);
 
         return response()->view('commercial-portal.public-show', [
-            'offer' => app(PublicCommercialOffer::class)->data($link->document),
+            'offer' => app(PublicCommercialOffer::class)->screenData($link->document),
             'urls' => ['pdf' => route('commercial-portal.pdf', $link->public_id), 'save' => route('commercial-portal.save-account', $link->public_id)],
             'preview' => $preview, 'savedToAccount' => ! $preview && $account->isSaved($link, $request->user()),
             'accountSaveNotice' => $preview ? null : $account->resume($link, $request),

@@ -11,8 +11,11 @@
 </section>
 <div class="grid"><section class="card section"><h2>Состав предложения</h2>
 @foreach($offer['items'] as $item)
-    <article class="item" style="grid-template-columns:minmax(0,1fr) auto">
-        <div><h3>{{ $item['name'] }}</h3><div class="sku">{{ $item['sku'] }} · {{ rtrim(rtrim(number_format((float)$item['quantity'],3,',',' '),'0'),',') }} {{ $item['unit'] }}</div>
+    <article class="item public-offer-item {{ $item['image_url'] ? 'has-image' : '' }}">
+        @if($item['image_url'])<div class="item-photo"><img class="item-image" src="{{ $item['image_url'] }}" alt="{{ $item['name'] }}" loading="lazy" decoding="async" referrerpolicy="no-referrer" onerror="this.parentElement.hidden = true; this.closest('article').classList.remove('has-image')"></div>@endif
+        <div class="item-details"><h3>{{ $item['name'] }}</h3><div class="sku">{{ $item['sku'] }} · {{ rtrim(rtrim(number_format((float)$item['quantity'],3,',',' '),'0'),',') }} {{ $item['unit'] }}</div>
+        <div class="item-availability" data-availability="{{ $item['availability'] }}">{{ $item['availability_label'] }}</div>
+        <p class="availability-help">{{ $item['availability'] === 'in_stock' ? 'По актуальным данным каталога. Резерв не оформлен.' : 'Наличие всего количества и срок поставки подтвердит менеджер.' }}</p>
         @if($item['catalog_url'])<a class="catalog-link" href="{{ $item['catalog_url'] }}" target="_blank" rel="noopener noreferrer">Посмотреть товар на сайте ↗</a>@endif</div>
         <div class="price"><strong>{{ number_format((float)$item['line_total'],2,',',' ') }} {{ $offer['currency'] }}</strong><span class="small">{{ number_format((float)$item['unit_price'],2,',',' ') }} за {{ $item['unit'] }}</span></div>
     </article>
