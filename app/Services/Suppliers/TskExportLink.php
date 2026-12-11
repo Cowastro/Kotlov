@@ -20,15 +20,16 @@ class TskExportLink
         return preg_match(self::URL_PATTERN, trim($url)) === 1;
     }
 
-    /** @return array{url: string, enabled: bool, saved_at: ?string} */
+    /** @return array{url: string, enabled: bool, purchase_from_export: bool, saved_at: ?string} */
     public function get(): array
     {
         if (! Storage::disk('local')->exists(self::PATH)) {
-            return ['url' => '', 'enabled' => false, 'saved_at' => null];
+            return ['url' => '', 'enabled' => false, 'purchase_from_export' => false, 'saved_at' => null];
         }
         $data = json_decode(Crypt::decryptString(Storage::disk('local')->get(self::PATH)), true, flags: JSON_THROW_ON_ERROR);
 
-        return ['url' => (string) ($data['url'] ?? ''), 'enabled' => (bool) ($data['enabled'] ?? false), 'saved_at' => $data['saved_at'] ?? null];
+        return ['url' => (string) ($data['url'] ?? ''), 'enabled' => (bool) ($data['enabled'] ?? false),
+            'purchase_from_export' => (bool) ($data['purchase_from_export'] ?? false), 'saved_at' => $data['saved_at'] ?? null];
     }
 
     public function url(): string
@@ -44,14 +45,24 @@ class TskExportLink
         return $data['enabled'] && self::isValidUrl($data['url']);
     }
 
+    /**
+     * «Ваша цена» in the export is the price category ТСК assigned to us. Until
+     * they set the right one (Опт 1), linked rows keep the purchase price they have.
+     */
+    public function purchaseFromExport(): bool
+    {
+        return $this->get()['purchase_from_export'];
+    }
+
     /** Empty $url keeps the stored link (the form never shows it). */
-    public function save(?string $url, bool $enabled): void
+    public function save(?string $url, bool $enabled, bool $purchaseFromExport = false): void
     {
         $url = filled($url) ? trim((string) $url) : $this->url();
         if (! self::isValidUrl($url)) {
             throw new \InvalidArgumentException('Ссылка должна вести на https://tsk-nasosy.by/vygruzka/….json');
         }
-        $payload = json_encode(['url' => $url, 'enabled' => $enabled, 'saved_at' => now()->toIso8601String()], JSON_THROW_ON_ERROR);
+        $payload = json_encode(['url' => $url, 'enabled' => $enabled, 'purchase_from_export' => $purchaseFromExport,
+            'saved_at' => now()->toIso8601String()], JSON_THROW_ON_ERROR);
         if (! Storage::disk('local')->put(self::PATH, Crypt::encryptString($payload))) {
             throw new \RuntimeException('Не удалось сохранить ссылку выгрузки ТСК.');
         }
