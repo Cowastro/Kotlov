@@ -67,7 +67,8 @@ class HttpCapacity
     public function busyResponse(array $server): array
     {
         $message = 'Сейчас много посетителей. Пожалуйста, повторите через несколько секунд.';
-        if (str_contains(strtolower($server['HTTP_ACCEPT'] ?? ''), 'json')
+        if (isset($server['HTTP_X_LIVEWIRE'])
+            || str_contains(strtolower($server['HTTP_ACCEPT'] ?? ''), 'json')
             || strtolower($server['HTTP_X_REQUESTED_WITH'] ?? '') === 'xmlhttprequest') {
             return ['type' => 'application/json; charset=utf-8', 'body' => json_encode(['message' => $message], JSON_UNESCAPED_UNICODE)];
         }
