@@ -25,3 +25,16 @@ Dedicated worktree and synthetic SQLite copy on localhost:8799, unique session c
 - Automated tests cover two clean sessions, no messages/devices/orders, expiry/revocation/cancelled quote, verified/unverified/foreign save, unchanged old device link and its second-device OTP, blocked mutations and other CRM documents, public label redaction, original CRM PDF data/QR, and native Filament action.
 
 Requires the additive `2026_12_11_010000_add_access_mode_to_commercial_document_portal_links` migration. It only adds the default-device mode; no existing quote is published in shared mode. Roll back application code only after disabling/revoking newly issued shared links; old code must not accidentally expose a full protected template for those rows. This PR does not deploy or alter any production link, especially quote #74; no email/SMS or pilot/DOT-8 changes.
+## Фото и наличие в режиме «У кого есть ссылка»
+
+Публичный экран дополняет прежнюю проекцию КП актуальными публичными данными каталога. Ссылка не перевыпускается: ранее созданные общие ссылки получают те же детали при следующем открытии. Состав, количество и цены берутся из КП, а не из текущей цены карточки.
+
+- Основное фото — `Product::imageUrl()` при наличии источника; пустой источник не создаёт `<img>`, ошибка загрузки скрывает фото без битой картинки. Запрос фото идёт без Referer.
+- «В наличии» — штатный публичный статус и числовой свежий остаток не меньше всего заказанного количества этого товара в одинаковой единице, включая повторные строки. Используются только действующие операционные каналы. Разные единицы и сложная единица файла без подтверждённого пересчёта требуют уточнения.
+- «Под заказ» — явное свежее `preorder` действующего канала. Срок и условия подтверждает менеджер.
+- «Нет в наличии» — явное отсутствие либо неактивная/архивная карточка. Неизвестный или старый ноль не превращается в подтверждённое отсутствие.
+- «Наличие уточняется» — ручная строка без товара, недостаточное/неизвестное количество, старые данные, отсутствие действующего канала или другая неоднозначность.
+
+Это текущая справочная информация каталога, не резерв и не подтверждение поставки. В экранную проекцию не входят числовые остатки, поставщики и закупочные цены. Печатный PDF сохраняет прежнюю проекцию/шаблон без новых сведений. Публикация, срок, отзыв и право сохранения в «Мои КП» прежние. Миграция не нужна.
+
+Локальная приёмка: открыть гостем заранее созданную синтетическую общую ссылку; увидеть фото, статусы и прежний итог без перевыпуска; проверить 390 px, ошибку фото 404, товар без фото, четыре статуса и переход «Сохранить предложение» на штатный вход. Реальные КП и внешние отправки для проверки не нужны.
