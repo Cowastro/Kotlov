@@ -6,6 +6,7 @@ use App\Filament\Resources\Products\Pages\CreateProduct;
 use App\Filament\Resources\Products\Pages\EditProduct;
 use App\Filament\Resources\Products\Pages\ListProducts;
 use App\Filament\Resources\Products\Pages\ViewProduct;
+use App\Filament\Resources\Products\RelationManagers\AccessoriesRelationManager;
 use App\Filament\Resources\Products\RelationManagers\AttributeValuesRelationManager;
 use App\Filament\Resources\Products\RelationManagers\IntegrationProductsRelationManager;
 use App\Filament\Resources\Products\RelationManagers\PurchasePriceSourcesRelationManager;
@@ -92,6 +93,7 @@ class ProductResource extends Resource
     public static function getRelations(): array
     {
         return [
+            AccessoriesRelationManager::class,
             PurchasePriceSourcesRelationManager::class,
             IntegrationProductsRelationManager::class,
             SupplierProductsRelationManager::class,

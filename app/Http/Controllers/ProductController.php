@@ -12,6 +12,7 @@ use App\Services\ProductPopularityService;
 use App\Services\ProductVariantSelector;
 use App\Services\SaunaStoveFilterNormalizer;
 use App\Services\SeoMetadataBuilder;
+use App\Support\Catalog\BelomoOfficialMeterSpecs;
 use App\Support\Catalog\BoilerCatalog;
 use App\Support\Catalog\BoilerSpecifications;
 use App\Support\Catalog\ElectricFireplaceNavigation;
@@ -21,8 +22,11 @@ use App\Support\Catalog\GasMeterSelectionGuide;
 use App\Support\Catalog\HeaterCatalog;
 use App\Support\Catalog\HeaterEquipment;
 use App\Support\Catalog\HouseholdPumpFacts;
+use App\Support\Catalog\ProductAccessories;
 use App\Support\Catalog\PumpCatalog;
+use App\Support\Catalog\PumpProductCopy;
 use App\Support\Catalog\RadiatorCatalog;
+use App\Support\Catalog\TdPumpSpecifications;
 use App\Support\Catalog\WaterHeaterCatalog;
 use App\Support\ProductCanonicalUrl;
 use Illuminate\Support\Facades\Log;
@@ -111,7 +115,7 @@ class ProductController extends Controller
         $manufacturerPump = in_array($productCategory->slug, PumpCatalog::MANUFACTURER_CATEGORIES, true);
         $pumpDetailDocument = null;
         $pumpSupplierSpecs = [];
-        $tdPumpRow = \App\Support\Catalog\TdPumpSpecifications::sourceRow($product);
+        $tdPumpRow = TdPumpSpecifications::sourceRow($product);
         if ($manufacturerPump) {
             $catalog = app(PumpCatalog::class);
             $pumpFacts = $catalog->productFacts($product, $productCategory->slug, $catalog->dimensions($productCategory->slug));
@@ -119,13 +123,13 @@ class ProductController extends Controller
             $fireplaceSpecs = $pumpFacts['details'];
             $pumpDetailDocument = HouseholdPumpFacts::document($product, $productCategory->slug);
             if (! $pumpDetailDocument) {
-                $pumpSupplierSpecs = $tdPumpRow !== null ? \App\Support\Catalog\TdPumpSpecifications::details($product, $tdPumpRow) : [];
+                $pumpSupplierSpecs = $tdPumpRow !== null ? TdPumpSpecifications::details($product, $tdPumpRow) : [];
                 if ($pumpSupplierSpecs !== []) {
                     $fireplaceSpecs = $pumpSupplierSpecs;
                 }
             }
         } elseif ($tdPumpRow !== null) {
-            $pumpSupplierSpecs = \App\Support\Catalog\TdPumpSpecifications::details($product, $tdPumpRow);
+            $pumpSupplierSpecs = TdPumpSpecifications::details($product, $tdPumpRow);
             $fireplaceSpecs = $pumpSupplierSpecs;
         }
         $heaterEquipment = HeaterEquipment::details($product);
@@ -133,7 +137,7 @@ class ProductController extends Controller
             $fireplaceSpecs = [];
         }
         $pumpCopy = ($manufacturerPump || $tdPumpRow !== null)
-            ? \App\Support\Catalog\PumpProductCopy::make($product, $productCategory->slug, $fireplaceSpecs ?? [], $tdPumpRow['description'] ?? '')
+            ? PumpProductCopy::make($product, $productCategory->slug, $fireplaceSpecs ?? [], $tdPumpRow['description'] ?? '')
             : null;
         $heaterEquipmentGroups = HeaterEquipment::relatedGroups($product, $heaterEquipment);
         if (isset(HeaterCatalog::NAMES[$productCategory->slug])) {
@@ -180,6 +184,9 @@ class ProductController extends Controller
             default => collect(),
         };
 
+        $productAccessoryLinks = ProductAccessories::forProduct($product);
+        $compatibleModelLinks = ProductAccessories::forProduct($product, true);
+
         // Похожие товары
         $relatedProducts = Product::where('category_id', $product->category_id)
             ->where('id', '!=', $product->id)
@@ -224,7 +231,7 @@ class ProductController extends Controller
         if ($verifiedGasMeter !== null) {
             $productCardSpecs = $verifiedGasMeter['card'];
         }
-        if ($productCategory->slug === 'schetchiki-gaza' && ($officialMeter = \App\Support\Catalog\BelomoOfficialMeterSpecs::forProduct($product)) !== null) {
+        if ($productCategory->slug === 'schetchiki-gaza' && ($officialMeter = BelomoOfficialMeterSpecs::forProduct($product)) !== null) {
             $fireplaceSpecs = $officialMeter['specs'];
             $productCardSpecs = $officialMeter['card'];
         }
@@ -496,7 +503,7 @@ class ProductController extends Controller
             'compatibleElectricProducts',
             'heaterEquipment', 'heaterEquipmentGroups',
             'showCompatibleInserts',
-            'relatedProducts',
+            'relatedProducts', 'productAccessoryLinks', 'compatibleModelLinks',
             'showsChimneyOffer',
             'chimneyOutletDiameter',
             'isChimneyProduct',
