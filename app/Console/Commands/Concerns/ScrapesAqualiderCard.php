@@ -204,7 +204,11 @@ trait ScrapesAqualiderCard
     /** «Instruktsiya-UNIPUMP-serii-ESO-VINT-0_V2312» → «Инструкция UNIPUMP серии ESO VINT 0». */
     protected function documentLabel(string $raw): string
     {
-        $text = trim((string) preg_replace('/[-_]+/u', ' ', $raw));
+        $text = trim((string) preg_replace('/\s+/u', ' ', (string) preg_replace('/[-_]+/u', ' ', $raw)));
+        // A Russian title («Инструкция UNIPUMP серии UPC (new)») is already readable.
+        if (preg_match('/\p{Cyrillic}/u', $text)) {
+            return $text.' (PDF)';
+        }
         $low = mb_strtolower($text);
         $kind = match (true) {
             str_contains($low, 'sertifikat') || str_contains($low, 'сертификат') => 'Сертификат соответствия',

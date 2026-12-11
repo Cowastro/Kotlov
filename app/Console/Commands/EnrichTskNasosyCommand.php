@@ -248,11 +248,22 @@ class EnrichTskNasosyCommand extends Command
 
         $update = [];
         $documents = [];
+        $seenFiles = [];
+        $labelCount = [];
         foreach ($x['documents'] as $doc) {
             $local = $this->storeFile($doc['url'], self::DOCS_DIR.'/'.basename(parse_url($doc['url'], PHP_URL_PATH)), 'application/pdf');
-            if ($local !== null) {
-                $documents[] = ['label' => $doc['label'], 'url' => '/'.$local];
+            if ($local === null) {
+                continue;
             }
+            // The supplier lists some files twice under different addresses.
+            $hash = md5_file(public_path($local)) ?: $local;
+            if (isset($seenFiles[$hash])) {
+                continue;
+            }
+            $seenFiles[$hash] = true;
+            $n = $labelCount[$doc['label']] = ($labelCount[$doc['label']] ?? 0) + 1;
+            $label = $n > 1 ? preg_replace('/ \(PDF\)$/u', '', $doc['label']).", файл {$n} (PDF)" : $doc['label'];
+            $documents[] = ['label' => $label, 'url' => '/'.$local];
         }
         if ($documents !== []) {
             $kept = array_values(array_filter((array) json_decode((string) DB::table('products')->where('id', $pid)->value('documents'), true),

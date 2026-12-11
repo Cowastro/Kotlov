@@ -48,13 +48,14 @@ class EnrichTskAqualiderFullTest extends TestCase
             'https://aqualider.by/sitemap.xml' => Http::response('<urlset><url><loc>'.self::CARD.'</loc></url></urlset>'),
             self::CARD => Http::response($this->card()),
             'https://aqualider.by/static/products/*' => Http::response($this->png(800, 800), 200, ['Content-Type' => 'image/png']),
-            'https://aqualider.by/static/document-archive/*' => Http::response('%PDF-1.4 test', 200, ['Content-Type' => 'application/pdf']),
+            // dddd… is the same file as cccc… under another address.
+            'https://aqualider.by/static/document-archive/*' => fn ($request) => Http::response('%PDF-1.4 '.str_replace('dddd', 'cccc', substr(basename($request->url()), 0, 8)), 200, ['Content-Type' => 'application/pdf']),
             'https://aqualider.by/api/grafik*' => Http::response($png, 200, ['Content-Type' => 'image/png']),
             'https://aqualider.by/static/razmery/*' => Http::response($png, 200, ['Content-Type' => 'image/webp']),
         ]);
 
         $this->artisan('supplier:enrich-tsk-nasosy', ['--full' => true, '--apply' => true, '--sleep' => 0, '--skip-ai' => true])
-            ->expectsOutputToContain('metric.tsk_enrich.documents=2')
+            ->expectsOutputToContain('metric.tsk_enrich.documents=5')
             ->assertSuccessful();
 
         $product->refresh();
@@ -63,6 +64,9 @@ class EnrichTskAqualiderFullTest extends TestCase
             ['label' => 'Наш паспорт', 'url' => '/docs/own/passport.pdf'],
             ['label' => 'Сертификат соответствия ECO VINT (PDF)', 'url' => '/docs/tsk-nasosy/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.pdf'],
             ['label' => 'Инструкция по эксплуатации UNIPUMP ESO VINT 0 (PDF)', 'url' => '/docs/tsk-nasosy/bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb.pdf'],
+            ['label' => 'Декларация о соответствии 1 (PDF)', 'url' => '/docs/tsk-nasosy/cccccccccccccccccccccccccccccccc.pdf'],
+            ['label' => 'Декларация о соответствии 1, файл 2 (PDF)', 'url' => '/docs/tsk-nasosy/eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee.pdf'],
+            ['label' => 'Инструкция UNIPUMP серии UPC (new) (PDF)', 'url' => '/docs/tsk-nasosy/ffffffffffffffffffffffffffffffff.pdf'],
         ], $product->documents);
         $this->assertSame(['График напора и расхода', 'Габаритные размеры'], array_column($product->drawings, 'label'));
         $this->assertFileExists(public_path(ltrim($product->drawings[1]['url'], '/')));
@@ -87,6 +91,10 @@ class EnrichTskAqualiderFullTest extends TestCase
 <div class="aq-tabs__pane aq-tabs__pane--desc"><div class="aq-text"><p>Погружной насос.</p></div></div><div class="aq-tabs__pane aq-tabs__pane--docs"><div class="aq-docs">
 <a href="/p/x/dokumenty?file=https%3A%2F%2Faqualider.by%2Fstatic%2Fdocument-archive%2Faaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.pdf" download="" class="aq-doc" aria-busy="false"><i>PDF</i><span>Nasosy-pogruzhnye-skvazhinnye-ECO-VINT-Sertifikat-sootvetstviya</span></a>
 <a href="/p/x/dokumenty?file=https%3A%2F%2Faqualider.by%2Fstatic%2Fdocument-archive%2Fbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb.pdf" download="" class="aq-doc" aria-busy="false"><i>PDF</i><span>Instruktsiya-UNIPUMP-serii-ESO-VINT-0_V2312</span></a>
+<a href="/p/x/dokumenty?file=https%3A%2F%2Faqualider.by%2Fstatic%2Fdocument-archive%2Fcccccccccccccccccccccccccccccccc.pdf" download="" class="aq-doc" aria-busy="false"><i>PDF</i><span>Декларация о соответствии_1</span></a>
+<a href="/p/x/dokumenty?file=https%3A%2F%2Faqualider.by%2Fstatic%2Fdocument-archive%2Fdddddddddddddddddddddddddddddddd.pdf" download="" class="aq-doc" aria-busy="false"><i>PDF</i><span>Декларация о соответствии_1</span></a>
+<a href="/p/x/dokumenty?file=https%3A%2F%2Faqualider.by%2Fstatic%2Fdocument-archive%2Feeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee.pdf" download="" class="aq-doc" aria-busy="false"><i>PDF</i><span>Декларация о соответствии_1</span></a>
+<a href="/p/x/dokumenty?file=https%3A%2F%2Faqualider.by%2Fstatic%2Fdocument-archive%2Fffffffffffffffffffffffffffffffff.pdf" download="" class="aq-doc" aria-busy="false"><i>PDF</i><span>Инструкция UNIPUMP серии UPC (new)</span></a>
 </div></div><div class="aq-tabs__pane aq-tabs__pane--razmery"><div class="aq-razmery">
 <img src="/api/grafik?art=12580&amp;v=768ddacc15&amp;o=3" alt="График напора и расхода: ECO VINT 0" class="grafik__kartinka"/>
 <img src="https://aqualider.by/static/razmery/1791676983199-744e5faa.webp" alt="Размеры: ECO VINT 0" loading="lazy"/>
