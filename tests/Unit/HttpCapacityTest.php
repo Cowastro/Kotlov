@@ -79,6 +79,15 @@ class HttpCapacityTest extends TestCase
         $this->assertSame('integration', $guard->pool(['REQUEST_URI' => '/1c/exchange?type=catalog']));
     }
 
+    public function test_livewire_default_accept_receives_json_when_capacity_is_full(): void
+    {
+        $guard = new HttpCapacity($this->directory);
+        $response = $guard->busyResponse(['HTTP_X_LIVEWIRE' => '', 'HTTP_ACCEPT' => '*/*']);
+        $this->assertSame('application/json; charset=utf-8', $response['type']);
+        $this->assertArrayHasKey('message', json_decode($response['body'], true, flags: JSON_THROW_ON_ERROR));
+        $this->assertStringNotContainsString('<html', $response['body']);
+    }
+
     public function test_separate_php_process_observes_the_same_capacity_limit(): void
     {
         $guard = new HttpCapacity($this->directory);
