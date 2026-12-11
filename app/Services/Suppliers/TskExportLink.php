@@ -36,16 +36,14 @@ class TskExportLink
         return $this->get()['url'];
     }
 
-    /** The scheduled sync reads the export instead of the old Google Sheet. */
+    /** A saved link is the only source of the scheduled sync. */
     public function enabled(): bool
     {
-        $data = $this->get();
-
-        return $data['enabled'] && self::isValidUrl($data['url']);
+        return self::isValidUrl($this->url());
     }
 
     /** Empty $url keeps the stored link (the form never shows it). */
-    public function save(?string $url, bool $enabled): void
+    public function save(?string $url, bool $enabled = true): void
     {
         $url = filled($url) ? trim((string) $url) : $this->url();
         if (! self::isValidUrl($url)) {

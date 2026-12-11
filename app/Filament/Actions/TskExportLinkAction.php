@@ -5,7 +5,6 @@ namespace App\Filament\Actions;
 use App\Services\Suppliers\TskExportLink;
 use Filament\Actions\Action;
 use Filament\Forms\Components\TextInput;
-use Filament\Forms\Components\Toggle;
 use Filament\Notifications\Notification;
 
 class TskExportLinkAction
@@ -29,7 +28,7 @@ class TskExportLinkAction
             ->fillForm(function (): array {
                 abort_unless(auth()->user()?->isAdmin(), 403);
 
-                return ['url' => '', 'enabled' => app(TskExportLink::class)->get()['enabled']];
+                return ['url' => ''];
             })
             ->schema([
                 TextInput::make('url')->label('Ссылка (JSON)')->password()->revealable(false)->autocomplete('off')
@@ -40,14 +39,12 @@ class TskExportLinkAction
                         }
                     })
                     ->helperText('При повторной настройке оставьте пустым, чтобы сохранить прежнюю ссылку.'),
-                Toggle::make('enabled')->label('Обновлять цены и наличие из этой выгрузки')
-                    ->helperText('Выключено — по-прежнему работает старая Google-таблица.'),
             ])
             ->action(function (array $data): void {
                 abort_unless(auth()->user()?->isAdmin(), 403);
-                app(TskExportLink::class)->save($data['url'] ?? null, (bool) ($data['enabled'] ?? false));
+                app(TskExportLink::class)->save($data['url'] ?? null);
                 Notification::make()->success()->title('Ссылка выгрузки ТСК сохранена')
-                    ->body(($data['enabled'] ?? false) ? 'Цены и наличие будут обновляться из выгрузки по расписанию.' : 'Автообновление из выгрузки пока выключено.')->send();
+                    ->body('Цены и наличие обновляются из выгрузки каждый час с 07:20 до 20:20.')->send();
             });
     }
 }

@@ -88,7 +88,7 @@ class TskExportSyncTest extends TestCase
         $this->assertSame('300.00', number_format((float) $station->fresh()->price, 2, '.', ''));
     }
 
-    public function test_admin_saves_the_link_encrypted_and_the_scheduled_run_reads_it_only_when_switched_on(): void
+    public function test_admin_saves_the_link_encrypted_and_the_scheduled_run_reads_it(): void
     {
         Storage::fake('local');
         [$station] = $this->catalogue();
@@ -97,25 +97,24 @@ class TskExportSyncTest extends TestCase
         $this->actingAs(User::factory()->create(['role' => 'admin', 'is_active' => true]));
 
         Livewire::test(ViewSupplier::class, ['record' => $supplier->getRouteKey()])
-            ->callAction('tskExportLink', ['url' => 'https://example.com/vygruzka/x.json', 'enabled' => true])
+            ->callAction('tskExportLink', ['url' => 'https://example.com/vygruzka/x.json'])
             ->assertHasActionErrors(['url']);
         Livewire::test(ViewSupplier::class, ['record' => $supplier->getRouteKey()])
-            ->callAction('tskExportLink', ['url' => self::LINK, 'enabled' => false])
+            ->callAction('tskExportLink', ['url' => self::LINK])
             ->assertHasNoActionErrors();
 
         $stored = Storage::disk('local')->get('suppliers/tsk-nasosy/export-link.enc');
         $this->assertStringNotContainsString('TestToken', $stored);
         $links = app(TskExportLink::class);
         $this->assertSame(self::LINK, $links->url());
-        $this->assertFalse($links->enabled());
+        $this->assertTrue($links->enabled());
         $this->assertStringNotContainsString('TestToken', $links->masked());
         Livewire::test(ViewSupplier::class, ['record' => $supplier->getRouteKey()])->mountAction('tskExportLink')
-            ->assertSchemaStateSet(['url' => '', 'enabled' => false]);
+            ->assertSchemaStateSet(['url' => '']);
 
-        // Saving again with an empty field keeps the link and switches the export on.
-        $links->save('', true);
+        // Saving again with an empty field keeps the link.
+        $links->save('');
         $this->assertSame(self::LINK, $links->url());
-        $this->assertTrue($links->enabled());
 
         Http::fake([self::LINK => Http::sequence()->push($this->export([
             $this->item('28677', 'Станция авт.водоснабжения AUTO QB 70', 311.32, 421.95, stock: 10, available: true),

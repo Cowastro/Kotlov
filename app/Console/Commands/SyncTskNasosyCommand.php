@@ -33,7 +33,7 @@ class SyncTskNasosyCommand extends Command
         {--apply : Write changes}
         {--limit= : Process only the first N data rows}
         {--stock-file= : Local CSV/XLSX path (skips Google Sheet download)}
-        {--source=auto : auto (cabinet export when switched on in the supplier card, else Google Sheet) | export | sheet}
+        {--source=auto : auto (cabinet export when its link is saved in the supplier card, else Google Sheet) | export | sheet}
         {--export-file= : Local JSON export file (checks and tests)}
         {--sheet-url= : Override the default Google Sheet URL}
         {--category-id= : Restrict matching, updates and missing-row deactivation to one product category}

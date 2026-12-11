@@ -508,18 +508,10 @@ Schedule::command('supplier:enrich-100kaminov --apply --publish --pending --slee
     ->runInBackground()
     ->appendOutputTo(storage_path('logs/enrich-100kaminov.log'));
 
-// ТСК Насосы: ежедневно обновляем цены и наличие насосного оборудования.
-Schedule::command('supplier:sync-tsk-nasosy --apply')
-    ->dailyAt('08:20')
-    ->timezone($supplierSyncTimezone)
-    ->withoutOverlapping()
-    ->runInBackground()
-    ->appendOutputTo(storage_path('logs/tsk-nasosy-sync.log'));
-
-// ТСК Насосы, выгрузка кабинета: наличие живое — днём обновляем ещё три раза,
-// только когда выгрузка включена в карточке поставщика (иначе — старая таблица раз в день).
+// ТСК Насосы: цены и наличие только из выгрузки кабинета tsk-nasosy.by (живые
+// остатки) — каждый час днём. Без сохранённой ссылки ничего не запускается.
 Schedule::command('supplier:sync-tsk-nasosy --apply --source=export')
-    ->cron('20 11,14,17 * * *')
+    ->cron('20 7-20 * * *')
     ->timezone($supplierSyncTimezone)
     ->when(fn (): bool => app(TskExportLink::class)->enabled())
     ->withoutOverlapping()
