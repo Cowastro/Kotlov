@@ -60,9 +60,6 @@ class SyncTskNasosyCommand extends Command
 
     private string $source = 'sheet';
 
-    /** Export run with the wrong price category: linked rows keep their purchase price. */
-    private bool $keepPurchase = false;
-
     /**
      * Hidden full 1C export of the workbook (artikul, brand, nomenclature, Опт 1,
      * retail, Minsk stock). Holds models missing from the visible tabs (e.g.
@@ -145,8 +142,6 @@ class SyncTskNasosyCommand extends Command
                 return self::FAILURE;
             }
             $this->source = 'export';
-            $this->keepPurchase = ! app(TskExportLink::class)->purchaseFromExport();
-            $this->line('metric.tsk_sync.purchase_kept='.($this->keepPurchase ? 1 : 0));
         } elseif ($file !== null) {
             if (! file_exists($file)) {
                 $this->error("File not found: {$file}");
@@ -373,7 +368,7 @@ class SyncTskNasosyCommand extends Command
                     return;
                 }
                 $delta = (float) $row['price'] - (float) $sp->price_byn;
-                if (abs($delta) > 0.009 && ! ($this->keepPurchase && (float) $sp->price_byn > 0)) {
+                if (abs($delta) > 0.009) {
                     $m['price_changed']++;
                     $m[$delta > 0 ? 'price_up' : 'price_down']++;
                 }
@@ -1058,8 +1053,7 @@ class SyncTskNasosyCommand extends Command
             'match_status' => $pid ? 'matched' : 'unmatched',
             'match_confidence' => $pid ? $r['confidence'] : null,
             'raw'          => json_encode(['article' => $r['article'], 'brand' => $r['brand'], 'retail' => $r['retail_price']]
-                + array_filter(['source' => $r['source'] ?? null, 'export_price' => isset($r['source']) ? $r['price'] : null,
-                    'lead_time' => $r['lead_time'] ?? null, 'barcode' => $r['barcode'] ?? null]), JSON_UNESCAPED_UNICODE),
+                + array_filter(['source' => $r['source'] ?? null, 'lead_time' => $r['lead_time'] ?? null, 'barcode' => $r['barcode'] ?? null]), JSON_UNESCAPED_UNICODE),
             'last_synced_at' => $now,
             'last_stock_synced_at' => $now,
             'updated_at'   => $now,
@@ -1087,20 +1081,10 @@ class SyncTskNasosyCommand extends Command
         if ($this->offerLinks[$r['norm_article']] !== null) {
             return false;
         }
-        $id = (int) DB::table('supplier_products')->where('supplier_id', $sid)->where('supplier_article', $r['norm_article'])->value('id');
-        DB::table('supplier_products')->where('id', $id)->update($this->keepingPurchase($this->offerPayload($r, 0, '', $syncId, $now), $id));
+        DB::table('supplier_products')->where('supplier_id', $sid)->where('supplier_article', $r['norm_article'])
+            ->update($this->offerPayload($r, 0, '', $syncId, $now));
 
         return true;
-    }
-
-    /** Leave the stored purchase price of an existing row alone when the export price is not ours yet. */
-    private function keepingPurchase(array $payload, int $rowId): array
-    {
-        if (! $this->keepPurchase || (float) DB::table('supplier_products')->where('id', $rowId)->value('price_byn') <= 0) {
-            return $payload;
-        }
-
-        return array_diff_key($payload, array_flip(['price', 'currency', 'currency_rate', 'price_byn']));
     }
 
     private function upsertSupplierProduct(array $r, int $pid, string $sku, int $sid, ?int $syncId, $now): void
@@ -1120,7 +1104,7 @@ class SyncTskNasosyCommand extends Command
             ->where('product_id', $pid)
             ->value('id');
         if ($existing) {
-            DB::table('supplier_products')->where('id', $existing)->update($this->keepingPurchase($payload, (int) $existing));
+            DB::table('supplier_products')->where('id', $existing)->update($payload);
             return;
         }
         DB::table('supplier_products')->updateOrInsert(
