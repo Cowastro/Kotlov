@@ -61,7 +61,8 @@ class EnrichTskNasosyCommand extends Command
     private array $done = [];
     private array $stats = ['linked' => 0, 'candidates' => 0, 'scraped' => 0, 'images' => 0,
                             'content' => 0, 'attrs' => 0, 'url_updated' => 0, 'fetch_failed' => 0, 'errors' => 0,
-                            'documents' => 0, 'drawings' => 0, 'files_downloaded' => 0, 'skipped_done' => 0];
+                            'documents' => 0, 'drawings' => 0, 'files_downloaded' => 0, 'skipped_done' => 0,
+                            'files_incomplete' => 0];
 
     public function handle(): int
     {
@@ -250,9 +251,12 @@ class EnrichTskNasosyCommand extends Command
         $documents = [];
         $seenFiles = [];
         $labelCount = [];
+        $documentsComplete = true;
         foreach ($x['documents'] as $doc) {
             $local = $this->storeFile($doc['url'], self::DOCS_DIR.'/'.basename(parse_url($doc['url'], PHP_URL_PATH)), 'application/pdf');
             if ($local === null) {
+                $documentsComplete = false;
+
                 continue;
             }
             // The supplier lists some files twice under different addresses.
@@ -265,7 +269,10 @@ class EnrichTskNasosyCommand extends Command
             $label = $n > 1 ? preg_replace('/ \(PDF\)$/u', '', $doc['label']).", файл {$n} (PDF)" : $doc['label'];
             $documents[] = ['label' => $label, 'url' => '/'.$local];
         }
-        if ($documents !== []) {
+        // A partial download must not replace the documents the card already shows.
+        if (! $documentsComplete) {
+            $this->stats['files_incomplete']++;
+        } elseif ($documents !== []) {
             $kept = array_values(array_filter((array) json_decode((string) DB::table('products')->where('id', $pid)->value('documents'), true),
                 fn ($doc) => ! str_starts_with((string) (is_array($doc) ? ($doc['url'] ?? '') : $doc), '/'.self::DOCS_DIR.'/')));
             $update['documents'] = json_encode(array_merge($kept, $documents), JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
@@ -273,16 +280,22 @@ class EnrichTskNasosyCommand extends Command
         }
 
         $drawings = [];
+        $drawingsComplete = true;
         foreach ($x['drawings'] as $drawing) {
             $file = str_contains($drawing['url'], '/api/grafik')
                 ? 'grafik-'.preg_replace('/[^0-9A-Za-z]+/', '-', (string) $r->supplier_article).'-'.substr(md5($drawing['url']), 0, 8).'.png'
                 : basename((string) parse_url($drawing['url'], PHP_URL_PATH));
             $local = $this->storeFile($drawing['url'], self::DRAWINGS_DIR.'/'.$file, 'image/');
-            if ($local !== null) {
-                $drawings[] = ['label' => $drawing['label'], 'url' => '/'.$local];
+            if ($local === null) {
+                $drawingsComplete = false;
+
+                continue;
             }
+            $drawings[] = ['label' => $drawing['label'], 'url' => '/'.$local];
         }
-        if ($drawings !== []) {
+        if (! $drawingsComplete) {
+            $this->stats['files_incomplete']++;
+        } elseif ($drawings !== []) {
             $update['drawings'] = json_encode($drawings, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
             $this->stats['drawings'] += count($drawings);
         }
@@ -297,7 +310,9 @@ class EnrichTskNasosyCommand extends Command
             DB::table('supplier_products')->where('id', $r->sp_id)->update(['source_url' => $r->card_url, 'updated_at' => $now]);
             $this->stats['url_updated']++;
         }
-        $this->done[$pid] = $now->toDateString();
+        if ($documentsComplete && $drawingsComplete) {
+            $this->done[$pid] = $now->toDateString(); // incomplete cards are retried next run
+        }
         $this->line(sprintf('audit.tsk_enrich.card=%d:%d:%d:%d:%d', $pid, count($photos), count($d['specs']), count($documents), count($drawings)));
     }
 
@@ -312,7 +327,7 @@ class EnrichTskNasosyCommand extends Command
             return $relative;
         }
         try {
-            $response = \Illuminate\Support\Facades\Http::timeout(60)->withOptions(['verify' => false])
+            $response = \Illuminate\Support\Facades\Http::timeout(60)
                 ->withHeaders(['User-Agent' => 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/124 Safari/537.36'])->get($url);
         } catch (\Throwable) {
             return null;
@@ -465,7 +480,6 @@ class EnrichTskNasosyCommand extends Command
         $ctx = stream_context_create([
             'http' => ['method' => 'GET', 'timeout' => 180, 'follow_location' => 1, 'max_redirects' => 10,
                        'header' => "User-Agent: Mozilla/5.0 (compatible; KotlovBot/1.0)\r\nAccept: */*"],
-            'ssl'  => ['verify_peer' => false, 'verify_peer_name' => false],
         ]);
         $bin = @file_get_contents($export, false, $ctx);
         if ($bin === false || $bin === '' || str_starts_with(ltrim($bin), '<')) {

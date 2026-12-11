@@ -27,7 +27,7 @@ trait ScrapesAqualiderCard
     protected function fetchCard(string $url): ?string
     {
         try {
-            $r = Http::timeout(25)->withOptions(['verify' => false])
+            $r = Http::timeout(25)
                 ->withHeaders(['User-Agent' => 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/124 Safari/537.36',
                                'Accept-Language' => 'ru-RU,ru;q=0.9'])->get($url);
             return $r->successful() ? $r->body() : null;
@@ -401,7 +401,7 @@ trait ScrapesAqualiderCard
                 continue;
             }
             try {
-                $resp = Http::timeout(25)->withOptions(['verify' => false])->withHeaders(['User-Agent' => 'Mozilla/5.0'])->get($url);
+                $resp = Http::timeout(25)->withHeaders(['User-Agent' => 'Mozilla/5.0'])->get($url);
             } catch (\Throwable) {
                 continue;
             } finally {
