@@ -3,6 +3,7 @@
 namespace App\Console\Commands;
 
 use App\Services\SupplierProductAvailabilityService;
+use App\Services\Suppliers\TskExportLink;
 use App\Support\Catalog\TskPumpClassifier;
 use Illuminate\Console\Command;
 use Illuminate\Support\Facades\DB;
@@ -14,7 +15,8 @@ use PhpOffice\PhpSpreadsheet\IOFactory;
 /**
  * Synchronise ТСК Насосы (aqualider.by) prices & stock with KOTLOV.
  *
- * Reads the supplier Google Sheet, links rows to existing products and (with
+ * Reads the personal JSON export from the tsk-nasosy.by cabinet (when enabled in
+ * the supplier card) or the old Google Sheet, links rows to existing products and (with
  * --create-new) creates missing ones. Modeled on supplier:sync-rusklimat.
  *
  *   php artisan supplier:sync-tsk-nasosy --dry-run
@@ -31,6 +33,8 @@ class SyncTskNasosyCommand extends Command
         {--apply : Write changes}
         {--limit= : Process only the first N data rows}
         {--stock-file= : Local CSV/XLSX path (skips Google Sheet download)}
+        {--source=auto : auto (cabinet export when switched on in the supplier card, else Google Sheet) | export | sheet}
+        {--export-file= : Local JSON export file (checks and tests)}
         {--sheet-url= : Override the default Google Sheet URL}
         {--category-id= : Restrict matching, updates and missing-row deactivation to one product category}
         {--in-stock-only : Create products only for rows «в наличии» (skip preorder/out)}
@@ -49,6 +53,12 @@ class SyncTskNasosyCommand extends Command
     private const SOURCE_URL    = 'https://aqualider.by/';
     private const DEFAULT_SHEET_URL = 'https://docs.google.com/spreadsheets/d/1d1gN9MI_MNhwnfP0Q1kqZ-29JSKHgSRn_1pre9XduPA/edit';
     private const SHEET_CACHE_PATH  = 'supplier-cache/tsk-nasosy.xlsx';
+
+    /** A complete export holds ~8 300 items, ~7 700 priced: anything far below is a broken file. */
+    private const EXPORT_MIN_PRICED_ROWS = 3000;
+    private const EXPORT_MAX_AGE_HOURS = 48;
+
+    private string $source = 'sheet';
 
     /**
      * Hidden full 1C export of the workbook (artikul, brand, nomenclature, Опт 1,
@@ -116,7 +126,23 @@ class SyncTskNasosyCommand extends Command
 
         // ── Collect rows ──────────────────────────────────────────────────────────
         $file = $this->option('stock-file');
-        if ($file !== null) {
+        $sourceOption = (string) ($this->option('source') ?: 'auto');
+        if (! in_array($sourceOption, ['auto', 'export', 'sheet'], true)) {
+            $this->error("Unknown --source={$sourceOption} (auto|export|sheet).");
+            return self::FAILURE;
+        }
+        $useExport = $file === null && ($this->option('export-file') !== null || $sourceOption === 'export'
+            || ($sourceOption === 'auto' && app(TskExportLink::class)->enabled()));
+        if ($useExport) {
+            try {
+                $rows = $this->readExport();
+            } catch (\RuntimeException $e) {
+                $this->error('Выгрузка ТСК не принята: '.$e->getMessage());
+                $this->line('metric.tsk_sync.export_rejected=1');
+                return self::FAILURE;
+            }
+            $this->source = 'export';
+        } elseif ($file !== null) {
             if (! file_exists($file)) {
                 $this->error("File not found: {$file}");
                 return self::FAILURE;
@@ -138,7 +164,8 @@ class SyncTskNasosyCommand extends Command
             }
         }
 
-        $this->info(sprintf('Parsed %d data rows from price sheet (all tabs)', count($rows)));
+        $this->info(sprintf('Parsed %d data rows (source: %s)', count($rows), $this->source));
+        $this->line('metric.tsk_sync.source_export='.($this->source === 'export' ? 1 : 0));
         if ($limit) {
             $rows = array_slice($rows, 0, $limit);
         }
@@ -185,6 +212,174 @@ class SyncTskNasosyCommand extends Command
                 ? isset($allowedIds[(int) $matchedId])
                 : (int) ($row['resolved_category_id'] ?? 0) === $categoryId;
         }));
+    }
+
+    // ── Cabinet export (tsk-nasosy.by «Выгрузка товаров», JSON) ──────────────────
+
+    /** @return array<int, array<string, mixed>> */
+    private function readExport(): array
+    {
+        $file = $this->option('export-file');
+        if ($file !== null) {
+            if (! is_file($file)) {
+                throw new \RuntimeException('файл не найден.');
+            }
+            $body = (string) file_get_contents($file);
+        } else {
+            $url = app(TskExportLink::class)->url();
+            if (! TskExportLink::isValidUrl($url)) {
+                throw new \RuntimeException('ссылка не сохранена — карточка поставщика «ТСК Насосы» → «Ссылка выгрузки ТСК».');
+            }
+            // The link is a credential: never let it reach the output or the log.
+            try {
+                $response = Http::timeout(90)->retry(3, 5000, throw: false)->accept('application/json')->get($url);
+            } catch (\Throwable) {
+                throw new \RuntimeException('сайт ТСК не ответил.');
+            }
+            if (! $response->successful()) {
+                throw new \RuntimeException("сайт ТСК ответил {$response->status()}; если ссылку перевыпустили — вставьте новую в карточке поставщика.");
+            }
+            $body = $response->body();
+        }
+
+        return $this->parseExport($body);
+    }
+
+    /** @return array<int, array<string, mixed>> */
+    public function parseExport(string $body): array
+    {
+        try {
+            $data = json_decode($body, true, flags: JSON_THROW_ON_ERROR);
+        } catch (\JsonException) {
+            throw new \RuntimeException('не JSON.');
+        }
+        $products = $data['products'] ?? null;
+        if (! is_array($products) || ! array_is_list($products)) {
+            throw new \RuntimeException('нет списка products.');
+        }
+        if (isset($data['count']) && (int) $data['count'] !== count($products)) {
+            throw new \RuntimeException(sprintf('файл обрезан: заявлено %d, получено %d.', (int) $data['count'], count($products)));
+        }
+        $generated = isset($data['generated_at']) ? strtotime((string) $data['generated_at']) : false;
+        if ($generated === false || $generated < time() - self::EXPORT_MAX_AGE_HOURS * 3600) {
+            throw new \RuntimeException('выгрузка устарела или без даты (generated_at).');
+        }
+        if (strtoupper((string) ($data['currency'] ?? 'BYN')) !== 'BYN') {
+            throw new \RuntimeException('валюта не BYN.');
+        }
+
+        $rows = [];
+        $seen = [];
+        $metrics = ['items' => count($products), 'unpriced' => 0, 'available' => 0, 'preorder' => 0, 'unavailable' => 0];
+        foreach ($products as $item) {
+            $article = $this->clean((string) ($item['article'] ?? ''));
+            $price = is_numeric($item['price'] ?? null) ? (float) $item['price'] : 0.0;
+            if ($article === '' || $price <= 0) {
+                $metrics['unpriced']++;
+                continue;
+            }
+            $norm = $this->normArticle($article);
+            if (isset($seen[$norm])) {
+                continue;
+            }
+            $seen[$norm] = true;
+            $stockQty = max(0, (int) ($item['stock'] ?? 0));
+            $leadTime = $this->clean((string) ($item['lead_time'] ?? ''));
+            if (($item['available'] ?? false) === true && $stockQty > 0) {
+                $stock = ['status' => 'in_stock', 'in_stock' => true, 'delivery_days' => 0];
+                $text = "в наличии в Минске: {$stockQty} шт.";
+                $metrics['available']++;
+            } elseif ($leadTime !== '') {
+                $stock = ['status' => 'preorder', 'in_stock' => false, 'delivery_days' => $this->leadTimeDays($leadTime)];
+                $text = "под заказ, срок {$leadTime}";
+                $metrics['preorder']++;
+            } else {
+                $stock = ['status' => 'out_of_stock', 'in_stock' => false, 'delivery_days' => null];
+                $text = 'нет в наличии';
+                $metrics['unavailable']++;
+            }
+            $retail = is_numeric($item['retail_price'] ?? null) && (float) $item['retail_price'] > 0 ? (float) $item['retail_price'] : null;
+            $rows[] = [
+                'article' => $article,
+                'norm_article' => $norm,
+                'brand' => $this->clean((string) ($item['brand'] ?? '')),
+                'name' => $this->clean((string) ($item['name'] ?? '')),
+                'price' => $price,
+                'retail_price' => $retail,
+                'status_text' => $text,
+                'export_stock' => $stock,
+                'stock_qty' => $stockQty,
+                'lead_time' => $leadTime !== '' ? $leadTime : null,
+                'barcode' => filled($item['barcode'] ?? null) ? (string) $item['barcode'] : null,
+                'source' => 'tsk_export',
+            ];
+        }
+        if (count($rows) < (int) config('services.tsk_nasosy.export_min_priced_rows', self::EXPORT_MIN_PRICED_ROWS)) {
+            throw new \RuntimeException(sprintf('слишком мало позиций с ценой: %d.', count($rows)));
+        }
+        foreach ($metrics as $name => $value) {
+            $this->line("metric.tsk_sync.export_{$name}={$value}");
+        }
+        $this->detectedColumns = ['article' => 0, 'brand' => 0, 'name' => 0, 'price' => 0, 'retail_price' => 0, 'status' => 0];
+
+        return $rows;
+    }
+
+    /** «1-2 нед.» → 14, «3-4 мес.» → 120: the longest promised term. */
+    private function leadTimeDays(string $leadTime): ?int
+    {
+        if (! preg_match_all('/\d+/', $leadTime, $m)) {
+            return null;
+        }
+        $n = max(array_map('intval', $m[0]));
+        $t = mb_strtolower($leadTime);
+
+        return match (true) {
+            str_contains($t, 'мес') => $n * 30,
+            str_contains($t, 'нед') => $n * 7,
+            str_contains($t, 'дн') => $n,
+            default => null,
+        };
+    }
+
+    /** Dry run: how the new rows differ from what the catalogue holds now. */
+    private function compareWithStoredLinks(array $rows): void
+    {
+        $sid = $this->supplierId();
+        if ($sid <= 0) {
+            return;
+        }
+        $byArticle = [];
+        foreach ($rows as $r) {
+            $byArticle[$r['norm_article']] = $r;
+        }
+        $m = ['linked' => 0, 'linked_missing' => 0, 'linked_missing_in_stock' => 0, 'price_changed' => 0, 'price_up' => 0,
+            'price_down' => 0, 'stock_changed' => 0, 'retail_changed' => 0];
+        DB::table('supplier_products as sp')->join('products as p', 'p.id', '=', 'sp.product_id')
+            ->where('sp.supplier_id', $sid)->where('p.is_archived', false)
+            ->get(['sp.supplier_article', 'sp.price_byn', 'sp.in_stock', 'p.price as retail'])
+            ->each(function ($sp) use ($byArticle, &$m): void {
+                $m['linked']++;
+                $row = $byArticle[$this->normArticle((string) $sp->supplier_article)] ?? null;
+                if ($row === null) {
+                    $m['linked_missing']++;
+                    $m['linked_missing_in_stock'] += (int) (bool) $sp->in_stock;
+
+                    return;
+                }
+                $delta = (float) $row['price'] - (float) $sp->price_byn;
+                if (abs($delta) > 0.009) {
+                    $m['price_changed']++;
+                    $m[$delta > 0 ? 'price_up' : 'price_down']++;
+                }
+                $m['stock_changed'] += (int) ((bool) $sp->in_stock !== (bool) $row['stock']['in_stock']);
+                $m['retail_changed'] += (int) ($row['retail_price'] !== null && abs((float) $row['retail_price'] - (float) $sp->retail) > 0.009);
+            });
+        $this->info('Сравнение с текущими привязками ТСК:');
+        $this->table(['метрика', 'кол-во'], array_map(fn ($k, $v) => [$k, $v], array_keys($m), array_values($m)));
+        foreach ($m as $name => $value) {
+            $this->line("metric.tsk_sync.diff_{$name}={$value}");
+        }
     }
 
     // ── Workbook download: per-tab CSV crawl (light, no XLSX) ─────────────────────
@@ -494,7 +689,7 @@ class SyncTskNasosyCommand extends Command
     private function classify(array $row): array
     {
         $brandId = $this->resolveBrand($row['brand']);
-        $stock   = $this->stock($row['status_text']);
+        $stock   = $row['export_stock'] ?? $this->stock($row['status_text']);
         $match   = $this->match($row, $brandId);
         $catId   = $this->resolveCategory($row['name']);
 
@@ -694,6 +889,8 @@ class SyncTskNasosyCommand extends Command
             ], array_slice($rows, 0, 10))
         );
 
+        $this->compareWithStoredLinks($rows);
+
         $this->newLine();
         $this->line('Запусти с <fg=green>--apply</> (и <fg=green>--create-new</> для новых).');
         $this->line('metric.tsk_sync.rows=' . count($rows));
@@ -855,11 +1052,14 @@ class SyncTskNasosyCommand extends Command
             'delivery_days' => $r['stock']['delivery_days'],
             'match_status' => $pid ? 'matched' : 'unmatched',
             'match_confidence' => $pid ? $r['confidence'] : null,
-            'raw'          => json_encode(['article' => $r['article'], 'brand' => $r['brand'], 'retail' => $r['retail_price']], JSON_UNESCAPED_UNICODE),
+            'raw'          => json_encode(['article' => $r['article'], 'brand' => $r['brand'], 'retail' => $r['retail_price']]
+                + array_filter(['source' => $r['source'] ?? null, 'lead_time' => $r['lead_time'] ?? null, 'barcode' => $r['barcode'] ?? null]), JSON_UNESCAPED_UNICODE),
             'last_synced_at' => $now,
             'last_stock_synced_at' => $now,
             'updated_at'   => $now,
-        ];
+        ]
+            // The export gives free Minsk stock (capped at 10, pumps at 5); the sheet gives none.
+            + (array_key_exists('stock_qty', $r) ? ['stock_quantity' => $r['stock_qty']] : []);
     }
 
     /**
@@ -1021,7 +1221,9 @@ class SyncTskNasosyCommand extends Command
         DB::table('supplier_syncs')->updateOrInsert(
             ['key' => self::SYNC_KEY],
             ['name' => self::SUPPLIER_NAME, 'code' => self::SUPPLIER_CODE, 'title' => 'ТСК Насосы: цены и наличие',
-             'description' => 'Цены/наличие из Google Sheets. Опт 1 = закупка; «под заказ» = preorder.',
+             'description' => $this->source === 'export'
+                ? 'Цены/наличие из выгрузки кабинета tsk-nasosy.by: ваша цена = закупка, МРЦ = розница, остаток Минска.'
+                : 'Цены/наличие из Google Sheets. Опт 1 = закупка; «под заказ» = preorder.',
              'command' => 'supplier:sync-tsk-nasosy', 'source_url' => self::SOURCE_URL,
              'image_disk_path' => 'img/products/tsk-nasosy', 'is_active' => true,
              'last_run_at' => $now, 'updated_at' => $now, 'created_at' => $now]
