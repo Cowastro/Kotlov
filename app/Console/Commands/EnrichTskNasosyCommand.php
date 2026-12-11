@@ -324,6 +324,9 @@ class EnrichTskNasosyCommand extends Command
             || $body === '' || strlen($body) > 40 * 1024 * 1024) {
             return null;
         }
+        if (str_contains($url, '/api/grafik')) {
+            $body = $this->withoutChartWatermark($body);
+        }
         if (! is_dir(dirname($path))) {
             mkdir(dirname($path), 0755, true);
         }
@@ -331,6 +334,42 @@ class EnrichTskNasosyCommand extends Command
         $this->stats['files_downloaded']++;
 
         return $relative;
+    }
+
+    /**
+     * The head/flow chart carries a light «aqualider.by» mark in its top-right corner;
+     * the supplier stays hidden on our site, so the mark is painted over.
+     */
+    public function withoutChartWatermark(string $png): string
+    {
+        $image = @imagecreatefromstring($png);
+        if ($image === false) {
+            return $png;
+        }
+        $w = imagesx($image);
+        $h = imagesy($image);
+        $box = null;
+        // The mark is drawn in a light slate grey (≈195,202,211); grid lines are lighter (≈232).
+        for ($y = (int) ($h * 0.04); $y < (int) ($h * 0.12); $y++) {
+            for ($x = (int) ($w * 0.80); $x < $w - 6; $x++) {
+                $c = imagecolorat($image, $x, $y);
+                [$r, $g, $b] = [($c >> 16) & 0xFF, ($c >> 8) & 0xFF, $c & 0xFF];
+                if ($r >= 170 && $r <= 225 && $b - $r >= 8 && $b - $r <= 30) {
+                    $box = $box === null ? [$x, $y, $x, $y] : [min($box[0], $x), min($box[1], $y), max($box[2], $x), max($box[3], $y)];
+                }
+            }
+        }
+        if ($box === null) {
+            imagedestroy($image);
+
+            return $png;
+        }
+        imagefilledrectangle($image, $box[0] - 3, $box[1] - 3, min($w - 7, $box[2] + 3), $box[3] + 3, imagecolorallocate($image, 255, 255, 255));
+        ob_start();
+        imagepng($image);
+        imagedestroy($image);
+
+        return (string) ob_get_clean();
     }
 
     private function generateAiContent(int $pid, string $name, string $rawDesc, array $specs, $now): void

@@ -81,6 +81,20 @@ class EnrichTskAqualiderFullTest extends TestCase
         $this->get('/skv-test/eco-vint-0')->assertOk()->assertSee('Размеры и графики')->assertSee('Габаритные размеры');
     }
 
+    public function test_the_supplier_mark_is_painted_over_on_the_chart_and_grid_lines_stay(): void
+    {
+        $image = imagecreatetruecolor(1800, 1040);
+        imagefill($image, 0, 0, imagecolorallocate($image, 255, 255, 255));
+        imageline($image, 1550, 40, 1550, 900, imagecolorallocate($image, 232, 236, 241));
+        imagefilledrectangle($image, 1585, 62, 1745, 90, imagecolorallocate($image, 195, 202, 211));
+        ob_start();
+        imagepng($image);
+
+        $clean = imagecreatefromstring(app(\App\Console\Commands\EnrichTskNasosyCommand::class)->withoutChartWatermark((string) ob_get_clean()));
+        $this->assertSame(0xFFFFFF, imagecolorat($clean, 1660, 75) & 0xFFFFFF);
+        $this->assertSame(0xE8ECF1, imagecolorat($clean, 1550, 75) & 0xFFFFFF);
+    }
+
     private function card(): string
     {
         return <<<'HTML'
