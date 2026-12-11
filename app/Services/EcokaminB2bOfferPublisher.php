@@ -14,6 +14,23 @@ class EcokaminB2bOfferPublisher
 {
     public const SOURCE_CODE = 'ecokamin_moscow';
 
+    /** Stock-only partial publication: no prices, source configuration, category scope or client rights. */
+    public function syncStockOnly(array $productIds): void
+    {
+        $supplierId = EcokaminChannel::supplierId();
+        $source = IntegrationSource::where('code', self::SOURCE_CODE)->where('supplier_id', $supplierId)->where('is_active', true)->first();
+        if (! $source || ! ($source->settings['b2b_enabled'] ?? false)) {
+            throw new \RuntimeException('Сначала подтвердите существующий B2B-источник склада Москва; частичный импорт не создаёт доступы.');
+        }
+        $stocks = ProductWarehouseStock::where('supplier_id', $supplierId)->where('warehouse_code', 'ecokamin-moscow')->whereIn('product_id', $productIds)->get()->keyBy('product_id');
+        foreach (IntegrationProduct::where('integration_source_id', $source->id)->whereIn('product_id', $productIds)->get() as $offer) {
+            $stock = $stocks->get($offer->product_id);
+            if ($stock) {
+                $offer->update(['stock_quantity' => $stock->available_quantity, 'stock_confirmed_at' => $stock->last_synced_at]);
+            }
+        }
+    }
+
     /** @return array{source_id:int,offers:int,categories:int,clients:int} */
     public function sync(): array
     {

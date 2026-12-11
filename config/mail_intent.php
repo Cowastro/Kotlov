@@ -11,5 +11,8 @@ return [
     'bereg_stock_import' => (bool) env('CRM_BEREG_MAIL_IMPORT', false),
     // Exact mailboxes (CRM mailbox e-mail) the daily file is accepted from; empty = none.
     'bereg_stock_mailboxes' => array_values(array_filter(array_map('trim', explode(',', (string) env('CRM_MAIL_BEREG_STOCK_MAILBOXES', ''))))),
+    'ecokamin_stock_import' => (bool) env('CRM_ECOKAMIN_MAIL_STOCK_IMPORT', false),
+    'ecokamin_stock_mailboxes' => array_values(array_filter(array_map('trim', explode(',', (string) env('CRM_ECOKAMIN_MAIL_STOCK_MAILBOXES', ''))))),
+    'ecokamin_stock_senders' => ['chernyshov@ecokamin.ru'],
     'history_limit' => 20,
 ];

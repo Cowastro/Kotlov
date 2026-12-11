@@ -6,6 +6,7 @@ use App\Filament\Pages\SupplierReservations;
 use App\Filament\Resources\CommercialDocuments\CommercialDocumentResource;
 use App\Filament\Resources\CrmCounterparties\CrmCounterpartyResource;
 use App\Filament\Resources\CrmMailThreads\Actions\AssignMailThreadAction;
+use App\Filament\Resources\CrmMailThreads\Actions\EcokaminStockAction;
 use App\Filament\Resources\CrmMailThreads\Actions\MailQuoteHandoffAction;
 use App\Filament\Resources\CrmMailThreads\Actions\ManageMailThreadNotesAction;
 use App\Filament\Resources\CrmMailThreads\Actions\OfficeAssistantActions;
@@ -14,12 +15,15 @@ use App\Filament\Resources\CrmMailThreads\CrmMailThreadResource;
 use App\Filament\Resources\Suppliers\SupplierResource;
 use App\Models\Category;
 use App\Models\CrmMailMessage;
+use App\Models\CrmMailThread;
+use App\Models\DotReviewConnection;
 use App\Services\CommercialDocuments\MailQuoteHandoff;
 use App\Services\CommercialDocuments\QuickCommercialOfferSaver;
 use App\Services\CommercialDocuments\QuickCommercialOfferService;
 use App\Services\CrmMail\CrmMailSender;
 use App\Services\CrmMail\SplitMailRequest;
 use App\Services\CrmMail\SupplierRequestMailDraftService;
+use App\Services\DotReview\DotReview;
 use Filament\Actions\Action;
 use Filament\Actions\ActionGroup;
 use Filament\Actions\EditAction;
@@ -89,16 +93,17 @@ class ViewCrmMailThread extends ViewRecord
     {
         $actions = [
             Action::make('handoffToDot')->label('Передать на разбор Dot')->icon('heroicon-o-paper-airplane')
-                ->visible(fn (): bool => \App\Models\DotReviewConnection::settings()->enabled
-                    && app(\App\Services\DotReview\DotReview::class)->allowed($this->record)
-                    && ! \App\Models\CrmMailThread::isMarketplaceEmail($this->record->participant_email))
+                ->visible(fn (): bool => DotReviewConnection::settings()->enabled
+                    && app(DotReview::class)->allowed($this->record)
+                    && ! CrmMailThread::isMarketplaceEmail($this->record->participant_email))
                 ->authorize(fn (): bool => auth()->user()?->is_active && auth()->user()?->isManager())
                 ->action(function (): void {
-                    $task = app(\App\Services\DotReview\DotReview::class)->request($this->record, auth()->user());
+                    $task = app(DotReview::class)->request($this->record, auth()->user());
                     Notification::make()->success()->title($task->code().' сохранено в CRM')
                         ->body($task->label().'. Сигнал не означает готовность результата.')->send();
                 }),
 
+            EcokaminStockAction::make(),
             SupplierQuoteReviewAction::make(),
             OfficeAssistantActions::reviewMeaning(),
             OfficeAssistantActions::start()->extraAttributes(['class' => 'crm-thread-action crm-thread-action--assistant']),
