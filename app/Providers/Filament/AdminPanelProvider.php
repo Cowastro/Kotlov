@@ -52,6 +52,10 @@ class AdminPanelProvider extends PanelProvider
                 fn () => view('filament.admin.product-list-return-link'),
                 [ViewProduct::class, EditProduct::class],
             )
+            ->renderHook(
+                PanelsRenderHook::BODY_END,
+                fn () => view('filament.admin.background-polling'),
+            )
             ->databaseNotifications()
             ->globalSearch(ClientPhoneGlobalSearchProvider::class)
             ->renderHook(PanelsRenderHook::GLOBAL_SEARCH_BEFORE, fn () => view('filament.admin.contact-request-indicator'))
