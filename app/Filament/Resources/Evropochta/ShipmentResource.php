@@ -74,6 +74,7 @@ class ShipmentResource extends Resource
             ->modifyQueryUsing(fn (Builder $query): Builder => $query->withExists([
                 'statusHistory as has_recipient_correction' => fn (Builder $history): Builder => $history->whereIn('comment', [
                     EvropochtaShipmentManagement::RECIPIENT_CHANGE_COMMENT,
+                    EvropochtaShipmentManagement::RECIPIENT_PHONE_CHANGE_COMMENT,
                     'Европочта подтвердила исправление ФИО получателя через API.',
                 ]),
             ]))
@@ -214,12 +215,13 @@ class ShipmentResource extends Resource
 
     public static function recipientAction(): Action
     {
-        return Action::make('correctEvropochtaRecipient')->label('Исправить ФИО получателя')->icon('heroicon-o-pencil-square')
+        return Action::make('correctEvropochtaRecipient')->label('Исправить ФИО и телефон получателя')->icon('heroicon-o-pencil-square')
             ->authorize(fn (Order $record): bool => OrderResource::canEdit($record))
             ->visible(fn (Order $record): bool => filled($record->evropochta_tracking_number)
+                && ! \App\Services\Shipping\EvropochtaOrderShipment::canReissue($record)
                 && ! in_array($record->status, ['cancelled', 'delivered', 'completed'], true) && ! $record->archived_at)
             ->disabled(fn (): bool => ! app(Evropochta::class)->configured())
-            ->modalDescription('Поля заполнены по данным Европочты. Сохраните исправленное ФИО для этого трека.')
+            ->modalDescription('Поля заполнены по данным Европочты. Укажите актуальные ФИО и телефон для этого трека.')
             ->modalSubmitActionLabel('Сохранить в Европочте')
             ->fillForm(function (Order $record, Action $action): array {
                 try {
@@ -234,12 +236,13 @@ class ShipmentResource extends Resource
                 TextInput::make('receiver_surname')->label('Фамилия')->trim()->minLength(2)->maxLength(100)->required(),
                 TextInput::make('receiver_name')->label('Имя')->trim()->minLength(2)->maxLength(100)->required(),
                 TextInput::make('receiver_patronymic_name')->label('Отчество')->trim()->maxLength(100),
+                TextInput::make('receiver_phone_number')->label('Телефон получателя')->inputMode('tel')->trim()->maxLength(30),
             ])
             ->action(function (Order $record, array $data, Action $action): void {
                 try {
                     app(EvropochtaShipmentManagement::class)->changeRecipientName($record, auth()->user(), $data);
                     $record->refresh();
-                    Notification::make()->success()->title('ФИО получателя в Европочте актуально')->send();
+                    Notification::make()->success()->title('Данные получателя в Европочте актуальны')->send();
                 } catch (RuntimeException $error) {
                     Notification::make()->danger()->title($error->getMessage())->send();
                     $action->halt();

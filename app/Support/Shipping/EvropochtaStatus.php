@@ -8,6 +8,11 @@ class EvropochtaStatus
 {
     public const CANCELLED = ['Отменено', 'Отменена', 'Заявка отменена', 'отменено', 'отменена', 'заявка отменена', 'ОТМЕНЕНО', 'ОТМЕНЕНА', 'ЗАЯВКА ОТМЕНЕНА'];
 
+    public static function isCancelled(?string $status): bool
+    {
+        return in_array(mb_strtolower(trim($status ?? '')), ['отменено', 'отменена', 'заявка отменена'], true);
+    }
+
     public static function scope(Builder $query, string $tab): Builder
     {
         if ($tab === 'work') return $query->whereNull('archived_at')->whereNotIn('status', ['cancelled', 'delivered'])
