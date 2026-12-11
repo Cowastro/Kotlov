@@ -6,115 +6,107 @@ use App\Models\Brand;
 use App\Models\Product;
 use App\Models\ProductWarehouseStock;
 use App\Models\Supplier;
+use App\Models\SupplierProduct;
 use App\Support\Suppliers\EcokaminChannel;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 
 class EcokaminWarehouseStockImporter
 {
-    /** @return array{matched:int,unmatched:int,zeroed:int,unmatched_items:list<array{article:string,name:string}>} */
-    public function importPayload(array $payload): array
+    /** Partial mode upserts only proven rows; skipped rows retain all values and dates. */
+    public function importPayload(array $payload, bool $partial = false): array
     {
-        // EcoKamin is supplied by СанБизнесГруп (code «sanbusinessgroup»).
         $supplierId = EcokaminChannel::supplierId();
         $supplier = $supplierId ? Supplier::query()->find($supplierId) : null;
-        $brand = Brand::query()
-            ->where('slug', 'ecokamin')
-            ->orWhere('name', 'like', '%ЭкоКамин%')
-            ->first();
-
-        if (! $supplier || ! $brand) {
-            throw new \RuntimeException('Не найден бренд ЭкоКамин или поставщик СанБизнесГруп.');
+        if (! $supplier || ! $supplier->is_active) {
+            throw new \RuntimeException('Не найден действующий поставщик СанБизнесГруп.');
         }
 
-        $products = Product::query()
-            ->where('brand_id', $brand->id)
-            ->with('supplierProducts:id,product_id,supplier_article,supplier_name')
-            ->get();
-
-        [$articleIndex, $nameIndex] = $this->indexes($products);
-        $warehouseCode = (string) ($payload['warehouse_code'] ?? 'ecokamin-moscow');
-        $warehouseName = (string) ($payload['warehouse_name'] ?? 'Склад Москва');
-        $deliveryDays = max(0, (int) ($payload['delivery_days'] ?? 7));
-        $asOfDate = $payload['as_of_date'] ?? null;
-        $sourceFile = $payload['source_file'] ?? null;
-        $matchedProductIds = [];
-        $unmatched = [];
-
-        DB::transaction(function () use (
-            $payload, $supplier, $articleIndex, $nameIndex, $warehouseCode,
-            $warehouseName, $deliveryDays, $asOfDate, $sourceFile,
-            &$matchedProductIds, &$unmatched
-        ): void {
-            // Rows written for a retired duplicate supplier record must not double the stock.
-            ProductWarehouseStock::query()
-                ->where('warehouse_code', $warehouseCode)
-                ->where('supplier_id', '!=', $supplier->id)
-                ->delete();
-
-            foreach ((array) ($payload['items'] ?? []) as $item) {
-                $article = trim((string) ($item['article'] ?? ''));
-                $name = trim((string) ($item['name'] ?? ''));
-                $product = $this->uniqueMatch($articleIndex, $this->key($article))
-                    ?? $this->uniqueMatch($nameIndex, $this->key($name));
-
-                if (! $product) {
-                    $unmatched[] = ['article' => $article, 'name' => $name];
+        return DB::transaction(function () use ($payload, $partial, $supplier): array {
+            Supplier::whereKey($supplier->id)->lockForUpdate()->firstOrFail();
+            // Recompute under the same supplier lock as mail/profile imports.
+            $plan = $this->plan($payload, $partial);
+            if (! $partial && collect($plan['rows'])->contains(fn ($r) => $r['available'] === null || $r['reason'] === 'duplicate_target')) {
+                throw new \RuntimeException('Полный снимок не подтверждён: пустое/неверное количество или повторное назначение карточки.');
+            }
+            $code = 'ecokamin-moscow';
+            if (($payload['warehouse_code'] ?? $code) !== $code) {
+                throw new \RuntimeException('Разрешён только склад ecokamin-moscow.');
+            }
+            $latest = ProductWarehouseStock::where('supplier_id', $supplier->id)->where('warehouse_code', $code)->max('as_of_date');
+            if (($partial || ($payload['available_only'] ?? false)) && (empty($payload['as_of_date']) || ($latest && $payload['as_of_date'] < substr($latest, 0, 10)))) {
+                throw new \RuntimeException('Старый или недатированный файл не обновляет остаток и свежесть.');
+            }
+            if (! $partial && ! ($payload['available_only'] ?? false)) {
+                ProductWarehouseStock::where('warehouse_code', $code)->where('supplier_id', '!=', $supplier->id)->delete();
+            }
+            $ids = [];
+            foreach ($plan['rows'] as $row) {
+                if ($row['reason'] !== null) {
                     continue;
                 }
-
-                $matchedProductIds[] = (int) $product->id;
-                ProductWarehouseStock::query()->updateOrCreate(
-                    [
-                        'product_id' => $product->id,
-                        'supplier_id' => $supplier->id,
-                        'warehouse_code' => $warehouseCode,
-                    ],
-                    [
-                        'warehouse_name' => $warehouseName,
-                        'external_article' => $article ?: null,
-                        'source_product_name' => $name ?: null,
-                        'total_quantity' => max(0, (float) ($item['total'] ?? 0)),
-                        'reserved_quantity' => max(0, (float) ($item['reserved'] ?? 0)),
-                        'shipping_quantity' => max(0, (float) ($item['shipping'] ?? 0)),
-                        'available_quantity' => max(0, (float) ($item['available'] ?? 0)),
-                        'delivery_days' => $deliveryDays,
-                        'as_of_date' => $asOfDate,
-                        'source_file' => $sourceFile,
-                        'last_synced_at' => now(),
-                        'raw' => $item,
-                    ],
-                );
+                $item = $payload['items'][$row['index']];
+                $values = ['warehouse_name' => $payload['warehouse_name'] ?? 'Склад Москва',
+                    'external_article' => $row['article'], 'source_product_name' => $row['name'],
+                    'available_quantity' => $row['available'], 'delivery_days' => $payload['delivery_days'] ?? 7,
+                    'as_of_date' => $payload['as_of_date'] ?? null, 'source_file' => $payload['source_file'] ?? null,
+                    'last_synced_at' => now(), 'raw' => $item];
+                foreach (['total' => 'total_quantity', 'reserved' => 'reserved_quantity', 'shipping' => 'shipping_quantity'] as $input => $field) {
+                    if (! ($payload['available_only'] ?? false) && isset($item[$input]) && is_numeric($item[$input]) && (float) $item[$input] >= 0) {
+                        $values[$field] = (float) $item[$input];
+                    }
+                }
+                ProductWarehouseStock::updateOrCreate(['product_id' => $row['product_id'], 'supplier_id' => $supplier->id, 'warehouse_code' => $code], $values);
+                $ids[] = $row['product_id'];
             }
+            $zeroed = 0;
+            if (! $partial && $ids !== []) {
+                $zeroed = ProductWarehouseStock::where('supplier_id', $supplier->id)->where('warehouse_code', $code)->whereIn('product_id', $plan['zero_product_ids'])
+                    ->update((($payload['available_only'] ?? false) ? [] : ['total_quantity' => 0, 'reserved_quantity' => 0, 'shipping_quantity' => 0]) + ['available_quantity' => 0,
+                        'as_of_date' => $payload['as_of_date'] ?? null, 'source_file' => $payload['source_file'] ?? null, 'last_synced_at' => now(), 'updated_at' => now()]);
+            }
+            if (($partial || ($payload['available_only'] ?? false)) && $ids !== []) {
+                app(EcokaminB2bOfferPublisher::class)->syncStockOnly(array_merge($ids, $partial ? [] : $plan['zero_product_ids']));
+            } elseif (! $partial) {
+                app(EcokaminB2bOfferPublisher::class)->sync();
+            }
+            $skipped = array_values(array_filter($plan['rows'], fn ($r) => $r['reason'] !== null));
+
+            return ['matched' => count($ids), 'unmatched' => count($skipped), 'zeroed' => $zeroed,
+                'unmatched_items' => $skipped, 'touched_ids' => array_merge($ids, $partial ? [] : $plan['zero_product_ids']), 'partial' => $partial];
         });
+    }
 
-        $matchedProductIds = array_values(array_unique($matchedProductIds));
-        $zeroed = 0;
-        if ($matchedProductIds !== []) {
-            $zeroed = ProductWarehouseStock::query()
-                ->where('supplier_id', $supplier->id)
-                ->where('warehouse_code', $warehouseCode)
-                ->whereNotIn('product_id', $matchedProductIds)
-                ->update([
-                    'total_quantity' => 0,
-                    'reserved_quantity' => 0,
-                    'shipping_quantity' => 0,
-                    'available_quantity' => 0,
-                    'as_of_date' => $asOfDate,
-                    'source_file' => $sourceFile,
-                    'last_synced_at' => now(),
-                    'updated_at' => now(),
-                ]);
+    public function plan(array $payload, bool $partial = false): array
+    {
+        $payload['strict_articles'] = $partial || ($payload['strict_articles'] ?? false);
+        $rows = $this->preview($payload);
+        $duplicates = collect($rows)->filter(fn ($r) => $r['product_id'] !== null)->groupBy('product_id')->filter(fn ($r) => $r->count() > 1)->keys()->all();
+        foreach ($rows as $i => &$row) {
+            $row['index'] = $i;
+            $row['reason'] = match (true) {
+                $row['article'] === '' => 'missing_article',
+                $row['available'] === null => 'unknown_quantity',
+                ! $row['unit_matches'] => 'unit_mismatch',
+                $row['product_id'] === null => count($row['candidates']) > 1 ? 'ambiguous' : 'unmatched',
+                in_array($row['product_id'], $duplicates) => 'duplicate_target',
+                default => null,
+            };
         }
+        unset($row);
+        $valid = collect($rows)->whereNull('reason');
+        $sourceArticles = collect($payload['items'])->pluck('article')->map(fn ($v) => $this->key($v))->filter()->all();
+        $sourceNames = collect($payload['items'])->pluck('name')->map(fn ($v) => $this->key($v))->filter()->all();
+        $protected = collect($rows)->flatMap(fn ($r) => $r['candidates'])->unique()->all();
+        $zero = ProductWarehouseStock::where('supplier_id', EcokaminChannel::supplierId())->where('warehouse_code', 'ecokamin-moscow')->get()
+            ->filter(fn ($stock) => ! in_array($stock->product_id, $protected)
+                && ! in_array($this->key($stock->external_article), $sourceArticles)
+                && ! in_array($this->key($stock->source_product_name), $sourceNames));
+        $wouldZero = $zero->where('available_quantity', '>', 0)->count();
 
-        app(EcokaminB2bOfferPublisher::class)->sync();
-
-        return [
-            'matched' => count($matchedProductIds),
-            'unmatched' => count($unmatched),
-            'zeroed' => $zeroed,
-            'unmatched_items' => $unmatched,
-        ];
+        return ['rows' => $rows, 'eligible' => $valid->count(), 'skipped' => count($rows) - $valid->count(),
+            'duplicate_targets' => count($duplicates), 'zero_product_ids' => $zero->pluck('product_id')->all(),
+            'would_zero_if_complete' => $wouldZero, 'will_zero' => $partial ? 0 : $wouldZero];
     }
 
     /**
@@ -129,8 +121,8 @@ class EcokaminWarehouseStockImporter
         if (! $brand) {
             throw new \RuntimeException('Не найден бренд ЭкоКамин.');
         }
-        $products = Product::query()->where('brand_id', $brand->id)->with('supplierProducts:id,product_id,supplier_article,supplier_name')->get();
-        [$articleIndex, $nameIndex] = $this->indexes($products);
+        $products = Product::query()->where('brand_id', $brand->id)->with('supplierProducts:id,supplier_id,product_id,supplier_article,supplier_name,match_status')->get();
+        [$articleIndex, $nameIndex] = $this->indexes($products, (bool) ($payload['strict_articles'] ?? false));
         $rows = [];
         foreach ((array) ($payload['items'] ?? []) as $item) {
             $article = trim((string) ($item['article'] ?? ''));
@@ -139,11 +131,12 @@ class EcokaminWarehouseStockImporter
             $byName = $nameIndex[$this->key($name)] ?? collect();
             [$product, $by] = match (true) {
                 $byArticle->count() === 1 => [$byArticle->first(), 'article'],
-                $byName->count() === 1 => [$byName->first(), 'name'],
+                ! ($payload['strict_articles'] ?? false) && $byName->count() === 1 => [$byName->first(), 'name'],
                 default => [null, null],
             };
-            $rows[] = ['article' => $article, 'name' => $name, 'available' => (float) ($item['available'] ?? 0),
+            $rows[] = ['article' => $article, 'name' => $name, 'available' => isset($item['available']) && is_numeric($item['available']) && (float) $item['available'] >= 0 ? (float) $item['available'] : null,
                 'product_id' => $product?->id, 'by' => $by,
+                'unit_matches' => ! $product || rtrim(mb_strtolower(trim((string) ($item['unit'] ?? $product->unit))), '.') === rtrim(mb_strtolower(trim((string) $product->unit)), '.'),
                 'candidates' => $byArticle->merge($byName)->pluck('id')->unique()->map(fn ($id): int => (int) $id)->values()->all()];
         }
 
@@ -163,10 +156,10 @@ class EcokaminWarehouseStockImporter
             throw new \RuntimeException('Не найден поставщик СанБизнесГруп.');
         }
         $normalized = mb_strtoupper(trim(preg_replace('/\s+/u', '', str_replace(['–', '—', '−'], '-', html_entity_decode($article, ENT_QUOTES | ENT_HTML5, 'UTF-8'))) ?? $article));
-        $rows = \App\Models\SupplierProduct::query()->where('supplier_id', $supplierId)
+        $rows = SupplierProduct::query()->where('supplier_id', $supplierId)
             ->where(fn ($query) => $query->where('supplier_article', $article)->orWhere('supplier_article_normalized', $normalized))->get();
         if ($rows->isEmpty()) {
-            \App\Models\SupplierProduct::query()->create(['supplier_id' => $supplierId, 'product_id' => $product->id, 'supplier_article' => $article,
+            SupplierProduct::query()->create(['supplier_id' => $supplierId, 'product_id' => $product->id, 'supplier_article' => $article,
                 'supplier_article_normalized' => $normalized, 'supplier_name' => $name ?: null, 'match_status' => 'matched', 'match_confidence' => 'manual_link']);
 
             return 'created';
@@ -186,13 +179,13 @@ class EcokaminWarehouseStockImporter
     }
 
     /** @return array{0:array<string,Collection<int,Product>>,1:array<string,Collection<int,Product>>} */
-    private function indexes(Collection $products): array
+    private function indexes(Collection $products, bool $strict = false): array
     {
         $articles = [];
         $names = [];
 
         foreach ($products as $product) {
-            foreach ([$product->sku, ...$product->supplierProducts->pluck('supplier_article')->all()] as $article) {
+            foreach ([$product->sku, ...($strict ? $product->supplierProducts->where('supplier_id', EcokaminChannel::supplierId())->where('match_status', 'matched') : $product->supplierProducts)->pluck('supplier_article')->all()] as $article) {
                 if ($key = $this->key($article)) {
                     $articles[$key] = collect($articles[$key] ?? [])->push($product)->unique('id')->values();
                 }

@@ -9,6 +9,7 @@ use App\Models\OfficeAssistantDraft;
 use App\Services\OfficeAssistant\MailMeaning;
 use App\Services\OfficeAssistant\SupplierReplyLink;
 use App\Services\Suppliers\BeregMailStockImport;
+use App\Services\Suppliers\EcokaminMailStockImport;
 use Carbon\Carbon;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
@@ -131,6 +132,9 @@ class ImapMailboxSynchronizer
                 // never a lead or a customer waiting for an answer — whether or not the classifier is on.
                 $supplierStockFile = ! $isBlockedDomain && ! $isBlockedSender && app(BeregMailStockImport::class)->accepts(
                     (new CrmMailMessage(['mailbox_id' => $mailbox->id, 'direction' => 'incoming', 'from_email' => $fromEmail, 'metadata' => ['attachments' => $attachments]]))->setRelation('mailbox', $mailbox));
+                $ecokaminStockFile = ! $isBlockedDomain && ! $isBlockedSender && app(EcokaminMailStockImport::class)->accepts(
+                    (new CrmMailMessage(['mailbox_id' => $mailbox->id, 'direction' => 'incoming', 'from_email' => $fromEmail, 'metadata' => ['attachments' => $attachments]]))->setRelation('mailbox', $mailbox));
+                $supplierStockFile = $supplierStockFile || $ecokaminStockFile;
                 $meaning = null;
                 if (config('mail_intent.enabled') && ! $mailbox->isPersonal() && ! $mailbox->isServiceMailbox() && ! $isBlockedDomain && ! $isBlockedSender) {
                     $previous = $this->threadResolver->resolve($mailbox, $fromEmail, null, $inReplyTo, $subject, $header->references ?? null);
@@ -303,7 +307,9 @@ class ImapMailboxSynchronizer
 
                 // Once per stored letter: the original attachment goes to the standard Чистый берег import.
                 if ($supplierStockFile && ! $isSpam) {
-                    app(BeregMailStockImport::class)->queue($message);
+                    if (! app(EcokaminMailStockImport::class)->queue($message)) {
+                        app(BeregMailStockImport::class)->queue($message);
+                    }
                 }
 
                 // The shared Telegram chat shows the letter text: personal mailboxes stay private.
