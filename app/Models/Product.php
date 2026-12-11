@@ -1106,6 +1106,16 @@ class Product extends Model
         return $this->hasMany(SupplierProductMapping::class);
     }
 
+    public function accessoryLinks(): HasMany
+    {
+        return $this->hasMany(ProductAccessory::class);
+    }
+
+    public function compatibleModelLinks(): HasMany
+    {
+        return $this->hasMany(ProductAccessory::class, 'accessory_product_id');
+    }
+
     public function analogProducts(): BelongsToMany
     {
         return $this->belongsToMany(self::class, 'product_analogs', 'product_id', 'analog_product_id')

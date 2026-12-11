@@ -453,6 +453,13 @@
                                     <p class="mb-16"><a href="#compatible-electric-products" class="link fw-semibold">{{ $showCompatibleInserts ? 'Подобрать совместимый очаг' : 'Подобрать совместимый портал' }}</a></p>
                                 @endif
 
+                                @if ($productAccessoryLinks->isNotEmpty())
+                                    <p class="mb-16"><a href="#product-accessories" class="link fw-semibold">Выбрать аксессуары и комплектующие ↓</a></p>
+                                @endif
+                                @if ($compatibleModelLinks->isNotEmpty())
+                                    <p class="mb-16"><a href="#compatible-models" class="link fw-semibold">Посмотреть совместимые модели ↓</a></p>
+                                @endif
+
                                 @if ($variantSelector)
                                     <div class="product-model-selector mb-16" aria-label="{{ $variantSelector['title'] }}">
                                         <p class="product-model-selector__title">{{ $variantSelector['title'] }}</p>
@@ -1566,6 +1573,8 @@
     @include('partials.heater-equipment-cards')
 
     {{-- Похожие товары --}}
+    @include('partials.product-accessories')
+
     @if ($relatedProducts->count() > 0)
         <section class="flat-spacing">
             <div class="container">
