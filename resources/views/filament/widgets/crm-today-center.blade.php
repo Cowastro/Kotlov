@@ -133,7 +133,8 @@
                 @else
                     <div class="crm-reminders__input" style="display:flex;align-items:center;color:#71717a">Ответственный: вы</div>
                 @endif
-                <button class="crm-reminders__save" type="submit" wire:loading.attr="disabled" wire:target="saveQuickReminder">Сохранить</button>
+                {{-- wire:submit already disables this button; a second loading owner restores stale disabled state after errors. --}}
+                <button class="crm-reminders__save" type="submit">Сохранить</button>
             </form>
 
             <div class="crm-reminders__list">

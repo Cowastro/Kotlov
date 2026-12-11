@@ -27,7 +27,7 @@ trait ScrapesAqualiderCard
     protected function fetchCard(string $url): ?string
     {
         try {
-            $r = Http::timeout(25)->withOptions(['verify' => false])
+            $r = Http::timeout(25)
                 ->withHeaders(['User-Agent' => 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/124 Safari/537.36',
                                'Accept-Language' => 'ru-RU,ru;q=0.9'])->get($url);
             return $r->successful() ? $r->body() : null;
@@ -204,7 +204,11 @@ trait ScrapesAqualiderCard
     /** «Instruktsiya-UNIPUMP-serii-ESO-VINT-0_V2312» → «Инструкция UNIPUMP серии ESO VINT 0». */
     protected function documentLabel(string $raw): string
     {
-        $text = trim((string) preg_replace('/[-_]+/u', ' ', $raw));
+        $text = trim((string) preg_replace('/\s+/u', ' ', (string) preg_replace('/[-_]+/u', ' ', $raw)));
+        // A Russian title («Инструкция UNIPUMP серии UPC (new)») is already readable.
+        if (preg_match('/\p{Cyrillic}/u', $text)) {
+            return $text.' (PDF)';
+        }
         $low = mb_strtolower($text);
         $kind = match (true) {
             str_contains($low, 'sertifikat') || str_contains($low, 'сертификат') => 'Сертификат соответствия',
@@ -397,7 +401,7 @@ trait ScrapesAqualiderCard
                 continue;
             }
             try {
-                $resp = Http::timeout(25)->withOptions(['verify' => false])->withHeaders(['User-Agent' => 'Mozilla/5.0'])->get($url);
+                $resp = Http::timeout(25)->withHeaders(['User-Agent' => 'Mozilla/5.0'])->get($url);
             } catch (\Throwable) {
                 continue;
             } finally {

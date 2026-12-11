@@ -54,6 +54,10 @@ class AdminPanelProvider extends PanelProvider
             )
             ->renderHook(
                 PanelsRenderHook::BODY_END,
+                fn () => view('filament.admin.capacity-feedback'),
+            )
+            ->renderHook(
+                PanelsRenderHook::BODY_END,
                 fn () => view('filament.admin.background-polling'),
             )
             ->databaseNotifications()
