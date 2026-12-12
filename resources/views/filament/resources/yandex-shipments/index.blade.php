@@ -22,4 +22,8 @@
         <p class="text-sm text-gray-500 dark:text-gray-400">«Расчёт» — цена для заказа, доставка ещё не оформлена. «Заявка» — уже создана у Яндекса; её текущий этап указан в таблице.</p>
         {{ $this->table }}
     @endif
+    {{-- On a table page the table renders the action modals; the calculator screen has no table. --}}
+    @if($screen !== 'history')
+        <x-filament-actions::modals />
+    @endif
 </x-filament-panels::page>

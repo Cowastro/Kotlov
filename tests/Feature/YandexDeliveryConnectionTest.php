@@ -106,6 +106,21 @@ class YandexDeliveryConnectionTest extends TestCase
         Http::assertNothingSent();
     }
 
+    public function test_calculator_screen_renders_action_modals_and_saves_the_maps_key(): void
+    {
+        $this->actingAs(User::factory()->create(['role' => 'admin', 'is_active' => true]));
+        // The calculator screen has no table, so the page itself must render the action modals.
+        $html = $this->get(\App\Filament\Resources\YandexShipments\YandexShipmentResource::getUrl())->assertOk()
+            ->assertSeeText('Ключ Яндекс Карт')->getContent();
+        // Topbar and sidebar have their own containers; the third one belongs to the page.
+        $this->assertGreaterThanOrEqual(3, substr_count($html, 'wire:partial="action-modals"'));
+        Livewire::test(ListYandexShipments::class)
+            ->callAction('yandexMapsKey', data: ['key' => '0a1b2c3d-4e5f-6789-abcd-ef0123456789'])
+            ->assertHasNoActionErrors();
+        $this->assertTrue(app(\App\Services\Maps\YandexMapsKey::class)->enabled());
+        $this->assertSame('…6789', app(\App\Services\Maps\YandexMapsKey::class)->masked());
+    }
+
     public function test_managers_use_the_same_shipments_menu_but_cannot_manage_connection(): void
     {
         Filament::setCurrentPanel(Filament::getPanel('admin'));

@@ -38,6 +38,6 @@ class ListShipments extends ListRecords
 
     protected function getHeaderActions(): array
     {
-        return [ShipmentResource::quoteAction()];
+        return [ShipmentResource::quoteAction(), \App\Filament\Actions\YandexMapsKeyAction::make()->color('gray')];
     }
 }
