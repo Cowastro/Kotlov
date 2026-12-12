@@ -3,7 +3,7 @@
     $paymentMethods = [
         ['banknotes', 'Наличными при получении', 'Оплатите заказ при получении товара.'],
         ['cube', 'Наложенный платёж Европочты', 'Оплатите итоговую сумму заказа с доставкой при получении в отделении.'],
-        ['calendar-days', 'Рассрочка до 6 месяцев', 'Оставьте заявку при оформлении заказа. Менеджер свяжется с вами и поможет оформить рассрочку.'],
+        ['calendar-days', 'Рассрочка 0% до 6 месяцев', 'Выберите «Рассрочка» при оформлении заказа. Менеджер проверит, участвует ли товар в программе, и поможет оформить.', [route('installment.info'), 'Условия рассрочки']],
     ];
 
     if (! $limitedPaymentMode) {
@@ -20,8 +20,9 @@
     }
 @endphp
 
-<section class="delivery-section" id="payment-methods" aria-labelledby="delivery-payment-title">
-    <h2 id="delivery-payment-title">Способы оплаты</h2>
+@php($paymentHeading = $paymentHeading ?? 'h2')
+<section class="delivery-section" id="{{ $paymentSectionId ?? 'payment-methods' }}" aria-labelledby="delivery-payment-title">
+    <{{ $paymentHeading }} id="delivery-payment-title">Способы оплаты</{{ $paymentHeading }}>
     <div class="delivery-payments">
         @foreach ($paymentMethods as $method)
             <article class="delivery-payment">

@@ -202,7 +202,8 @@ class SeoSurfaceTest extends TestCase
                 'Диаметр дымохода' => '120 мм',
                 'КПД' => '80 %',
             ])
-            ->assertSeeText('Самовывоз со склада KOTLOV: '.config('shop.delivery_methods.pickup.address'))
+            ->assertSeeText('Самовывоз в Минске')
+            ->assertSeeText(config('shop.delivery_methods.pickup.address'))
             ->assertDontSeeText('Самовывоз: ул. Селицкого 39Б');
     }
 

@@ -345,9 +345,6 @@
                                     </div>
                                 @endif
 
-                                @if ($canBuy && ! $b2bOffer && $product->sku === \App\Http\Controllers\ProductDeliveryEstimateController::SKU && config('services.evropochta.checkout_enabled'))
-                                    @include('partials.product-delivery-estimate')
-                                @endif
 
                                 @if (in_array($product->sku, ['KOTLOV-023090', 'KOTLOV-023094', 'KOTLOV-000295'], true) || isset(\App\Services\Suppliers\SakovichPelletKits::OPTIONS[$product->sku]))
                                     <a class="link text-decoration-underline d-inline-block mb-16" href="{{ url('/kotly-na-pelletah').'?brand='.$product->brand_id.'#sakovich-kit-heading' }}">Сравнить комплекты с горелкой и бункером</a>
@@ -515,7 +512,8 @@
                                         @php
                                             $reportedStock = $product->lastReportedSupplierStock();
                                         @endphp
-                                        <span class="stock check-stock fw-medium" style="color:#b45309;">
+                                        <span class="stock check-stock fw-medium">
+                                            <i class="icon icon-Question"></i>
                                             @if ($reportedStock)
                                                 В наличии на {{ $reportedStock->last_stock_synced_at->copy()->setTimezone('Europe/Minsk')->format('d.m.Y') }}:
                                                 {{ $reportedStock->stock_quantity }} {{ in_array($product->unit, [null, '', 'шт', 'шт.'], true) ? 'шт.' : $product->unit }}
@@ -700,14 +698,15 @@
 
                             {{-- Доставка --}}
                             <div class="tf-product-delivery-return">
-                                <div class="product-delivery">
+                                <a class="product-delivery link" href="#delivery-info" data-open-product-tab="delivery-info">
                                     <i class="icon icon-Timer"></i>
                                     <p>
                                         Доставка по всей Беларуси.
                                         <span class="fw-semibold">Минск — 1-2 дня.</span>
                                         Регионы — <span class="fw-semibold">2-5 дней.</span>
+                                        <span class="text-decoration-underline">Способы и тарифы</span>
                                     </p>
-                                </div>
+                                </a>
                                 <div class="product-delivery return">
                                     <i class="icon icon-ArrowClockwise"></i>
                                     <p>
@@ -1459,34 +1458,20 @@
                     </div>
                 </div>
 
-                {{-- Доставка и оплата --}}
+                {{-- Доставка и оплата: тот же блок, что на /dostavka --}}
                 <div class="tab-pane" id="delivery-info" role="tabpanel">
-                    <div class="tab-content_desc tf-grid-layout md-col-2">
-                        <div class="box-desc">
-                            <h5 class="desc_title">Доставка</h5>
-                            <div class="desc_info">
-                                <ul class="list">
-                                    <li class="cl-text-2">— По Минску: 1-2 рабочих дня</li>
-                                    <li class="cl-text-2">— По регионам: 2-5 рабочих дней</li>
-                                    <li class="cl-text-2">— Крупногабаритное оборудование — по договорённости</li>
-                                    <li class="cl-text-2">— Самовывоз со склада KOTLOV: {{ config('shop.delivery_methods.pickup.address') }} · по предварительному согласованию</li>
-                                </ul>
-                            </div>
-                        </div>
-                        <div class="box-desc">
-                            <h5 class="desc_title">Оплата</h5>
-                            <div class="desc_info">
-                                <ul class="list">
-                                    <li class="cl-text-2">— Наличными при получении</li>
-                                    @unless(config('shop.limited_payment_mode', true))
-                                    <li class="cl-text-2">— Банковской картой</li>
-                                    <li class="cl-text-2">— Безналичный расчёт (для юрлиц)</li>
-                                    @endunless
-                                    <li class="cl-text-2">— Рассрочка 0%</li>
-                                </ul>
-                            </div>
-                        </div>
-                    </div>
+                    @php
+                        $parcelEstimate = null;
+                        if (($canBuy ?? false) && ! ($b2bOffer ?? null) && config('services.evropochta.checkout_enabled')) {
+                            $parcelAssessment = app(\App\Services\Shipping\EvropochtaCheckout::class)->assess([['id' => $product->id, 'quantity' => 1]]);
+                            if ($parcelAssessment['parcel'] !== null) {
+                                $parcelEstimate = ['url' => route('product.delivery-estimate.item', $product->id)];
+                            } elseif (str_contains((string) $parcelAssessment['message'], 'превышает')) {
+                                $parcelEstimate = ['message' => $parcelAssessment['message']];
+                            }
+                        }
+                    @endphp
+                    @include('partials.delivery.product-tab', ['parcelEstimate' => $parcelEstimate])
                     <x-order-confirmation-notice
                         class="mt-24"
                         :availability-confirmed="$product->slug === 'pelletnaya-gorelka-kotlov-xo-evo-18-kvt-eb140' && (int) $product->stock_qty > 0"
@@ -1658,13 +1643,14 @@
 
 .gas-meter-fit {
     padding: 15px 16px;
-    border: 1px solid #dfe6dd;
+    border: 1px solid #ebebeb;
+    border-left: 3px solid var(--primary, #DC4646);
     border-radius: 12px;
-    background: #f7faf6;
+    background: #f7f7f7;
 }
 .gas-meter-fit__eyebrow {
     margin: 0 0 3px;
-    color: #27833f;
+    color: var(--primary, #DC4646);
     font-size: 12px;
     font-weight: 700;
     letter-spacing: .04em;
@@ -1694,6 +1680,18 @@
 @push('scripts')
 <script>
 document.addEventListener('DOMContentLoaded', function () {
+    document.querySelectorAll('[data-open-product-tab]').forEach(function (link) {
+        link.addEventListener('click', function (event) {
+            const tab = document.querySelector('a[href="#' + link.dataset.openProductTab + '"][data-bs-toggle="tab"]');
+            if (!tab) return;
+            event.preventDefault();
+            tab.click();
+            tab.scrollIntoView({ behavior: 'smooth', block: 'start' });
+        });
+    });
+    if (window.location.hash === '#delivery-info') {
+        document.querySelector('a[href="#delivery-info"][data-bs-toggle="tab"]')?.click();
+    }
     if (window.location.hash === '#customer-reviews') {
         const reviewsTab = document.querySelector('a[href="#customer-reviews"]');
         if (reviewsTab) {

@@ -4318,3 +4318,19 @@ button.icon-close-popup { border: 0; background: transparent; padding: 0; min-wi
         padding: 10px;
     }
 }
+
+/* Метки наличия в карточке товара — единый стиль: серая капсула, чёрный текст, цвет только у иконки */
+.tf-product-info-wrap .product-stock .stock {
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+    padding: 6px 14px;
+    border: 1px solid #ebebeb;
+    border-radius: 60px;
+    background: #f7f7f7;
+    color: var(--text, #101010) !important;
+}
+.tf-product-info-wrap .product-stock .stock .icon { font-size: 16px; }
+.tf-product-info-wrap .product-stock .in-stock .icon { color: #1d770b; }
+.tf-product-info-wrap .product-stock .check-stock .icon { color: var(--primary, #DC4646); }
+.tf-product-info-wrap .product-stock .out-stock .icon { color: var(--text-2, #696E73); animation: none; }
