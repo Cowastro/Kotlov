@@ -4,7 +4,8 @@
 <main id="wrapper">
     @php
         $brandName = trim((string) ($brand->name ?: $brand->slug));
-        $brandInitials = mb_strtoupper(mb_substr($brandName, 0, 2));
+        $brandWordmarkLength = mb_strlen($brandName);
+        $brandWordmarkSize = $brandWordmarkLength <= 6 ? 'lg' : ($brandWordmarkLength <= 12 ? 'md' : 'sm');
         $cleanContent = $brand->content
             ? preg_replace(['/<h1([^>]*)>/i', '/<\/h1>/i'], ['<h2$1>', '</h2>'], $brand->content)
             : null;
@@ -65,11 +66,10 @@
                             src="{{ $brand->image_url }}"
                             alt="{{ $brandName }}"
                             loading="lazy"
-                            onerror="this.closest('.brand-detail-logo-box').classList.add('is-placeholder'); this.remove();"
+                            onerror="this.closest('.brand-detail-logo-box').classList.add('is-placeholder'); this.nextElementSibling.hidden = false; this.remove();"
                         >
-                    @else
-                        <span class="brand-detail-initials">{{ $brandInitials }}</span>
                     @endif
+                    <span class="brand-detail-wordmark brand-detail-wordmark--{{ $brandWordmarkSize }}" @if ($brand->logo) hidden @endif>{{ $brandName }}</span>
                 </div>
             </div>
         </div>
