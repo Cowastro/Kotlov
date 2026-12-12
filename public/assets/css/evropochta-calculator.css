@@ -268,3 +268,38 @@
 @media (prefers-reduced-motion: reduce) {
     .parcel-calculator__header, .parcel-calculator__card, .parcel-calculator__result, .parcel-calculator__conditions { animation: none; }
 }
+
+/* Быстрый выбор типичной посылки */
+.parcel-presets { margin: 14px 0 4px; }
+.parcel-presets__title { margin: 0 0 8px; font-size: 14px; font-weight: 650; }
+.parcel-presets__list { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
+.parcel-preset {
+    display: flex;
+    align-items: flex-start;
+    gap: 11px;
+    padding: 13px;
+    border: 1px solid var(--delivery-line);
+    border-radius: 12px;
+    background: #fff;
+    color: var(--delivery-ink);
+    text-align: left;
+    cursor: pointer;
+    transition: border-color .25s ease, box-shadow .25s ease, transform .25s ease, background-color .25s ease;
+}
+.parcel-preset:hover { border-color: var(--delivery-ink); box-shadow: 0 10px 24px rgba(16, 16, 16, .07); transform: translateY(-2px); }
+.parcel-preset[aria-pressed="true"] { border-color: var(--delivery-ink); background: var(--delivery-wash); box-shadow: inset 0 0 0 1px var(--delivery-ink); }
+.parcel-preset__icon {
+    display: grid; place-items: center; flex: none;
+    width: 35px; height: 35px; border-radius: 8px;
+    background: var(--delivery-ink); color: #fff;
+    transition: background-color .3s ease, transform .35s cubic-bezier(.34, 1.56, .64, 1);
+}
+.parcel-preset__icon svg { width: 19px; height: 19px; }
+.parcel-preset:hover .parcel-preset__icon, .parcel-preset[aria-pressed="true"] .parcel-preset__icon { background: var(--delivery-red); transform: translateY(-2px); }
+.parcel-preset__body { display: grid; gap: 2px; min-width: 0; }
+.parcel-preset__body strong { font-size: 15px; line-height: 1.3; }
+.parcel-preset__body > span { font-size: 13px; font-weight: 650; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.parcel-preset__body small { color: var(--delivery-muted); font-size: 12px; line-height: 1.4; }
+.parcel-presets .parcel-calculator__help { margin-top: 8px; font-size: 13px; }
+@media (max-width: 991px) { .parcel-presets__list { grid-template-columns: minmax(0, 1fr); } }
+@media (prefers-reduced-motion: reduce) { .parcel-preset:hover, .parcel-preset:hover .parcel-preset__icon { transform: none; } }

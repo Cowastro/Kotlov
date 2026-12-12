@@ -29,6 +29,26 @@
     });
     selectMatchingBox();
 
+    const presets = Array.from(form.querySelectorAll('[data-parcel-preset]'));
+    const weight = form.elements.namedItem('weight');
+    function markPreset() {
+        const sizes = dimensions.map(field => Number(field.value.replace(',', '.'))).join(',');
+        const kg = Number((weight?.value || '').replace(',', '.'));
+        presets.forEach(button => button.setAttribute('aria-pressed',
+            String(button.dataset.size === sizes && Number(button.dataset.weight) === kg)));
+    }
+    presets.forEach(button => button.addEventListener('click', () => {
+        const sizes = button.dataset.size.split(',');
+        dimensions.forEach((field, index) => { field.value = sizes[index]; });
+        if (weight) weight.value = button.dataset.weight.replace('.', ',');
+        selectMatchingBox();
+        markPreset();
+        form.dispatchEvent(new Event('input', { bubbles: true }));
+        (picker?.search && !picker.branch.value ? picker.search : form.querySelector('button[type="submit"]'))?.focus();
+    }));
+    form.addEventListener('input', markPreset);
+    markPreset();
+
     function showStatus(message) {
         quote.hidden = true;
         status.textContent = message;
