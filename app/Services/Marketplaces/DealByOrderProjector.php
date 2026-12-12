@@ -6,6 +6,7 @@ use App\Events\NewOrderCreated;
 use App\Models\DealByOrderInbox;
 use App\Models\Order;
 use App\Models\Product;
+use App\Services\Orders\OrderStatusSmsNotifier;
 use App\Support\Marketplaces\DealByMoney;
 use Illuminate\Support\Facades\DB;
 use Throwable;
@@ -117,6 +118,12 @@ class DealByOrderProjector
                 'processed_at' => now(),
                 'last_error' => null,
             ])->save();
+
+            // Only a genuinely new Deal.by order after the configured boundary
+            // receives acceptance. Re-polling an existing inbox never enters here.
+            if ($order->status === 'new') {
+                app(OrderStatusSmsNotifier::class)->record($order, 'new', 'created');
+            }
 
             return $order;
         });

@@ -41,6 +41,7 @@ use App\Services\Integrations\OneCBridge\OneCOrderStates;
 use App\Services\Integrations\OneCBridge\OneCStock;
 use App\Services\Integrations\OneCBridge\OneCSupplierOrderExport;
 use App\Services\Integrations\OneCBridge\OrderTaskHandler;
+use App\Services\Orders\DealByStatusSmsPolicy;
 use App\Services\Orders\FinshopOrderQueue;
 use App\Services\Orders\OrderAvailabilityConfirmation;
 use App\Services\Orders\OrderDeliveryPreparation;
@@ -1368,7 +1369,7 @@ class OrderInfolist
                     ->icon('heroicon-o-clock')
                     ->columnSpanFull()
                     ->collapsible()
-                    ->collapsed()
+                    ->collapsed(fn (Order $record): bool => ! str_starts_with($record->number, 'DBY-'))
                     ->headerActions([
                         Action::make('check_status_sms_delivery')
                             ->label('Проверить доставку СМС о статусе')
@@ -1405,6 +1406,14 @@ class OrderInfolist
                             }),
                     ])
                     ->schema([
+                        TextEntry::make('empty_sms_history')
+                            ->label('СМС покупателю')
+                            ->visible(fn (Order $record): bool => str_starts_with($record->number, 'DBY-') && $record->statusSms->isEmpty())
+                            ->state(fn (): string => app(DealByStatusSmsPolicy::class)->enabled()
+                                ? 'Уведомлений пока нет. Здесь появятся СМС по новым событиям заказа; старые события не рассылаются.'
+                                : 'СМС Deal.by ещё не включены. После включения здесь появится история только новых событий.')
+                            ->columnSpanFull(),
+
                         RepeatableEntry::make('statusSms')
                             ->label('СМС покупателю')
                             ->visible(fn (Order $record): bool => $record->statusSms->isNotEmpty())

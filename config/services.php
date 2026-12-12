@@ -70,6 +70,8 @@ return [
     ],
 
     'sms_by' => [
+        // Set an explicit ISO-8601 activation time only after approval; empty keeps Deal.by SMS off.
+        'deal_by_events_from' => env('DEAL_BY_STATUS_SMS_EVENTS_FROM'),
         'enabled' => (bool) env('SMS_BY_ENABLED', false),
         'base_url' => env('SMS_BY_BASE_URL', 'https://app.sms.by'),
         'token' => env('SMS_BY_TOKEN', ''),
