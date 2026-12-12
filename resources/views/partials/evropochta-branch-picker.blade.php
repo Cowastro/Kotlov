@@ -30,7 +30,7 @@
             .evropochta-map-open:hover:not(:disabled) { background: #101010; color: #fff; transform: translateY(-1px); }
             .evropochta-map-open:disabled { opacity: .5; cursor: not-allowed; }
             .evropochta-map-open svg { width: 17px; height: 17px; }
-            .evropochta-map-dialog { width: min(1100px, calc(100vw - 24px)); max-height: calc(100vh - 24px); padding: 0; border: 0; border-radius: 16px; box-shadow: 0 24px 70px rgba(16, 16, 16, .3); }
+            .evropochta-map-dialog { position: fixed; inset: 0; margin: auto; width: min(1100px, calc(100vw - 24px)); max-width: none; height: fit-content; max-height: calc(100vh - 24px); overflow: hidden; padding: 0; border: 0; border-radius: 16px; box-shadow: 0 24px 70px rgba(16, 16, 16, .3); }
             .evropochta-map-dialog::backdrop { background: rgba(16, 16, 16, .55); }
             .evropochta-map-dialog__bar { display: flex; align-items: center; gap: 10px; padding: 12px 14px; border-bottom: 1px solid #ebebeb; }
             .evropochta-map-dialog__bar strong { flex: 1; font-size: 17px; }
