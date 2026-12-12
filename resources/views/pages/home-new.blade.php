@@ -16,8 +16,8 @@
     .city-home-slide__copy h1 { color: inherit; font-size: clamp(30px, 5vw, 64px); line-height: 1.05; margin-block: 8px 14px; }
     .city-home-slide__copy p { margin-bottom: 18px; }
     .city-home-slide__actions { display: flex; flex-wrap: wrap; gap: 8px; }
-    .city-home-slide--photo { display: flex; align-items: center; min-height: clamp(440px, 35vw, 560px); background: #171b22; color: #fff; }
-    .city-home-slide--photo::before { display: block; background: linear-gradient(90deg, #171b22 0%, #171b22 34%, rgba(23,27,34,.92) 41%, rgba(23,27,34,.3) 58%, transparent 72%); }
+    .city-home-slide--photo { display: flex; align-items: center; min-height: clamp(440px, 35vw, 560px); background: #101010; color: #fff; }
+    .city-home-slide--photo::before { display: block; background: linear-gradient(90deg, #101010 0%, #101010 34%, rgba(23,27,34,.92) 41%, rgba(23,27,34,.3) 58%, transparent 72%); }
     .city-home-slide--photo > img { position: absolute; inset: 0 0 0 auto; z-index: -2; width: 66%; height: 100%; margin: 0; object-fit: cover; object-position: center; border: 0; border-radius: 0; box-shadow: none; transform: none; }
     .city-home-slide--photo .city-home-slide__copy { width: 53%; max-width: 780px; padding: clamp(28px, 4vw, 60px); }
     .city-home-slide--photo .city-home-slide__copy > span { display: inline-block; padding: 7px 12px; border: 1px solid rgba(255,166,115,.45); border-radius: 999px; color: #ffbf98; background: rgba(0,0,0,.14); }
@@ -48,7 +48,7 @@
     .city-home-slide--branded .city-home-slide__identity{display:flex;align-items:center;gap:14px;margin-bottom:16px;color:#ffd1b5;font-size:16px;font-weight:600;letter-spacing:.04em}
     .city-home-slide__castle{width:80px;height:52px;flex:none;color:#e66c56}
     .city-home-slide--branded .city-home-slide__copy h1{font-size:clamp(26px,3.4vw,50px);font-weight:800;letter-spacing:-.045em;white-space:nowrap;margin:0 0 20px}
-    .city-home-slide--branded::before{background:linear-gradient(90deg,#171b22 0%,#171b22 28%,rgba(23,27,34,.94) 38%,rgba(23,27,34,.4) 58%,transparent 78%)}
+    .city-home-slide--branded::before{background:linear-gradient(90deg,#101010 0%,#101010 28%,rgba(23,27,34,.94) 38%,rgba(23,27,34,.4) 58%,transparent 78%)}
     .city-home-slide__wordmark{display:flex;align-items:center;gap:3px;width:min(100%,480px)}
     .city-home-slide__wordmark-prefix{flex:none;font-family:"Arial Black",Arial,sans-serif;font-weight:900;font-size:clamp(28px,3.2vw,50px);line-height:1;letter-spacing:-.065em;color:#f16c61}
     .city-home-slide__wordmark img{position:static;display:block;flex:1;min-width:0;width:0;height:auto;max-width:none;object-fit:contain}
@@ -220,7 +220,7 @@
                                                     @if($city->slug === 'borisov')
                                                         <svg class="city-home-slide__castle" viewBox="0 0 96 60" fill="none" stroke="currentColor" stroke-width="3" stroke-linejoin="round" aria-hidden="true"><path d="M18 23h16v34H18zm44 0h16v34H62zM15 23l11-20 11 20zm44 0L70 3l11 20zM34 57h6V43a8 8 0 0 1 16 0v14h6M34 31h7v-5h7v5h7v-5h7"/><path d="M26 30v5m0 7v5m44-17v5m0 7v5"/></svg>
                                                     @else
-                                                        <svg class="city-home-slide__castle" viewBox="0 0 96 60" fill="none" aria-hidden="true"><path d="M6 25h20v31H6zm64 0h20v31H70zM26 34h44v22H26z" fill="currentColor"/><path d="m3 25 13-15 13 15m38 0 13-15 13 15" fill="currentColor"/><path d="M11 31v8m10-8v8m54-8v8m10-8v8M35 41v5m13-5v5m13-5v5" stroke="#171b22" stroke-width="3"/><path d="M42 56V45a6 6 0 0 1 12 0v11" fill="#171b22"/><path d="M3 57h90" stroke="currentColor" stroke-width="3"/></svg>
+                                                        <svg class="city-home-slide__castle" viewBox="0 0 96 60" fill="none" aria-hidden="true"><path d="M6 25h20v31H6zm64 0h20v31H70zM26 34h44v22H26z" fill="currentColor"/><path d="m3 25 13-15 13 15m38 0 13-15 13 15" fill="currentColor"/><path d="M11 31v8m10-8v8m54-8v8m10-8v8M35 41v5m13-5v5m13-5v5" stroke="#101010" stroke-width="3"/><path d="M42 56V45a6 6 0 0 1 12 0v11" fill="#101010"/><path d="M3 57h90" stroke="currentColor" stroke-width="3"/></svg>
                                                     @endif
                                                     <span class="city-home-slide__identity-label"><strong class="city-home-slide__city-name">{{ $city->name }}</strong>Магазин отопления</span>
                                                 </div>

@@ -2,12 +2,12 @@
 
 @push('styles')
 <style>
-    .evo-page { --evo-red:#ef4b4b; --evo-ink:#17191d; --evo-muted:#6d737a; --evo-warm:#f3f1ec; --evo-line:#e4e0d8; width:100%; overflow:hidden; }
+    .evo-page { --evo-red:#DC4646; --evo-ink:#101010; --evo-muted:#696E73; --evo-warm:#f3f1ec; --evo-line:#e4e0d8; width:100%; overflow:hidden; }
     .evo-page .evo-kicker { display:inline-flex; align-items:center; gap:10px; color:var(--evo-red); font-size:13px; font-weight:700; letter-spacing:.08em; text-transform:uppercase; }
     .evo-page .evo-kicker::before { width:28px; height:2px; background:currentColor; content:""; }
     .evo-title { font-size:clamp(36px,4.5vw,64px); line-height:1.02; letter-spacing:-.045em; }
     .evo-lead { color:var(--evo-muted); font-size:clamp(17px,1.35vw,21px); line-height:1.58; }
-    .evo-hero { position:relative; padding:38px 0 92px; background:#17191d; color:#fff; }
+    .evo-hero { position:relative; padding:38px 0 92px; background:#101010; color:#fff; }
     .evo-hero::before { position:absolute; inset:0; background:radial-gradient(circle at 18% 78%,rgba(239,75,75,.18),transparent 34%),linear-gradient(135deg,rgba(255,255,255,.04),transparent 52%); content:""; }
     .evo-hero .container { position:relative; }
     .evo-hero .breadcrumbs a,.evo-hero .breadcrumbs p,.evo-hero .breadcrumbs i { color:rgba(255,255,255,.55)!important; }
@@ -72,7 +72,7 @@
     .evo-request__caption h3 { margin-top:8px; color:#fff; }
     .evo-request__form { padding:38px; border-radius:27px; background:#fff; box-shadow:0 22px 65px rgba(35,44,48,.1); }
     .evo-request__contacts { display:flex; flex-wrap:wrap; gap:16px; margin:19px 0 27px; }
-    .evo-request__contacts a { color:#20262b!important; font-weight:600; }
+    .evo-request__contacts a { color:#101010!important; font-weight:600; }
     .evo-terms { margin-top:17px; padding:15px 17px; border-radius:14px; background:#f6f4f0; color:var(--evo-muted); font-size:13px; line-height:1.55; }
     .evo-faq { background:#fff; }
     .evo-faq__intro { position:sticky; top:120px; }

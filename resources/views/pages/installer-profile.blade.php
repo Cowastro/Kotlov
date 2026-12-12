@@ -5,7 +5,7 @@
 
 @push('styles')
 <style>
-    .installer-profile { --ip-accent:#f28c00; --ip-ink:#171717; }
+    .installer-profile { --ip-accent:#f28c00; --ip-ink:#101010; }
     .installer-profile .sidebar-account-wrap { padding:20px;border:1px solid #e7e7e7;border-radius:20px;background:#fff;box-shadow:0 12px 34px rgba(0,0,0,.05); }
     .installer-profile__portrait { width:100%;aspect-ratio:4/3;border-radius:16px;overflow:hidden;background:linear-gradient(145deg,#f0f0f0,#fff5e6); }
     .installer-profile__portrait img { width:100%;height:100%;object-fit:cover; }
@@ -16,13 +16,13 @@
     .installer-profile__mobile-cover.is-logo img { object-fit:contain;padding:24px;background:#f7f7f7; }
     .installer-profile__mobile-cta { display:none; }
     .installer-profile__trust { display:inline-flex;align-items:center;gap:6px;padding:6px 10px;border-radius:999px;background:#eaf8ef;color:#16713a;font-size:11px;font-weight:750; }
-    .installer-profile__lead { padding:26px;border-radius:20px;background:linear-gradient(135deg,#171717 0%,#29231d 68%,#493017 100%);color:#fff; }
+    .installer-profile__lead { padding:26px;border-radius:20px;background:linear-gradient(135deg,#101010 0%,#29231d 68%,#493017 100%);color:#fff; }
     .installer-profile__lead .cl-text-2 { color:rgba(255,255,255,.72)!important; }
     .installer-profile__lead .installer-profile__chip { background:rgba(255,255,255,.1);color:#fff;border:1px solid rgba(255,255,255,.12); }
     .installer-profile__hero-actions { display:flex;flex-wrap:wrap;gap:10px;margin-top:20px; }
     .installer-profile__hero-actions .tf-btn { min-width:190px; }
     .installer-profile__hero-actions .btn-outline { border-color:rgba(255,255,255,.35);color:#fff; }
-    .installer-profile__hero-actions .btn-outline:hover { border-color:#fff;background:#fff;color:#171717; }
+    .installer-profile__hero-actions .btn-outline:hover { border-color:#fff;background:#fff;color:#101010; }
     .installer-profile__metrics { display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;margin-top:24px;padding-top:20px;border-top:1px solid rgba(255,255,255,.15); }
     .installer-profile__metric { min-width:0;padding:12px 14px;border-radius:14px;background:rgba(255,255,255,.075); }
     .installer-profile__metric strong { display:block;color:#fff;font-size:24px;line-height:1.05; }
@@ -44,7 +44,7 @@
     .installer-work-card__media img { width:100%;height:100%;object-fit:cover;transition:transform .3s ease; }
     .installer-work-card:hover .installer-work-card__media img { transform:scale(1.025); }
     .installer-work-card__badge { position:absolute;top:12px;left:12px;padding:6px 9px;border-radius:999px;background:rgba(17,17,17,.86);color:#fff;font-size:10px;font-weight:750;backdrop-filter:blur(8px); }
-    .installer-work-card__count { position:absolute;right:12px;bottom:12px;padding:6px 9px;border-radius:999px;background:rgba(255,255,255,.9);color:#171717;font-size:10px;font-weight:750;backdrop-filter:blur(8px); }
+    .installer-work-card__count { position:absolute;right:12px;bottom:12px;padding:6px 9px;border-radius:999px;background:rgba(255,255,255,.9);color:#101010;font-size:10px;font-weight:750;backdrop-filter:blur(8px); }
     .installer-work-card__gallery { display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px;padding:6px 6px 0;background:#fff; }
     .installer-work-card__gallery a { display:block;aspect-ratio:4/3;overflow:hidden;border-radius:10px;background:#efefef; }
     .installer-work-card__gallery img { width:100%;height:100%;object-fit:cover;transition:transform .25s ease; }
@@ -56,7 +56,7 @@
     .installer-lightbox { position:fixed;inset:0;z-index:10050;display:flex;align-items:center;justify-content:center;padding:24px;background:rgba(9,9,9,.94); }
     .installer-lightbox__stage { position:relative;display:flex;align-items:center;justify-content:center;width:min(1240px,100%);height:min(88vh,900px); }
     .installer-lightbox__image { display:block;max-width:100%;max-height:100%;object-fit:contain;border-radius:10px;box-shadow:0 24px 80px rgba(0,0,0,.45);user-select:none; }
-    .installer-lightbox__close,.installer-lightbox__nav { position:absolute;z-index:2;display:grid;place-items:center;border:0;border-radius:50%;background:rgba(255,255,255,.94);color:#171717;box-shadow:0 8px 28px rgba(0,0,0,.22);transition:transform .2s ease,background .2s ease; }
+    .installer-lightbox__close,.installer-lightbox__nav { position:absolute;z-index:2;display:grid;place-items:center;border:0;border-radius:50%;background:rgba(255,255,255,.94);color:#101010;box-shadow:0 8px 28px rgba(0,0,0,.22);transition:transform .2s ease,background .2s ease; }
     .installer-lightbox__close:hover,.installer-lightbox__nav:hover { background:#fff;transform:scale(1.05); }
     .installer-lightbox__close { top:18px;right:18px;width:44px;height:44px;font-size:28px; }
     .installer-lightbox__nav { top:50%;width:50px;height:50px;margin-top:-25px;font-size:29px; }

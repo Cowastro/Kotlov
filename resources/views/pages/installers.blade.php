@@ -5,27 +5,27 @@
 
 @push('styles')
 <style>
-    .installer-catalog { --installer-accent:#f28c00; --installer-ink:#161616; }
+    .installer-catalog { --installer-accent:#DC4646; --installer-ink:#101010; }
     .installer-catalog__hero { padding:36px 0 32px; background:linear-gradient(135deg,#f7f7f7 0%,#fff 55%,#fff6e9 100%); border-bottom:1px solid #ececec; }
     .installer-catalog__hero h1 { max-width:940px;font-size:clamp(40px,4.2vw,60px);line-height:1.06;letter-spacing:-.025em; }
-    .installer-catalog__eyebrow { display:inline-flex;align-items:center;gap:8px;margin-bottom:14px;color:#b76500;font-size:13px;font-weight:700;letter-spacing:.06em;text-transform:uppercase; }
+    .installer-catalog__eyebrow { display:inline-flex;align-items:center;gap:8px;margin-bottom:14px;color:#DC4646;font-size:13px;font-weight:700;letter-spacing:.06em;text-transform:uppercase; }
     .installer-catalog__eyebrow::before { content:"";width:28px;height:2px;background:var(--installer-accent); }
     .installer-catalog__stats { display:flex;flex-wrap:wrap;gap:10px;margin-top:20px; }
     .installer-catalog__stat { min-width:138px;padding:12px 16px;border:1px solid #e7e7e7;border-radius:12px;background:rgba(255,255,255,.82); }
     .installer-catalog__stat strong { display:block;font-size:20px;line-height:1.1;color:var(--installer-ink); }
     .installer-catalog__stat span { color:#707070;font-size:12px; }
-    .installer-join { margin-top:-1px;padding:26px 0;background:#171717;color:#fff; }
+    .installer-join { margin-top:-1px;padding:26px 0;background:#101010;color:#fff; }
     .installer-join__panel { display:grid;grid-template-columns:minmax(280px,.9fr) minmax(560px,1.35fr);align-items:center;gap:28px; }
-    .installer-join__eyebrow { display:inline-flex;align-items:center;gap:8px;margin-bottom:8px;color:#ffad3d;font-size:12px;font-weight:750;letter-spacing:.07em;text-transform:uppercase; }
+    .installer-join__eyebrow { display:inline-flex;align-items:center;gap:8px;margin-bottom:8px;color:#DC4646;font-size:12px;font-weight:750;letter-spacing:.07em;text-transform:uppercase; }
     .installer-join__title { margin:0 0 7px;color:#fff;font-size:24px;line-height:1.2; }
     .installer-join__copy { margin:0;color:#c8c8c8;font-size:14px;line-height:1.55; }
     .installer-join__benefits { display:flex;flex-wrap:wrap;gap:8px 16px;margin-top:12px;color:#f3f3f3;font-size:12px;font-weight:650; }
-    .installer-join__benefits span::before { content:"✓";margin-right:6px;color:#ff970d; }
+    .installer-join__benefits span::before { content:"✓";margin-right:6px;color:#DC4646; }
     .installer-join__form { display:grid;grid-template-columns:1fr 1fr .85fr auto;align-items:end;gap:10px; }
     .installer-join__field label { display:block;margin-bottom:6px;color:#ddd;font-size:11px;font-weight:650; }
     .installer-join__field .form-control { min-height:46px;border:1px solid #424242;border-radius:10px;background:#262626;color:#fff; }
     .installer-join__field .form-control::placeholder { color:#929292; }
-    .installer-join__submit { min-height:46px;white-space:nowrap;border:0;background:var(--installer-accent);color:#111;font-weight:750; }
+    .installer-join__submit { min-height:46px;white-space:nowrap;border:0;background:var(--installer-accent);color:#fff;font-weight:750; }
     .installer-join__meta { grid-column:1/-1;display:flex;align-items:center;justify-content:space-between;gap:14px;margin-top:2px;color:#aaa;font-size:11px; }
     .installer-join__meta a { color:#ddd;text-decoration:underline; }
     .installer-join__alert { margin-bottom:14px;padding:12px 14px;border-radius:10px;background:#eaf8ee;color:#176d38;font-size:13px;font-weight:650; }
@@ -46,17 +46,17 @@
     .installer-card__media img { width:100%;height:100%;object-fit:cover; }
     .installer-card__media.is-logo { display:flex;align-items:center;justify-content:center;background:linear-gradient(145deg,#f3f3f3,#fbfbfb); }
     .installer-card__media.is-logo img { object-fit:contain;padding:24px 32px; }
-    .installer-card__initials { display:flex;align-items:center;justify-content:center;width:100%;height:100%;font-size:54px;font-weight:750;color:#333;background:linear-gradient(145deg,#f0f0f0,#fff5e6); }
+    .installer-card__initials { display:flex;align-items:center;justify-content:center;width:100%;height:100%;font-size:54px;font-weight:750;color:#333;background:#f7f7f7; }
     .installer-card__verified { position:absolute;top:14px;left:14px;padding:7px 10px;border-radius:999px;background:#ecf8ef;color:#16713a;font-size:11px;font-weight:750;box-shadow:0 4px 14px rgba(0,0,0,.07); }
     .installer-card__body { display:flex;flex-direction:column;flex:1;padding:20px; }
     .installer-card__place { color:#6c6c6c;font-size:13px; }
-    .installer-card__rating { display:inline-flex;align-items:center;gap:5px;color:#8c5700;font-size:13px;font-weight:700; }
+    .installer-card__rating { display:inline-flex;align-items:center;gap:5px;color:#101010;font-size:13px;font-weight:700; }
     .installer-card__description { min-height:48px;color:#616161;font-size:14px;line-height:1.55; }
     .installer-card__chips { display:flex;flex-wrap:wrap;gap:6px;margin:14px 0 18px; }
     .installer-card__chip { padding:6px 9px;border-radius:999px;background:#f2f2f2;color:#363636;font-size:11px;font-weight:650; }
     .installer-card__facts { display:grid;grid-template-columns:repeat(3,1fr);gap:8px;padding:14px 0;border-top:1px solid #ededed;border-bottom:1px solid #ededed; }
     .installer-card__fact { text-align:center; }
-    .installer-card__fact strong { display:block;color:#171717;font-size:15px; }
+    .installer-card__fact strong { display:block;color:#101010;font-size:15px; }
     .installer-card__fact span { display:block;color:#818181;font-size:10px;line-height:1.25; }
     .installer-card__actions { display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:auto;padding-top:18px; }
     .installer-card__actions .tf-btn { min-height:44px;padding:10px 12px;font-size:13px; }

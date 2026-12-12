@@ -6,7 +6,7 @@
 
 @push('styles')
 <style>
-    .clearance{--red:#e8462f;--ink:#17191d;--muted:#6d737a;--warm:#f5f3ef;--line:#e7e3dc;width:100%;overflow:hidden}
+    .clearance{--red:#DC4646;--ink:#101010;--muted:#696E73;--warm:#f7f7f7;--line:#ebebeb;width:100%;overflow:hidden}
     .clearance__hero{padding:38px 0 48px;background:var(--warm)}
     .clearance__kicker{display:inline-flex;align-items:center;gap:10px;color:var(--red);font-size:13px;font-weight:700;letter-spacing:.08em;text-transform:uppercase}
     .clearance__kicker:before{content:"";width:28px;height:2px;background:currentColor}
