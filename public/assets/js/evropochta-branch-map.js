@@ -121,6 +121,9 @@ window.evropochtaBranchMap = (() => {
             }
             manager.setFilter(object => shownIds.has(object.properties.id));
             map.container.fitToViewport();
+            // Whole country on any screen width: fit every shown branch.
+            const coords = points.filter(point => shownIds.has(point.id)).map(point => [point.lat, point.lng]);
+            if (coords.length) map.setBounds(ymaps.util.bounds.fromPoints(coords), { zoomMargin: 16 });
             status.textContent = 'Нажмите на отделение, чтобы увидеть часы работы и выбрать его.';
         } catch (error) {
             status.textContent = error.message || 'Карта временно недоступна. Выберите отделение через поиск.';

@@ -73,6 +73,8 @@ window.mountEvropochtaBranchPicker = function (root) {
         search.value = labels[branch.value];
         render();
         search.focus();
+        search.setSelectionRange?.(0, 0);
+        search.scrollLeft = 0;
         branch.dispatchEvent(new Event('change', { bubbles: true }));
     });
 
@@ -83,6 +85,9 @@ window.mountEvropochtaBranchPicker = function (root) {
         branch.value = id;
         search.value = labels[id];
         render();
+        // Show the address from its start: city and street, not the tail.
+        search.scrollLeft = 0;
+        search.setSelectionRange?.(0, 0);
         branch.dispatchEvent(new Event('change', { bubbles: true }));
     }
 
