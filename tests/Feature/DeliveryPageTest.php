@@ -84,7 +84,7 @@ class DeliveryPageTest extends TestCase
             ->assertSeeText('Как оформить заказ')
             ->assertSeeText('Когда и как будет доставлен заказ')
             ->assertSeeText('Наличными при получении')
-            ->assertSeeText('Рассрочка до 6 месяцев')
+            ->assertSeeText('Рассрочка 0% до 6 месяцев')
             ->assertSeeText('Доступны наличные при получении или заявка на рассрочку')
             ->assertDontSeeText('Банковской картой')
             ->assertDontSeeText('Безналичный расчёт')

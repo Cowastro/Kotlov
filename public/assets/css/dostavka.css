@@ -1,14 +1,15 @@
-.delivery-page {
-    --delivery-ink: #221f1e;
+.delivery-page, .delivery-block {
+    --delivery-ink: var(--text, #101010);
     --delivery-muted: #5d5552;
-    --delivery-line: #e7dfdb;
-    --delivery-wash: #f6f2ef;
-    --delivery-red: #ad2629;
+    --delivery-line: #ebebeb;
+    --delivery-wash: #f7f7f7;
+    --delivery-red: var(--primary, #DC4646);
     color: var(--delivery-ink);
     padding: 24px 0 clamp(48px, 7vw, 88px);
 }
 
-.delivery-page :where(.delivery-hero__copy, .delivery-method, .delivery-payment, .delivery-return, .delivery-page__note) p { margin: 0; }
+.delivery-page :where(.delivery-hero__copy, .delivery-method, .delivery-payment, .delivery-return, .delivery-page__note) p,
+.delivery-block :where(.delivery-method, .delivery-payment, .delivery-page__note) p { margin: 0; }
 .delivery-page a:focus-visible,
 .delivery-page summary:focus-visible { outline: 2px solid var(--delivery-red); outline-offset: 4px; }
 .delivery-page :is(section[id], #delivery-route-days) { scroll-margin-top: 110px; }
@@ -70,9 +71,9 @@
     justify-content: center;
     gap: 8px;
     min-height: 44px;
-    padding: 9px 13px;
+    padding: 9px 22px;
     border: 1px solid var(--delivery-line);
-    border-radius: 9px;
+    border-radius: 60px;
     background: #fff;
     color: var(--delivery-ink);
     font-size: 14px;
@@ -81,8 +82,8 @@
     text-align: center;
 }
 .delivery-button:hover { color: var(--delivery-red); border-color: var(--delivery-red); }
-.delivery-button--primary { background: var(--delivery-red); color: #fff; border-color: var(--delivery-red); }
-.delivery-button--primary:hover { background: #881a20; color: #fff; }
+.delivery-button--primary { background: var(--delivery-ink); color: #fff; border-color: var(--delivery-ink); }
+.delivery-button--primary:hover { background: var(--delivery-red); color: #fff; border-color: var(--delivery-red); }
 .delivery-button svg, .delivery-jump-links svg, .delivery-text-link svg { width: 17px; height: 17px; flex: none; }
 
 .delivery-jump-links {
@@ -135,8 +136,8 @@
     width: 43px;
     height: 43px;
     border-radius: 10px;
-    background: #faeaea;
-    color: var(--delivery-red);
+    background: var(--delivery-ink);
+    color: #fff;
 }
 .delivery-page__icon svg, .delivery-step__icon svg { width: 23px; height: 23px; }
 .delivery-method h3 { margin: 12px 0 8px; }
@@ -165,7 +166,7 @@
     text-decoration: underline;
     text-underline-offset: 3px;
 }
-.delivery-text-link:hover { color: #881a20; }
+.delivery-text-link:hover { color: var(--delivery-ink); }
 
 .delivery-method--parcel {
     grid-column: 1 / -1;
@@ -173,12 +174,17 @@
     grid-template-columns: auto minmax(0, 1fr) auto;
     align-items: center;
     gap: 16px;
-    border-color: #edd2d0;
-    background: #fff5f3;
+    border-color: var(--delivery-line);
+    border-left: 3px solid var(--delivery-red);
+    background: var(--delivery-wash);
 }
 .delivery-method--parcel h3 { margin: 0 0 6px; }
 .delivery-routes { margin-top: 13px; }
 .delivery-routes .own-transport-schedule { margin: 0; border-color: var(--delivery-line); }
+.delivery-routes .own-transport-schedule { background: #fff; }
+.delivery-routes .own-transport-schedule__summary-icon { background: var(--delivery-ink); color: #fff; border-radius: 10px; }
+.delivery-routes .own-transport-schedule summary::after { color: var(--delivery-red); }
+.delivery-routes .own-transport-schedule summary strong { color: var(--delivery-ink); }
 .delivery-routes summary { min-height: 56px; }
 
 .delivery-page__note {
@@ -240,4 +246,105 @@
     .delivery-methods, .delivery-payments, .delivery-page .order-steps { grid-template-columns: minmax(0, 1fr); }
     .delivery-return { display: grid; }
     .delivery-section { margin-top: 34px; }
+}
+
+/* Вкладка «Доставка и оплата» в карточке товара */
+.delivery-block { padding: 0; color: var(--delivery-ink); }
+.delivery-block .delivery-section { margin-top: 32px; }
+.delivery-block .delivery-section--first { margin-top: 0; }
+.delivery-block .delivery-block__title,
+.delivery-block .delivery-section > h3 {
+    margin: 0 0 16px;
+    font-size: clamp(20px, 2.2vw, 26px);
+    line-height: 1.2;
+    letter-spacing: -.02em;
+}
+.delivery-block .delivery-method h3, .delivery-block .delivery-payment h3 { font-size: 17px; letter-spacing: -.01em; }
+.delivery-parcel-estimate { margin-top: 12px; }
+.delivery-parcel-estimate > summary { list-style: none; cursor: pointer; }
+.delivery-parcel-estimate > summary::-webkit-details-marker { display: none; }
+.delivery-parcel-estimate [data-product-rate] { color: var(--delivery-ink); }
+.delivery-block .delivery-payments { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.delivery-block__footer {
+    margin-top: 16px;
+    padding: 14px 16px;
+    border: 1px solid var(--delivery-line);
+    border-left: 3px solid var(--delivery-red);
+    border-radius: 12px;
+    background: var(--delivery-wash);
+    color: var(--delivery-muted);
+    font-size: 14px;
+    line-height: 1.55;
+}
+.delivery-block__footer p { display: flex; gap: 9px; align-items: flex-start; margin: 0; }
+.delivery-block__footer p svg { width: 19px; height: 19px; flex: none; margin-top: 1px; color: var(--delivery-red); }
+.delivery-block__footer strong { color: var(--delivery-ink); }
+.delivery-block__footer .delivery-block__links { padding-left: 28px; }
+.delivery-block + * { margin-top: 24px; }
+.delivery-block__links { display: flex; flex-wrap: wrap; gap: 0 22px; }
+@media (max-width: 1199px) {
+    .delivery-block .delivery-methods { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@media (max-width: 991px) {
+    .delivery-block .delivery-payments { grid-template-columns: minmax(0, 1fr); }
+}
+@media (max-width: 500px) {
+    .delivery-block .delivery-methods, .delivery-block .delivery-payments { grid-template-columns: minmax(0, 1fr); }
+    .delivery-block .delivery-methods { gap: 10px; }
+    .delivery-block .delivery-method:not(.delivery-method--parcel) {
+        display: grid;
+        grid-template-columns: auto minmax(0, 1fr);
+        column-gap: 13px;
+        padding: 15px;
+    }
+    .delivery-block .delivery-method:not(.delivery-method--parcel) > :not(.delivery-page__icon) { grid-column: 2; }
+    .delivery-block .delivery-method:not(.delivery-method--parcel) > .delivery-page__icon { grid-row: 1 / span 4; }
+    .delivery-block .delivery-method h3 { margin: 0 0 4px; }
+    .delivery-block .delivery-method .delivery-method__rate { font-size: 20px; margin-bottom: 4px; }
+    .delivery-block .delivery-method--parcel { padding: 15px; }
+    .delivery-block .delivery-method--parcel > a, .delivery-parcel-estimate > summary { width: 100%; }
+    .delivery-block__footer .delivery-block__links { padding-left: 0; margin-top: 6px; }
+    .delivery-block .delivery-method--parcel { grid-template-columns: minmax(0, 1fr); }
+    .delivery-block .delivery-method--parcel > a { grid-column: 1; }
+    .delivery-parcel-estimate > summary { width: 100%; justify-content: center; }
+}
+
+.delivery-method .delivery-method__rate sup { color: var(--delivery-red); }
+
+/* Плавность как на главной: карточки поднимаются по очереди, иконка оживает при наведении */
+@keyframes delivery-rise { from { opacity: 0; transform: translateY(18px); } to { opacity: 1; transform: none; } }
+.delivery-method, .delivery-payment, .delivery-routes, .delivery-page__note, .delivery-block__footer {
+    animation: delivery-rise .6s cubic-bezier(.22, .61, .36, 1) both;
+}
+.delivery-methods > :nth-child(2), .delivery-payments > :nth-child(2) { animation-delay: .08s; }
+.delivery-methods > :nth-child(3), .delivery-payments > :nth-child(3) { animation-delay: .16s; }
+.delivery-methods > :nth-child(4) { animation-delay: .24s; }
+.delivery-methods > :nth-child(5) { animation-delay: .32s; }
+.delivery-routes { animation-delay: .38s; }
+.delivery-page__note { animation-delay: .44s; }
+.delivery-block__footer { animation-delay: .24s; }
+.delivery-method, .delivery-payment {
+    transition: border-color .3s ease, box-shadow .3s ease, transform .3s ease;
+}
+.delivery-method:hover, .delivery-payment:hover {
+    border-color: var(--delivery-ink);
+    box-shadow: 0 12px 28px rgba(16, 16, 16, .08);
+    transform: translateY(-3px);
+}
+.delivery-page__icon { transition: background-color .3s ease, transform .35s cubic-bezier(.34, 1.56, .64, 1); }
+.delivery-page__icon svg { transition: transform .35s cubic-bezier(.34, 1.56, .64, 1); }
+.delivery-method:hover .delivery-page__icon, .delivery-payment:hover .delivery-page__icon {
+    background: var(--delivery-red);
+    transform: translateY(-2px);
+}
+.delivery-method:hover .delivery-page__icon svg, .delivery-payment:hover .delivery-page__icon svg { transform: scale(1.12) rotate(-6deg); }
+.delivery-button, .delivery-text-link { transition: background-color .25s ease, border-color .25s ease, color .25s ease, transform .25s ease; }
+.delivery-button:hover { transform: translateY(-1px); }
+.delivery-text-link svg { transition: transform .25s ease; }
+.delivery-text-link:hover svg { transform: translateY(2px); }
+@media (prefers-reduced-motion: reduce) {
+    .delivery-method, .delivery-payment, .delivery-routes, .delivery-page__note, .delivery-block__footer { animation: none; }
+    .delivery-method:hover, .delivery-payment:hover, .delivery-button:hover,
+    .delivery-method:hover .delivery-page__icon, .delivery-method:hover .delivery-page__icon svg,
+    .delivery-payment:hover .delivery-page__icon, .delivery-payment:hover .delivery-page__icon svg { transform: none; }
 }
