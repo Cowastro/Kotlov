@@ -24,7 +24,7 @@ use Illuminate\Support\Facades\DB;
 
 class Order extends Model
 {
-    protected $hidden = ['delivery_preparation'];
+    protected $hidden = ['delivery_preparation', 'assistant_review', 'intake_channel'];
 
     public const DEAL_STAGES = [
         'received' => 'Принят',
@@ -206,7 +206,7 @@ class Order extends Model
     ];
 
     protected $fillable = [
-        'fulfillment_customer_note',
+        'fulfillment_customer_note', 'intake_channel',
         'user_id', 'commercial_document_id', 'crm_counterparty_id', 'crm_contact_id', 'number', 'status',
         'customer_name', 'customer_phone', 'customer_email',
         'company_name', 'company_unp', 'company_address', 'company_email',
@@ -229,6 +229,7 @@ class Order extends Model
         'carrier_checked_at' => 'datetime',
         'carrier_check_failed_at' => 'datetime',
         'is_internal' => 'boolean',
+        'assistant_review' => 'encrypted:array',
         'deal_control_at' => 'datetime',
         'deal_stage_changed_at' => 'datetime',
         'deal_control_notified_at' => 'datetime',
@@ -344,6 +345,12 @@ class Order extends Model
         });
 
         static::updating(function (Order $order) {
+            if ($order->isDirty(['manager_id', 'assigned_to']) && ($order->manager_id || filled($order->assigned_to))
+                && ($review = $order->assistant_review ?: self::find($order->id)?->assistant_review)) {
+                $review['state'] = 'handed_to_human';
+                $review['handed_to_human_at'] = now()->toIso8601String();
+                $order->setAttribute('assistant_review', $review);
+            }
             if (($order->isDirty('delivery_type') && ! ($order->delivery_type === 'vam_express' && $order->getOriginal('carrier_provider') === 'vam'))
                 || ($order->isDirty('evropochta_tracking_number') && $order->getOriginal('delivery_type') === 'evropochta')) {
                 $order->forceFill(array_fill_keys(['carrier_provider', 'carrier_reference', 'carrier_display_reference', 'carrier_stage', 'carrier_status_text', 'carrier_checked_at', 'carrier_polled_at', 'carrier_check_failed_at'], null));
