@@ -43,10 +43,22 @@
                 <form id="evropochta-estimate" class="parcel-calculator__form" action="{{ route('evropochta.calculator.estimate') }}" method="POST">
                     @csrf
 
+                    <div class="parcel-calculator__card parcel-calculator__origin">
+                        <span class="parcel-calculator__icon"><x-heroicon-o-building-office aria-hidden="true"/></span>
+                        <div>
+                            <p class="parcel-calculator__origin-title" id="evropochta-origin-title">Отделение отправления</p>
+                            <p class="parcel-calculator__locked" aria-labelledby="evropochta-origin-title">
+                                <span>{{ config('services.evropochta.checkout_origin_label') }}</span>
+                                <x-heroicon-o-lock-closed aria-label="Изменить нельзя"/>
+                            </p>
+                            <p class="parcel-calculator__help">Отправляем со своего склада — отделение выбрано автоматически.</p>
+                        </div>
+                    </div>
+
                     <fieldset class="parcel-calculator__card">
                         <legend>
                             <span class="parcel-calculator__icon"><x-heroicon-o-map-pin aria-hidden="true"/></span>
-                            <span>1. Отделение получения</span>
+                            <span>1. Ваше отделение получения</span>
                         </legend>
                         @include('partials.evropochta-branch-picker', [
                             'branches' => $branches,
@@ -61,6 +73,27 @@
                             <span>2. Параметры посылки</span>
                         </legend>
                         <p class="parcel-calculator__help">Взвесьте посылку вместе с упаковкой и измерьте коробку снаружи.</p>
+                        @php($presets = collect(config('evropochta_presets', []))->filter(fn ($p) => isset($boxes[$p['box']])))
+                        @if ($presets->isNotEmpty())
+                            <div class="parcel-presets" role="group" aria-label="Быстрый выбор посылки">
+                                <p class="parcel-presets__title">Быстрый выбор</p>
+                                <div class="parcel-presets__list">
+                                    @foreach ($presets as $preset)
+                                        @php($outer = $boxes[$preset['box']]['outer'])
+                                        <button type="button" class="parcel-preset" aria-pressed="false"
+                                            data-parcel-preset data-size="{{ implode(',', $outer) }}" data-weight="{{ $preset['weight'] }}">
+                                            <span class="parcel-preset__icon">@svg('heroicon-o-'.$preset['icon'], '', ['aria-hidden' => 'true'])</span>
+                                            <span class="parcel-preset__body">
+                                                <strong>{{ $preset['title'] }}</strong>
+                                                <span>{{ implode(' × ', $outer) }} см · ≈ {{ str_replace('.', ',', (string) $preset['weight']) }} кг</span>
+                                                <small>{{ $preset['note'] }}</small>
+                                            </span>
+                                        </button>
+                                    @endforeach
+                                </div>
+                                <p class="parcel-calculator__help">Вес и размеры подставятся автоматически — при необходимости поправьте их ниже.</p>
+                            </div>
+                        @endif
                         @if ($boxes !== [])
                             <div class="parcel-calculator__field parcel-calculator__box">
                                 <label for="evropochta-box">Размеры коробки</label>

@@ -328,6 +328,9 @@ class EvropochtaCheckoutTest extends TestCase
         $this->get(route('evropochta.calculator'))
             ->assertOk()->assertSee('Калькулятор доставки Европочтой')
             ->assertSee('20 × 15 × 10 см')
+            ->assertSeeText('Отделение отправления')->assertSeeText(config('services.evropochta.checkout_origin_label'))
+            ->assertSeeText('Быстрый выбор')->assertSeeText('Счётчик газа или воды')
+            ->assertSee('data-size="24,24,20" data-weight="3"', false)
             ->assertSee('evropochta-branch-picker.js')
             ->assertSee('г. Лида, Красноармейская, 63, №23')
             ->assertDontSee('Монтажников, 2, №1');
