@@ -9,6 +9,7 @@ use App\Filament\Resources\Orders\Actions\ManageOrderDealAction;
 use App\Filament\Resources\Orders\Actions\AssignOrderToPartnerAction;
 use App\Filament\Resources\Orders\Actions\CreateCommercialDocumentFromOrderAction;
 use App\Filament\Resources\Orders\Actions\FindOrderItemAnalogAction;
+use App\Filament\Resources\Orders\Actions\OrderItemRecommendationAction;
 use App\Filament\Resources\Orders\Actions\EvropochtaOrderActions;
 use App\Filament\Resources\Orders\Actions\OneCOrderExportAction;
 use App\Filament\Resources\Orders\Actions\OneCOrderLinkAction;
@@ -378,6 +379,7 @@ class ViewOrder extends ViewRecord
                 ->dropdownWidth(Width::Medium)
                 ->button(),
             ActionGroup::make([
+                OrderItemRecommendationAction::make(),
                 FindOrderItemAnalogAction::make()
                     ->extraAttributes(['class' => 'order-view-action order-view-action--primary']),
             Action::make('buildSupplierRequests')

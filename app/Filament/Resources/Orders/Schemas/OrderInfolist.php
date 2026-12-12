@@ -8,6 +8,7 @@ use App\Filament\Resources\CrmMailThreads\CrmMailThreadResource;
 use App\Filament\Resources\OneCItems\OneCItemResource;
 use App\Filament\Resources\Orders\Actions\FindOrderItemAnalogAction;
 use App\Filament\Resources\Orders\Actions\ManageCustomerReturn;
+use App\Filament\Resources\Orders\Actions\OrderItemRecommendationAction;
 use App\Filament\Resources\Orders\OrderResource;
 use App\Filament\Resources\Products\Actions\ProductOneCItemAction;
 use App\Filament\Resources\VamExpress\VamExpressShipmentResource;
@@ -255,6 +256,7 @@ class OrderInfolist
                                         ->url(fn (OrderItem $record): ?string => $record->publicProductUrl())
                                         ->openUrlInNewTab()
                                         ->suffixActions([
+                                            OrderItemRecommendationAction::make(true)->iconButton()->tooltip('Рекомендации — без изменений'),
                                             FindOrderItemAnalogAction::forItem(),
                                             Action::make('openPublicProduct')
                                                 ->label('Открыть товар на сайте')
