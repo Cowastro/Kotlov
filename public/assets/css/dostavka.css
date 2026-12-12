@@ -351,3 +351,41 @@
 
 .delivery-parcel-origin { display: flex; align-items: center; gap: 6px; margin-top: 6px !important; font-size: 13px !important; }
 .delivery-parcel-origin svg { width: 15px; height: 15px; flex: none; color: var(--delivery-muted); }
+
+/* Расчёт Европочты в карточке товара: поле, кнопка карты и тариф в одном стиле */
+.delivery-method--parcel:has(.delivery-parcel-estimate) { align-items: start; }
+.delivery-parcel-estimate[open] > summary { margin-bottom: 14px; }
+.delivery-parcel-estimate [data-product-picker] { max-width: 620px; }
+.delivery-parcel-estimate .evropochta-picker__head { justify-content: space-between; }
+.delivery-parcel-estimate .evropochta-picker__head label { font-size: 14px; font-weight: 650; color: var(--delivery-ink); }
+.delivery-parcel-estimate #evropochta-search {
+    box-sizing: border-box;
+    width: 100%;
+    min-height: 46px;
+    padding: 8px 12px;
+    border: 1px solid var(--delivery-line);
+    border-radius: 10px;
+    background: #fff;
+    color: var(--delivery-ink);
+    font-size: 16px;
+    text-overflow: ellipsis;
+    transition: border-color .25s ease, box-shadow .25s ease;
+}
+.delivery-parcel-estimate #evropochta-search:hover { border-color: #cfcfcf; }
+.delivery-parcel-estimate #evropochta-search:focus { outline: none; border-color: var(--delivery-ink); box-shadow: 0 0 0 3px rgba(16, 16, 16, .06); }
+.delivery-parcel-estimate #evropochta-search-status { margin: 6px 0 0; font-size: 13px; }
+.delivery-parcel-estimate #evropochta-results:not([hidden]) { margin-top: 8px; background: #fff; }
+.delivery-parcel-estimate [data-product-rate] { max-width: 620px; margin: 12px 0 0 !important; font-size: 15px !important; color: var(--delivery-ink) !important; }
+.delivery-parcel-estimate [data-product-rate]:not(:empty) {
+    padding: 12px 14px;
+    border: 1px solid var(--delivery-line);
+    border-left: 3px solid var(--delivery-red);
+    border-radius: 10px;
+    background: #fff;
+    animation: delivery-rise .4s ease both;
+}
+@media (max-width: 500px) {
+    .delivery-parcel-estimate .evropochta-map-open { width: 100%; justify-content: center; }
+}
+.delivery-parcel-estimate [data-product-rate] strong { font-size: 20px; font-weight: 750; }
+.delivery-parcel-estimate [data-product-rate] span { display: block; margin-top: 2px; color: var(--delivery-muted); font-size: 13px; font-weight: 400; }
