@@ -42,7 +42,8 @@
         <div>
             <h3>Европочта до отделения</h3>
             @if (isset($parcelEstimate['url']))
-                <p>Этот товар можно отправить Европочтой. Выберите отделение — покажем тариф доставки одной штуки. Оплата при получении или предоплата на расчётный счёт.</p>
+                <p>Этот товар можно отправить Европочтой. Выберите своё отделение — покажем тариф доставки одной штуки. Оплата при получении или предоплата на расчётный счёт.</p>
+                <p class="delivery-parcel-origin"><x-heroicon-o-lock-closed aria-hidden="true"/> Отправляем из: {{ config('services.evropochta.checkout_origin_label') }}</p>
                 <details class="delivery-parcel-estimate" data-product-delivery="{{ $parcelEstimate['url'] }}">
                     <summary class="delivery-button delivery-button--primary"><x-heroicon-o-calculator aria-hidden="true"/> Рассчитать Европочту до отделения</summary>
                     <div class="mt-3" data-product-picker hidden>

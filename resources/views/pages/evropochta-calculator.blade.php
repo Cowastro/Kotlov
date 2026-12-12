@@ -43,10 +43,22 @@
                 <form id="evropochta-estimate" class="parcel-calculator__form" action="{{ route('evropochta.calculator.estimate') }}" method="POST">
                     @csrf
 
+                    <div class="parcel-calculator__card parcel-calculator__origin">
+                        <span class="parcel-calculator__icon"><x-heroicon-o-building-office aria-hidden="true"/></span>
+                        <div>
+                            <p class="parcel-calculator__origin-title" id="evropochta-origin-title">Отделение отправления</p>
+                            <p class="parcel-calculator__locked" aria-labelledby="evropochta-origin-title">
+                                <span>{{ config('services.evropochta.checkout_origin_label') }}</span>
+                                <x-heroicon-o-lock-closed aria-label="Изменить нельзя"/>
+                            </p>
+                            <p class="parcel-calculator__help">Отправляем со своего склада — отделение выбрано автоматически.</p>
+                        </div>
+                    </div>
+
                     <fieldset class="parcel-calculator__card">
                         <legend>
                             <span class="parcel-calculator__icon"><x-heroicon-o-map-pin aria-hidden="true"/></span>
-                            <span>1. Отделение получения</span>
+                            <span>1. Ваше отделение получения</span>
                         </legend>
                         @include('partials.evropochta-branch-picker', [
                             'branches' => $branches,

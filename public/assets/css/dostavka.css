@@ -348,3 +348,6 @@
     .delivery-method:hover .delivery-page__icon, .delivery-method:hover .delivery-page__icon svg,
     .delivery-payment:hover .delivery-page__icon, .delivery-payment:hover .delivery-page__icon svg { transform: none; }
 }
+
+.delivery-parcel-origin { display: flex; align-items: center; gap: 6px; margin-top: 6px !important; font-size: 13px !important; }
+.delivery-parcel-origin svg { width: 15px; height: 15px; flex: none; color: var(--delivery-muted); }
