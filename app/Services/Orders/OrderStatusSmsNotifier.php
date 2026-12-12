@@ -31,7 +31,7 @@ final class OrderStatusSmsNotifier
 
     public function record(Order $order, string $status, string $eventKey): void
     {
-        if ($order->is_internal || ! $this->sms->configuredForSms() || str_starts_with($order->number, 'DBY-')) {
+        if ($order->is_internal || ! $this->sms->configuredForSms() || ! app(DealByStatusSmsPolicy::class)->allows($order, $status, $eventKey)) {
             return;
         }
 
@@ -119,8 +119,15 @@ final class OrderStatusSmsNotifier
 
         $sent = 0;
         $messages = OrderStatusSms::query()->where('state', 'pending')
-            ->with('order:id,customer_phone,status,payment_status')->orderBy('id')->limit(30)->get();
+            ->with('order:id,number,is_internal,customer_phone,status,payment_status')->orderBy('id')->limit(30)->get();
         foreach ($messages as $message) {
+            if ($message->order && ! app(DealByStatusSmsPolicy::class)->allows(
+                $message->order, $message->order_status, $message->event_key, $message->created_at,
+            )) {
+                OrderStatusSms::whereKey($message->id)->where('state', 'pending')->update(['state' => 'skipped']);
+
+                continue;
+            }
             $sent += (int) ($message->event_key === self::REVIEW_EVENT
                 ? app(OrderReviewSms::class)->sendAutomatically($message)
                 : $this->send($message));
