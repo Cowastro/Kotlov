@@ -1,0 +1,22 @@
+{
+ "purity": {
+  "logo": "img/brands/logos/purity.png",
+  "name": "PURITY",
+  "source": "purity-pump.ru"
+ },
+ "energotex": {
+  "logo": "img/brands/logos/energotex.png",
+  "name": "Энерготех",
+  "source": "energoteh.ru"
+ },
+ "koshin": {
+  "logo": "img/brands/logos/koshin.svg",
+  "name": "KOSHIN",
+  "source": "koshin-ltd.jp"
+ },
+ "imi-ta": {
+  "logo": "img/brands/logos/imi-ta.png",
+  "name": "IMI TA",
+  "source": "imiplc.com"
+ }
+}
