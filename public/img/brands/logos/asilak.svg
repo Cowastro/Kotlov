@@ -1,0 +1,35 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE svg PUBLIC "-//W3C//DTD SVG 1.1//EN" "http://www.w3.org/Graphics/SVG/1.1/DTD/svg11.dtd">
+<!-- Creator: CorelDRAW X6 -->
+<svg xmlns="http://www.w3.org/2000/svg" xml:space="preserve" width="2391px" height="693px" version="1.1" style="shape-rendering:geometricPrecision; text-rendering:geometricPrecision; image-rendering:optimizeQuality; fill-rule:evenodd; clip-rule:evenodd"
+viewBox="0 0 301909 87511"
+ xmlns:xlink="http://www.w3.org/1999/xlink">
+ <defs>
+  <style type="text/css">
+   <![CDATA[
+    .fil0 {fill:#E31E24}
+    .fil1 {fill:#FAB600}
+    .fil2 {fill:#FFD500}
+    .fil3 {fill:#FEFEFE;fill-rule:nonzero}
+    .fil4 {fill:#FFD500;fill-rule:nonzero}
+   ]]>
+  </style>
+ </defs>
+ <g id="Слой_x0020_1">
+  <metadata id="CorelCorpID_0Corel-Layer"/>
+  <g id="_1517484560">
+   <polygon class="fil0" points="0,0 301909,0 301909,87511 0,87511 "/>
+   <g>
+    <polygon class="fil1" points="29478,67242 42199,67242 55862,55410 65759,63981 78480,63981 67642,45208 67642,45208 57661,27921 57661,27921 53037,19913 40316,41947 44816,45843 "/>
+    <polygon class="fil2" points="67642,45208 57661,27921 44816,45843 55862,55410 "/>
+   </g>
+   <polygon class="fil3" points="254936,63967 254936,55222 257092,55222 261166,63967 272910,63967 272910,60940 266439,52195 272431,43450 272431,40422 260687,40422 257092,49168 254936,49168 254936,40422 243432,40422 243432,63967 "/>
+   <polygon class="fil3" points="188908,57913 188908,40422 177404,40422 177404,63967 201610,63967 201610,57913 "/>
+   <polygon class="fil3" points="172297,63967 172297,40422 160794,40422 160794,63967 "/>
+   <polygon class="fil4" points="172297,36386 172297,23545 160794,32350 160794,36386 "/>
+   <path class="fil3" d="M128605 49672c0,2388 2540,4204 5991,4709l9587 1345 0 2187 -15578 0 0 6054 20371 0c3834,0 6710,-2018 6710,-4709l0 -4877c0,-2355 -2636,-4238 -5991,-4709l-9587 -1345 0 -1850 11983 0 2637 -2018 0 -4037 -19413 0c-3835,0 -6710,2018 -6710,4709l0 4541z"/>
+   <path class="fil3" d="M101914 63967l1479 -3020 8601 0 1479 3020 10024 0 0 -3020 -10052 -20525 -11503 0 -10052 20525 0 3020 10024 0zm3709 -7572l2070 -4228 2071 4228 -4141 0z"/>
+   <path class="fil3" d="M228300 63967l-1479 -3020 -8600 0 -1479 3020 -10024 0 -1 -3020 10052 -20525 11504 0 10052 20525 -1 3020 -10024 0zm-3708 -7572l-2071 -4228 -2071 4228 4142 0z"/>
+  </g>
+ </g>
+</svg>
