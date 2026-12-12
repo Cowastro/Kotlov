@@ -33,7 +33,7 @@ class Evropochta
             throw new RuntimeException('Настройте ключ API Европочты на сервере.');
         }
 
-        return Cache::remember('evropochta.branches.v2', now()->addHours(6), function (): array {
+        return Cache::remember('evropochta.branches.v3', now()->addHours(6), function (): array {
             try {
                 $response = $this->request()->get('stores');
             } catch (ConnectionException) {
@@ -55,6 +55,10 @@ class Evropochta
                         'city' => trim((string) ($branch['city'] ?? '')),
                         'region' => trim((string) ($branch['region'] ?? '')),
                         'heavy' => filter_var($branch['is_large_weight_limit'] ?? false, FILTER_VALIDATE_BOOL),
+                        'lat' => is_numeric($branch['latitude'] ?? null) ? round((float) $branch['latitude'], 6) : null,
+                        'lng' => is_numeric($branch['longitude'] ?? null) ? round((float) $branch['longitude'], 6) : null,
+                        'hours' => self::text($branch['working_hours'] ?? ''),
+                        'schedule' => self::schedule($branch['schedules'] ?? []),
                     ],
                 ])->all();
 
@@ -415,6 +419,39 @@ class Evropochta
         }
 
         return $response->body();
+    }
+
+    /** Working days as [iso day => ['work' => …, 'lunch' => …]]; a day off has work ''. */
+    private static function schedule(mixed $schedules): array
+    {
+        $days = [];
+        foreach (is_array($schedules) ? $schedules : [] as $day) {
+            $iso = (int) ($day['iso_day_of_week'] ?? 0);
+            if ($iso < 1 || $iso > 7) {
+                continue;
+            }
+            $working = filter_var($day['is_working'] ?? true, FILTER_VALIDATE_BOOL);
+            $days[$iso] = [
+                'work' => $working ? self::text($day['work_time'] ?? '') : '',
+                'lunch' => $working ? self::text($day['lunch_time'] ?? '') : '',
+            ];
+        }
+        ksort($days);
+
+        return $days;
+    }
+
+    /** API time values come as strings or {from, to} pairs. */
+    private static function text(mixed $value): string
+    {
+        if (is_array($value)) {
+            $from = $value['from'] ?? $value['time_from'] ?? $value[0] ?? null;
+            $to = $value['to'] ?? $value['time_to'] ?? $value[1] ?? null;
+
+            return is_scalar($from) && is_scalar($to) ? trim($from.'–'.$to) : '';
+        }
+
+        return is_scalar($value) ? trim((string) $value) : '';
     }
 
     private function request(): PendingRequest
