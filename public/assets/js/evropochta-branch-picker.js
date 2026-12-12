@@ -78,12 +78,25 @@ window.mountEvropochtaBranchPicker = function (root) {
 
     render();
 
+    function choose(id) {
+        if (!Object.hasOwn(labels, id) || search.disabled) return;
+        branch.value = id;
+        search.value = labels[id];
+        render();
+        branch.dispatchEvent(new Event('change', { bubbles: true }));
+    }
+
+    const mapButton = root.querySelector('[data-evropochta-map-open]');
+    mapButton?.addEventListener('click', () => window.evropochtaBranchMap?.open(root, choose));
+
     return {
         branch,
         search,
+        choose,
         toggle(enabled, city) {
             branch.disabled = !enabled;
             search.disabled = !enabled;
+            if (mapButton) mapButton.disabled = !enabled;
             if (enabled && !branch.value && !search.value) search.value = city || '';
             render();
         },

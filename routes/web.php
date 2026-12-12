@@ -562,6 +562,8 @@ Route::get('/vozvrat/zayavka/{order}/{return}/etiketka', [\App\Http\Controllers\
     ->whereNumber(['order', 'return'])->middleware(['signed:relative', 'throttle:12,1'])->name('customer-returns.guest-label');
 Route::get('/dostavka/evropochta/zord-ugs-02', \App\Http\Controllers\ProductDeliveryEstimateController::class)
     ->middleware('throttle:30,1')->name('product.delivery-estimate');
+Route::get('/dostavka/evropochta/otdeleniya', \App\Http\Controllers\EvropochtaBranchMapController::class)
+    ->middleware('throttle:30,1')->name('evropochta.branch-map');
 Route::get('/dostavka/evropochta/tovar/{product}', \App\Http\Controllers\ProductDeliveryEstimateController::class)
     ->whereNumber('product')->middleware('throttle:30,1')->name('product.delivery-estimate.item');
 Route::get('/dostavka/evropochta', \App\Http\Controllers\EvropochtaCalculatorController::class)

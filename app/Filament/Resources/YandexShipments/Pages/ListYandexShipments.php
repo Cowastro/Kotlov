@@ -150,6 +150,7 @@ class ListYandexShipments extends ListRecords
         return [
             CreateAction::make()->label('Расчёт по заказу')->color('gray'),
             ActionGroup::make([
+                \App\Filament\Actions\YandexMapsKeyAction::make(),
                 Action::make('connection')->label('Настройки подключения')->icon('heroicon-o-key')
                     ->authorize(fn (): bool => $this->canManageConnection())
                     ->modalDescription('Токен хранится зашифрованным. Поле можно оставить пустым, чтобы сохранить прежний. Точка ниже используется для проверки API; точку забора каждого заказа выбирайте в его расчёте.')
