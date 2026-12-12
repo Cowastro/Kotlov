@@ -37,7 +37,7 @@
     .chimney-selector-cta__facts{display:flex;flex-wrap:wrap;gap:7px;margin-top:14px}
     .chimney-selector-cta__facts span{padding:6px 10px;border:1px solid rgba(255,255,255,.14);border-radius:999px;background:rgba(255,255,255,.06);color:rgba(255,255,255,.9);font-size:12px}
     .chimney-selector-cta__actions{display:flex;min-width:280px;flex-direction:column;gap:9px}
-    .chimney-selector-cta__button{display:flex;align-items:center;justify-content:center;min-height:52px;padding:12px 22px;border-radius:999px;background:#df4145;color:#fff;font-weight:750;line-height:1.2;text-align:center}
+    .chimney-selector-cta__button{display:flex;align-items:center;justify-content:center;min-height:52px;padding:12px 22px;border-radius:999px;background:#DC4646;color:#fff;font-weight:750;line-height:1.2;text-align:center}
     .chimney-selector-cta__button:hover{background:#c93438;color:#fff}
     .chimney-selector-cta__all{color:rgba(255,255,255,.78);font-size:13px;text-align:center;text-decoration:underline;text-underline-offset:4px}
     .chimney-selector-cta__all:hover{color:#fff}

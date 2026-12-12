@@ -11,19 +11,19 @@
 
 @once
     <style>
-        .store-contact-widget { background: #fff; color: #263342; border-radius: 6px; margin-block: 12px; padding: 14px 16px 10px; font-size: 13px; }
+        .store-contact-widget { background: #fff; color: #101010; border-radius: 6px; margin-block: 12px; padding: 14px 16px 10px; font-size: 13px; }
         .store-contact-widget__title { display: flex; align-items: center; gap: 8px; margin: 0 0 8px; color: inherit; font-size: inherit; font-weight: 500; }
         .store-contact-widget__actions { display: flex; flex-wrap: wrap; gap: 6px; }
-        .store-contact-widget__action { min-height: 44px; display: inline-flex; align-items: center; justify-content: center; gap: 6px; padding: 7px 10px; border: 1px solid #d9dee3; border-radius: 8px; color: #263342; background: #fff; font-size: 13px; font-weight: 600; }
-        .store-contact-widget__action--chat { color: #fff; background: #263342; border-color: #263342; }
+        .store-contact-widget__action { min-height: 44px; display: inline-flex; align-items: center; justify-content: center; gap: 6px; padding: 7px 10px; border: 1px solid #d9dee3; border-radius: 8px; color: #101010; background: #fff; font-size: 13px; font-weight: 600; }
+        .store-contact-widget__action--chat { color: #fff; background: #101010; border-color: #101010; }
         .store-contact-widget__action:hover { box-shadow: inset 0 0 0 1px currentColor; }
-        .store-contact-widget__action:focus-visible { outline: 2px solid #263342; outline-offset: 3px; }
+        .store-contact-widget__action:focus-visible { outline: 2px solid #101010; outline-offset: 3px; }
         .store-contact-widget__links { display: flex; flex-wrap: wrap; gap: 2px 20px; list-style: none; margin: 0; padding: 0; }
-        .store-contact-widget__link { display: inline-flex; align-items: center; gap: 8px; min-height: 36px; color: #263342; font-size: inherit; font-weight: 400; }
-        .store-contact-widget__link:hover { color: #263342; text-decoration: underline; }
-        .store-contact-widget__link:focus-visible { outline: 2px solid #263342; outline-offset: 3px; }
+        .store-contact-widget__link { display: inline-flex; align-items: center; gap: 8px; min-height: 36px; color: #101010; font-size: inherit; font-weight: 400; }
+        .store-contact-widget__link:hover { color: #101010; text-decoration: underline; }
+        .store-contact-widget__link:focus-visible { outline: 2px solid #101010; outline-offset: 3px; }
         .store-contact-widget__icon { width: 16px; height: 16px; flex: 0 0 16px; }
-        .store-contact-widget__title .store-contact-widget__icon { color: #ef4444; }
+        .store-contact-widget__title .store-contact-widget__icon { color: #DC4646; }
         .store-contact-widget__link--telegram { --channel-icon: #139fd8; }
         .store-contact-widget__link--viber { --channel-icon: #8654cc; }
         .store-contact-widget__link--instagram { --channel-icon: #d3288f; }

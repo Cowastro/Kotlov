@@ -67,7 +67,7 @@
     }
 
     :is(.site-prose, .tf-rte) :where(strong, b) {
-        color: #1f2937;
+        color: #101010;
         font-weight: 700;
     }
 

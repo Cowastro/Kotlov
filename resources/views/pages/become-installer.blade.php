@@ -5,7 +5,7 @@
 
 @push('styles')
 <style>
-    .installer-recruit-page { --installer-accent:#f28c00;--installer-ink:#161616; }
+    .installer-recruit-page { --installer-accent:#f28c00;--installer-ink:#101010; }
     .installer-recruit-hero { padding-top:48px; }
     .installer-recruit-hero__title { max-width:620px;font-size:clamp(44px,4.2vw,64px);line-height:1.06;letter-spacing:-.025em; }
     .installer-recruit-hero__lead { max-width:620px; }
