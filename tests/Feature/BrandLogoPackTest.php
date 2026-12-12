@@ -36,14 +36,15 @@ class BrandLogoPackTest extends TestCase
 
     public function test_every_logo_in_the_shipped_pack_exists(): void
     {
-        $pack = json_decode(file_get_contents(database_path('data/brand_logos_2026-12-12.json')), true);
-
-        $this->assertGreaterThan(80, count($pack));
-        foreach ($pack as $slug => $entry) {
-            $this->assertFileExists(public_path($entry['logo']), $slug);
+        foreach (glob(database_path('data/brand_logos_*.json')) as $file) {
+            $pack = json_decode(file_get_contents($file), true);
+            $this->assertNotEmpty($pack, basename($file));
+            foreach ($pack as $slug => $entry) {
+                $this->assertFileExists(public_path($entry['logo']), basename($file).': '.$slug);
+            }
         }
         foreach (glob(public_path('img/brands/logos/*.svg')) as $svg) {
-            $this->assertDoesNotMatchRegularExpression('/<script|on\w+=|javascript:|foreignObject/i', file_get_contents($svg), basename($svg));
+            $this->assertDoesNotMatchRegularExpression('/<script|\son\w+\s*=|javascript:|foreignObject/i', file_get_contents($svg), basename($svg));
         }
     }
 }

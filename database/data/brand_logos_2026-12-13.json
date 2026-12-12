@@ -1,0 +1,122 @@
+{
+ "altstream": {
+  "logo": "img/brands/logos/altstream.svg",
+  "name": "ALTStream",
+  "source": "lunda"
+ },
+ "aquaviva": {
+  "logo": "img/brands/logos/aquaviva.svg",
+  "name": "AQUAVIVA",
+  "source": "lunda"
+ },
+ "benarmo": {
+  "logo": "img/brands/logos/benarmo.svg",
+  "name": "BENARMO",
+  "source": "lunda"
+ },
+ "conex-banninger": {
+  "logo": "img/brands/logos/conex-banninger.svg",
+  "name": "CONEX BANNINGER",
+  "source": "lunda"
+ },
+ "cooper": {
+  "logo": "img/brands/logos/cooper.png",
+  "name": "Cooper",
+  "source": "cooper.by"
+ },
+ "evolution": {
+  "logo": "img/brands/logos/evolution.svg",
+  "name": "EVOLUTION",
+  "source": "lunda"
+ },
+ "fittex-plus": {
+  "logo": "img/brands/logos/fittex-plus.svg",
+  "name": "Fittex PLUS",
+  "source": "lunda"
+ },
+ "flamcomeibes": {
+  "logo": "img/brands/logos/flamcomeibes.svg",
+  "name": "FlamcoMeibes",
+  "source": "lunda"
+ },
+ "halifax": {
+  "logo": "img/brands/logos/halifax.svg",
+  "name": "HALIFAX",
+  "source": "lunda"
+ },
+ "hl": {
+  "logo": "img/brands/logos/hl.svg",
+  "name": "HL",
+  "source": "lunda"
+ },
+ "ld": {
+  "logo": "img/brands/logos/ld.svg",
+  "name": "LD",
+  "source": "lunda"
+ },
+ "marsal": {
+  "logo": "img/brands/logos/marsal.svg",
+  "name": "Маршал",
+  "source": "lunda"
+ },
+ "masterprof": {
+  "logo": "img/brands/logos/masterprof.svg",
+  "name": "MasterProf",
+  "source": "lunda"
+ },
+ "mvi": {
+  "logo": "img/brands/logos/mvi.svg",
+  "name": "MVI",
+  "source": "lunda"
+ },
+ "onekeyelectro": {
+  "logo": "img/brands/logos/onekeyelectro.svg",
+  "name": "OneKeyElectro",
+  "source": "lunda"
+ },
+ "radena": {
+  "logo": "img/brands/logos/radena.svg",
+  "name": "RADENA",
+  "source": "lunda"
+ },
+ "roca": {
+  "logo": "img/brands/logos/roca.svg",
+  "name": "ROCA",
+  "source": "lunda"
+ },
+ "rvk": {
+  "logo": "img/brands/logos/rvk.svg",
+  "name": "РВК",
+  "source": "lunda"
+ },
+ "salus-controls": {
+  "logo": "img/brands/logos/salus-controls.svg",
+  "name": "Salus Controls",
+  "source": "lunda"
+ },
+ "santexmaster": {
+  "logo": "img/brands/logos/santexmaster.svg",
+  "name": "САНТЕХМАСТЕР",
+  "source": "lunda"
+ },
+ "tebo": {
+  "logo": "img/brands/logos/tebo.svg",
+  "name": "TEBO",
+  "source": "lunda"
+ },
+ "tece": {
+  "logo": "img/brands/logos/tece.svg",
+  "name": "TECE",
+  "source": "lunda"
+ },
+ "viega": {
+  "logo": "img/brands/logos/viega.svg",
+  "name": "VIEGA",
+  "source": "lunda"
+ },
+ "virplast": {
+  "logo": "img/brands/logos/virplast.svg",
+  "name": "VIRPLAST",
+  "source": "lunda"
+ }
+}
