@@ -1067,6 +1067,23 @@ class ViewOrder extends ViewRecord
                         ->body('Заказ отменён и перемещён в архив.')
                         ->send();
                 }),
+            Action::make('prepareAssistantReview')->label('Внутренний разбор ассистента')
+                ->icon('heroicon-o-sparkles')
+                ->visible(fn (): bool => OrderResource::canEdit($this->record)
+                    && app(\App\Services\Orders\OrderAssistantReview::class)->blocker($this->record) === null)
+                ->requiresConfirmation()->modalHeading('Разобрать только этот заказ')
+                ->modalDescription('Назначим служебного исполнителя первого этапа и сохраним внутреннюю сводку. Менеджер, статус, цены и наличие не меняются. Запросов, резервов, счетов и отправок не будет.')
+                ->modalSubmitActionLabel('Подготовить внутреннюю сводку')
+                ->action(function (): void {
+                    try {
+                        app(\App\Services\Orders\OrderAssistantReview::class)->prepare($this->record->id, auth()->user());
+                        $this->reloadRecord();
+                        Notification::make()->success()->title('Внутренняя сводка подготовлена')
+                            ->body('Наличие клиенту не подтверждено. Следующий шаг указан в сводке.')->send();
+                    } catch (\RuntimeException $e) {
+                        Notification::make()->warning()->title('Разбор не выполнен')->body($e->getMessage())->send();
+                    }
+                }),
             AssignOrderManagerAction::make(),
             EditAction::make('correctOrder')
                 ->label('Корректировать заказ')
