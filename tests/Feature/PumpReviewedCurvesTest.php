@@ -36,14 +36,14 @@ class PumpReviewedCurvesTest extends TestCase
             $this->artisan('pumps:import-curves', ['file' => $file, '--apply' => true])->assertSuccessful();
             $this->assertSame(3, PumpPerformanceCurve::count());
         }
-        $response = $this->get('/tools/pump-selector?tip=monoblock&q=18&h=62&run=1')->assertOk();
+        $response = $this->get('/tools/pump-selector?tip=monoblock&q=18&h=62&run=1&hydraulic=all')->assertOk();
         $candidates = collect($response['candidates'])->keyBy('sku');
         $this->assertCount(3, $candidates);
         $this->assertSame('outside', $candidates['KOTLOV-004011']['status']);
         $this->assertNull($candidates['KOTLOV-004011']['head']);
         $this->assertSame(62.7, $candidates['KOTLOV-024598']['head']);
         $this->assertSame('100590581', $candidates['KOTLOV-026712']['source']['digitization']['manufacturer_article']);
-        $this->assertSame('KOTLOV-004011', $this->get('/tools/pump-selector?tip=monoblock&q=18&h=62&selected=16289-none')->assertOk()['selected']['sku']);
+        $this->assertSame('KOTLOV-004011', $this->get('/tools/pump-selector?tip=monoblock&q=18&h=62&hydraulic=all&selected=16289-none')->assertOk()['selected']['sku']);
         foreach ($candidates as $candidate) {
             $this->assertStringContainsString('/tsirkulyatsionnyie/', $candidate['url']);
             $this->assertGreaterThan(0, $candidate['uncertainty']);
@@ -84,7 +84,8 @@ class PumpReviewedCurvesTest extends TestCase
         $manifest = json_decode(file_get_contents(database_path('data/pump-reviewed-curves-2026-12-14.json')), true)[2];
         $curve = new PumpPerformanceCurve;
         $curve->forceFill(['product_id' => $copy->id, 'identity_hash' => PumpPerformanceCurve::identity($copy), 'brand' => $manifest['brand'], 'article' => $copy->sku, 'version' => $manifest['version'], 'frequency_hz' => 50, 'speed_rpm' => 3000, 'points' => $manifest['points'], 'source_url' => $manifest['source_url'], 'source_revision' => $manifest['source_revision'], 'source_page' => $manifest['source_page'], 'source_kind' => 'manufacturer', 'verified_at' => now(), 'pump_type' => 'monoblock'])->save();
-        $response = $this->get('/tools/pump-selector?tip=monoblock&q=18&h=62')->assertOk();
+        $this->get('/tools/pump-selector?tip=monoblock&q=18&h=62')->assertOk()->assertViewHas('total', 1);
+        $response = $this->get('/tools/pump-selector?tip=monoblock&q=18&h=62&hydraulic=all')->assertOk();
         $this->assertFalse($response['limited']);
         $this->assertSame(602, $response['total']);
         $this->assertCount(60, $response['candidates']);

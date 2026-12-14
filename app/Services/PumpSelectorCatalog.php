@@ -131,8 +131,8 @@ final class PumpSelectorCatalog
                     $evaluation = $imageCurve ? $imageCurve->evaluation($line, $q, $h)
                         : PumpDutyPoint::evaluate($q !== null && $h !== null ? $curve?->points : null, $q ?? 0, $h ?? 0, $curve?->head_uncertainty_m ?? 0);
                     $mathematicalPass = $evaluation['status'] === 'passes' || ($evaluation['graph_status'] ?? null) === 'passes';
-                    $filterMatch = ! ((($input['hydraulic'] ?? 'all') === 'passes' && ! $mathematicalPass)
-                        || (($input['hydraulic'] ?? 'all') === 'verified' && $evaluation['status'] !== 'passes')
+                    $filterMatch = ! ((($input['hydraulic'] ?? 'passes') === 'passes' && ! $mathematicalPass)
+                        || (($input['hydraulic'] ?? 'passes') === 'verified' && $evaluation['status'] !== 'passes')
                         || (($input['reserve_max'] ?? '') !== '' && ($input['reserve_max'] ?? null) !== null
                             && ($evaluation['margin'] === null || $evaluation['margin'] < 0 || $evaluation['margin'] > (float) $input['reserve_max'])));
                     $statusLabel = PumpDutyPoint::LABELS[$evaluation['status']];

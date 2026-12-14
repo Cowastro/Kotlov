@@ -6,6 +6,7 @@ use App\Services\SupplierProductAvailabilityService;
 use App\Services\Suppliers\TskExportLink;
 use App\Support\Catalog\TskPumpClassifier;
 use Illuminate\Console\Command;
+use Illuminate\Database\QueryException;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Schema;
@@ -48,14 +49,20 @@ class SyncTskNasosyCommand extends Command
     protected $description = 'Sync ТСК Насосы prices & stock from Google Sheets into supplier_products.';
 
     private const SUPPLIER_CODE = 'tsk_nasosy';
+
     private const SUPPLIER_NAME = 'ТСК Насосы';
-    private const SYNC_KEY      = 'tsk_nasosy_stock';
-    private const SOURCE_URL    = 'https://aqualider.by/';
+
+    private const SYNC_KEY = 'tsk_nasosy_stock';
+
+    private const SOURCE_URL = 'https://aqualider.by/';
+
     private const DEFAULT_SHEET_URL = 'https://docs.google.com/spreadsheets/d/1d1gN9MI_MNhwnfP0Q1kqZ-29JSKHgSRn_1pre9XduPA/edit';
-    private const SHEET_CACHE_PATH  = 'supplier-cache/tsk-nasosy.xlsx';
+
+    private const SHEET_CACHE_PATH = 'supplier-cache/tsk-nasosy.xlsx';
 
     /** A complete export holds ~8 300 items, ~7 700 priced: anything far below is a broken file. */
     private const EXPORT_MIN_PRICED_ROWS = 3000;
+
     private const EXPORT_MAX_AGE_HOURS = 48;
 
     private string $source = 'sheet';
@@ -72,12 +79,12 @@ class SyncTskNasosyCommand extends Command
      * header row (column captions are frozen labels), so we map by position.
      */
     private const COLS = [
-        'article'      => 0,  // Артикул
-        'brand'        => 2,  // Бренд
-        'name'         => 3,  // Модель
-        'price'        => 13, // Опт 1 с НДС (закупка)
+        'article' => 0,  // Артикул
+        'brand' => 2,  // Бренд
+        'name' => 3,  // Модель
+        'price' => 13, // Опт 1 с НДС (закупка)
         'retail_price' => 15, // МРЦ с НДС
-        'status'       => 16, // Наличие в Минске
+        'status' => 16, // Наличие в Минске
     ];
 
     /** Stable fallbacks for installations that have not yet seeded the slugs. */
@@ -98,26 +105,36 @@ class SyncTskNasosyCommand extends Command
     ];
 
     private array $indexBySupplierArticle = [];
+
     private array $indexBySku = [];
+
     /** @var array<int, string> product id => name, for checking old article links */
     private array $nameById = [];
+
     private int $supplierId = 0;
+
     /** @var array<string, int|null>|null supplier article => linked product id (null: unlinked offer) */
     private ?array $offerLinks = null;
+
     /** @var array<string, int> article => card of an old link that names another model */
     private array $staleArticles = [];
+
     private array $indexByBrandModel = [];
+
     private array $brandById = [];
+
     private array $brandByName = [];
+
     /** model keys shared by several cards: [brandId][model] => product ids */
     private array $modelCollisions = [];
+
     private array $categoryIdBySlug = [];
 
     public function handle(): int
     {
-        $apply     = (bool) $this->option('apply') && ! $this->option('dry-run');
+        $apply = (bool) $this->option('apply') && ! $this->option('dry-run');
         $createNew = (bool) $this->option('create-new');
-        $limit     = $this->option('limit') !== null ? (int) $this->option('limit') : null;
+        $limit = $this->option('limit') !== null ? (int) $this->option('limit') : null;
         $categoryId = $this->option('category-id') !== null ? (int) $this->option('category-id') : null;
 
         $this->line($apply
@@ -129,6 +146,7 @@ class SyncTskNasosyCommand extends Command
         $sourceOption = (string) ($this->option('source') ?: 'auto');
         if (! in_array($sourceOption, ['auto', 'export', 'sheet'], true)) {
             $this->error("Unknown --source={$sourceOption} (auto|export|sheet).");
+
             return self::FAILURE;
         }
         $useExport = $file === null && ($this->option('export-file') !== null || $sourceOption === 'export'
@@ -139,18 +157,21 @@ class SyncTskNasosyCommand extends Command
             } catch (\RuntimeException $e) {
                 $this->error('Выгрузка ТСК не принята: '.$e->getMessage());
                 $this->line('metric.tsk_sync.export_rejected=1');
+
                 return self::FAILURE;
             }
             $this->source = 'export';
         } elseif ($file !== null) {
             if (! file_exists($file)) {
                 $this->error("File not found: {$file}");
+
                 return self::FAILURE;
             }
             try {
                 $rows = $this->parseFile($file);
             } catch (\Throwable $e) {
-                $this->error('Parse failed: ' . $e->getMessage());
+                $this->error('Parse failed: '.$e->getMessage());
+
                 return self::FAILURE;
             }
         } else {
@@ -159,7 +180,8 @@ class SyncTskNasosyCommand extends Command
             try {
                 $rows = $this->downloadAllTabs($this->option('sheet-url') ?: self::DEFAULT_SHEET_URL);
             } catch (\RuntimeException $e) {
-                $this->error('Download failed: ' . $e->getMessage());
+                $this->error('Download failed: '.$e->getMessage());
+
                 return self::FAILURE;
             }
         }
@@ -171,6 +193,7 @@ class SyncTskNasosyCommand extends Command
         }
         if ($rows === []) {
             $this->warn('No data rows detected — check the sheet structure / columns.');
+
             return self::SUCCESS;
         }
 
@@ -179,6 +202,7 @@ class SyncTskNasosyCommand extends Command
         if ($categoryId !== null) {
             if ($categoryId <= 0 || ! DB::table('categories')->where('id', $categoryId)->exists()) {
                 $this->error("Unknown --category-id={$categoryId}.");
+
                 return self::FAILURE;
             }
             $classified = $this->scopeRowsToCategory($classified, $categoryId);
@@ -208,6 +232,7 @@ class SyncTskNasosyCommand extends Command
 
         return array_values(array_filter($rows, function (array $row) use ($categoryId, $allowedIds): bool {
             $matchedId = $row['matched_product_id'] ?? null;
+
             return $matchedId !== null
                 ? isset($allowedIds[(int) $matchedId])
                 : (int) ($row['resolved_category_id'] ?? 0) === $categoryId;
@@ -276,6 +301,7 @@ class SyncTskNasosyCommand extends Command
             $price = is_numeric($item['price'] ?? null) ? (float) $item['price'] : 0.0;
             if ($article === '' || $price <= 0) {
                 $metrics['unpriced']++;
+
                 continue;
             }
             $norm = $this->normArticle($article);
@@ -390,7 +416,7 @@ class SyncTskNasosyCommand extends Command
         if (! preg_match('#/spreadsheets/d/([a-zA-Z0-9_-]+)#', $url, $m)) {
             throw new \RuntimeException('Invalid Google Sheets URL.');
         }
-        $id   = $m[1];
+        $id = $m[1];
         $gids = $this->fetchAllGids($id);
         if ($gids === []) {
             throw new \RuntimeException('Не удалось получить список вкладок (gid) книги.');
@@ -443,6 +469,7 @@ class SyncTskNasosyCommand extends Command
             return [];
         }
         preg_match_all('/gid[=:]\s*"?(\d+)/', $hv, $m);
+
         return array_values(array_unique($m[1]));
     }
 
@@ -450,19 +477,20 @@ class SyncTskNasosyCommand extends Command
     {
         $ctx = stream_context_create([
             'http' => ['method' => 'GET', 'timeout' => 45, 'follow_location' => 1, 'max_redirects' => 10,
-                       'header' => "User-Agent: Mozilla/5.0 (compatible; KotlovBot/1.0)\r\nAccept: */*"],
-            'ssl'  => ['verify_peer' => false, 'verify_peer_name' => false],
+                'header' => "User-Agent: Mozilla/5.0 (compatible; KotlovBot/1.0)\r\nAccept: */*"],
+            'ssl' => ['verify_peer' => false, 'verify_peer_name' => false],
         ]);
         $c = @file_get_contents($url, false, $ctx);
+
         return ($c === false || $c === '') ? null : $c;
     }
 
     /** @return array<int,array<int,string>> */
     private function csvToRows(string $csv): array
     {
-        $head  = substr($csv, 0, 16384);
+        $head = substr($csv, 0, 16384);
         $delim = substr_count($head, ';') > substr_count($head, ',') ? ';' : ',';
-        $rows  = [];
+        $rows = [];
         $h = fopen('php://temp', 'r+');
         fwrite($h, $csv);
         rewind($h);
@@ -470,6 +498,7 @@ class SyncTskNasosyCommand extends Command
             $rows[] = array_map(fn ($v) => $this->clean((string) $v), $r);
         }
         fclose($h);
+
         return $rows;
     }
 
@@ -484,6 +513,7 @@ class SyncTskNasosyCommand extends Command
         $sheet = IOFactory::load($path)->getActiveSheet();
         $raw = array_map(fn ($r) => array_map(fn ($v) => $this->clean((string) ($v ?? '')), $r),
             $sheet->toArray(null, true, true, false));
+
         return $this->normalise($raw);
     }
 
@@ -514,7 +544,7 @@ class SyncTskNasosyCommand extends Command
         $get = fn (array $row, string $key): string => isset($c[$key]) ? trim((string) ($row[$c[$key]] ?? '')) : '';
 
         $items = [];
-        $seen  = [];
+        $seen = [];
         foreach ($raw as $i => $row) {
             if ($i <= $headerIdx) {
                 continue; // skip everything up to and including the header
@@ -536,18 +566,19 @@ class SyncTskNasosyCommand extends Command
             $seen[$norm] = true;
 
             $items[] = [
-                'article'      => $article,
+                'article' => $article,
                 'norm_article' => $norm,
-                'brand'        => $get($row, 'brand'),
-                'name'         => $get($row, 'name'),
-                'price'        => $price,
+                'brand' => $get($row, 'brand'),
+                'name' => $get($row, 'name'),
+                'price' => $price,
                 'retail_price' => $this->num($get($row, 'retail_price')),
                 // The 1C export has a Minsk balance instead of a status text.
-                'status_text'  => $get($row, 'status') !== '' || ! isset($c['stock_qty'])
+                'status_text' => $get($row, 'status') !== '' || ! isset($c['stock_qty'])
                     ? $get($row, 'status')
                     : (($this->num($get($row, 'stock_qty')) ?? 0) > 0 ? 'в наличии' : 'под заказ'),
             ];
         }
+
         return $items;
     }
 
@@ -557,13 +588,13 @@ class SyncTskNasosyCommand extends Command
     private function detectColumns(array $header): array
     {
         $patterns = [
-            'article'      => ['артикул'],
-            'brand'        => ['бренд', 'производитель', 'марка'],
-            'name'         => ['модель', 'наименование', 'название', 'товар', 'номенклатура'],
-            'price'        => ['опт 1', 'опт1'],
+            'article' => ['артикул'],
+            'brand' => ['бренд', 'производитель', 'марка'],
+            'name' => ['модель', 'наименование', 'название', 'товар', 'номенклатура'],
+            'price' => ['опт 1', 'опт1'],
             'retail_price' => ['мрц', 'ррц', 'рекомендуем', 'розниц'],
-            'status'       => ['наличие'],
-            'stock_qty'    => ['остаток в минске'],
+            'status' => ['наличие'],
+            'stock_qty' => ['остаток в минске'],
         ];
         $candidates = [];
         foreach ($header as $idx => $cell) {
@@ -586,6 +617,7 @@ class SyncTskNasosyCommand extends Command
         foreach ($candidates as $k => [, $idx]) {
             $map[$k] = $idx;
         }
+
         return $map;
     }
 
@@ -606,7 +638,7 @@ class SyncTskNasosyCommand extends Command
         // «ожидается» is an incoming delivery: sold as «под заказ».
         if (str_contains($t, 'заказ') || str_contains($t, 'ожида')) {
             return ['status' => 'preorder', 'in_stock' => false,
-                    'delivery_days' => str_contains($t, 'мес') ? 60 : (str_contains($t, 'нед') ? 10 : 14)];
+                'delivery_days' => str_contains($t, 'мес') ? 60 : (str_contains($t, 'нед') ? 10 : 14)];
         }
         if (str_contains($t, 'нет') || str_contains($t, 'отсут') || str_contains($t, 'снят')) {
             return ['status' => 'out_of_stock', 'in_stock' => false, 'delivery_days' => null];
@@ -614,6 +646,7 @@ class SyncTskNasosyCommand extends Command
         if (str_contains($t, 'налич') || str_contains($t, 'склад') || str_contains($t, 'есть')) {
             return ['status' => 'in_stock', 'in_stock' => true, 'delivery_days' => 0];
         }
+
         return ['status' => 'unknown', 'in_stock' => false, 'delivery_days' => null];
     }
 
@@ -666,21 +699,27 @@ class SyncTskNasosyCommand extends Command
     private function trace(array $rows): void
     {
         $linked = DB::table('supplier_products')->where('supplier_id', $this->supplierId());
-        foreach (DB::table('products')->whereIn('id', array_map('intval', (array) $this->option('trace')))->get(['id', 'name', 'brand_id', 'is_archived']) as $p) {
+        foreach (DB::table('products')->whereIn('id', array_map('intval', (array) $this->option('trace')))->get(['id', 'name', 'brand_id', 'is_archived', 'price', 'requires_price_confirmation', 'manual_stock_management', 'in_stock', 'stock_qty']) as $p) {
+            // Public retail and stock only: never print purchase prices or export credentials.
+            $this->line(sprintf('audit.tsk_sync.trace=%d:public_retail_cents:%d:price_hold:%d:manual_stock:%d:in_stock:%d:quantity:%d',
+                $p->id, (int) round((float) $p->price * 100), (int) $p->requires_price_confirmation,
+                (int) $p->manual_stock_management, (int) $p->in_stock, (int) $p->stock_qty));
             $bid = isset($this->brandById[(int) $p->brand_id]) ? (int) $p->brand_id : (int) $this->brandInName((string) $p->name);
             $key = $this->model((string) $p->name, $this->brandById[$bid] ?? '');
             preg_match_all('/\d+/', $key, $m);
             $digits = implode(' ', $m[0]);
             if (preg_match('/\(([^)]*)\)/u', (string) $p->name, $paren)) {
-                $this->line('audit.tsk_sync.trace=' . $p->id . ':hex:' . bin2hex($paren[1]));
+                $this->line('audit.tsk_sync.trace='.$p->id.':hex:'.bin2hex($paren[1]));
             }
             $this->line(sprintf('audit.tsk_sync.trace=%d:%d:%d:%d:%s:%s', $p->id, (int) $p->is_archived, $bid, (int) ($this->indexByBrandModel[$bid][$key] ?? -1),
-                (clone $linked)->where('product_id', $p->id)->pluck('supplier_article')->implode(',') ?: '-', \Illuminate\Support\Str::ascii($key)));
+                (clone $linked)->where('product_id', $p->id)->pluck('supplier_article')->implode(',') ?: '-', Str::ascii($key)));
             foreach ($rows as $row) {
                 $rowKey = $this->model($row['name'], $this->brandById[(int) $row['resolved_brand_id']] ?? '');
                 preg_match_all('/\d+/', $rowKey, $rm);
                 if ($digits !== '' && implode(' ', $rm[0]) === $digits && (int) $row['resolved_brand_id'] === $bid) {
-                    $this->line(sprintf('audit.tsk_sync.trace_row=%d:%s:%d:%s:%s', $p->id, $row['norm_article'], (int) ($row['matched_product_id'] ?? 0), $row['confidence'] ?? 'none', \Illuminate\Support\Str::ascii($rowKey)));
+                    $this->line(sprintf('audit.tsk_sync.trace=%d:offer:%s:retail_cents:%d:in_stock:%d',
+                        $p->id, $row['norm_article'], (int) round((float) ($row['retail_price'] ?? 0) * 100), (int) $row['stock']['in_stock']));
+                    $this->line(sprintf('audit.tsk_sync.trace_row=%d:%s:%d:%s:%s', $p->id, $row['norm_article'], (int) ($row['matched_product_id'] ?? 0), $row['confidence'] ?? 'none', Str::ascii($rowKey)));
                 }
             }
         }
@@ -689,26 +728,26 @@ class SyncTskNasosyCommand extends Command
     private function classify(array $row): array
     {
         $brandId = $this->resolveBrand($row['brand']);
-        $stock   = $row['export_stock'] ?? $this->stock($row['status_text']);
-        $match   = $this->match($row, $brandId);
-        $catId   = $this->resolveCategory($row['name']);
+        $stock = $row['export_stock'] ?? $this->stock($row['status_text']);
+        $match = $this->match($row, $brandId);
+        $catId = $this->resolveCategory($row['name']);
 
         $action = match (true) {
-            $match !== null                         => 'matched',
-            trim($row['brand']) === ''              => 'brand_missing', // only when no brand text at all
-            $stock['status'] === 'out_of_stock'     => 'skipped_out_of_stock',
+            $match !== null => 'matched',
+            trim($row['brand']) === '' => 'brand_missing', // only when no brand text at all
+            $stock['status'] === 'out_of_stock' => 'skipped_out_of_stock',
             $this->option('in-stock-only') && $stock['status'] !== 'in_stock' => 'skipped_not_in_stock',
-            default                                 => 'create_candidate', // brand auto-created at apply if new
+            default => 'create_candidate', // brand auto-created at apply if new
         };
 
         return $row + [
             'matched_product_id' => $match['product_id'] ?? null,
-            'matched_sku'        => $match['sku'] ?? null,
-            'confidence'         => $match['confidence'] ?? null,
-            'resolved_brand_id'  => $brandId,
+            'matched_sku' => $match['sku'] ?? null,
+            'confidence' => $match['confidence'] ?? null,
+            'resolved_brand_id' => $brandId,
             'resolved_category_id' => $catId,
-            'stock'              => $stock,
-            'action'             => $action,
+            'stock' => $stock,
+            'action' => $action,
         ];
     }
 
@@ -734,12 +773,14 @@ class SyncTskNasosyCommand extends Command
             $model = $this->model($row['name'], $this->brandById[$brandId] ?? '');
             if ($model !== '' && ! empty($this->indexByBrandModel[$brandId][$model])) {
                 $pid = $this->indexByBrandModel[$brandId][$model];
+
                 return ['product_id' => $pid, 'sku' => $this->sku($pid), 'confidence' => 'brand_model'];
             }
             if ($model !== '' && count($this->modelCollisions[$brandId][$model] ?? []) > 1) {
-                $this->line('audit.tsk_sync.collision=' . implode(',', $this->modelCollisions[$brandId][$model]));
+                $this->line('audit.tsk_sync.collision='.implode(',', $this->modelCollisions[$brandId][$model]));
             }
         }
+
         return null;
     }
 
@@ -787,6 +828,7 @@ class SyncTskNasosyCommand extends Command
                 return $id;
             }
         }
+
         return null;
     }
 
@@ -797,6 +839,7 @@ class SyncTskNasosyCommand extends Command
         if ($existing) {
             return (int) $existing;
         }
+
         return (int) DB::table('brands')->insertGetId([
             'name' => $name, 'slug' => Str::slug($name) ?: Str::random(8),
             'h1' => $name, 'is_active' => true, 'created_at' => now(), 'updated_at' => now(),
@@ -821,10 +864,10 @@ class SyncTskNasosyCommand extends Command
     private function showDryRun(array $rows): int
     {
         $this->newLine();
-        $this->info('Найденные колонки: ' . implode(', ', array_keys($this->detectedColumns)));
+        $this->info('Найденные колонки: '.implode(', ', array_keys($this->detectedColumns)));
 
         $statuses = [];
-        $actions  = [];
+        $actions = [];
         foreach ($rows as $r) {
             $statuses[$r['stock']['status']] = ($statuses[$r['stock']['status']] ?? 0) + 1;
             $actions[$r['action']] = ($actions[$r['action']] ?? 0) + 1;
@@ -893,13 +936,13 @@ class SyncTskNasosyCommand extends Command
 
         $this->newLine();
         $this->line('Запусти с <fg=green>--apply</> (и <fg=green>--create-new</> для новых).');
-        $this->line('metric.tsk_sync.rows=' . count($rows));
-        $this->line('metric.tsk_sync.matched=' . ($actions['matched'] ?? 0));
-        $this->line('metric.tsk_sync.create_candidates=' . ($actions['create_candidate'] ?? 0));
-        $this->line('metric.tsk_sync.skipped=' . $skipped);
+        $this->line('metric.tsk_sync.rows='.count($rows));
+        $this->line('metric.tsk_sync.matched='.($actions['matched'] ?? 0));
+        $this->line('metric.tsk_sync.create_candidates='.($actions['create_candidate'] ?? 0));
+        $this->line('metric.tsk_sync.skipped='.$skipped);
         if ($this->option('create-new')) {
             $creatable = array_filter($rows, fn (array $r): bool => $r['action'] === 'create_candidate' && $r['resolved_category_id'] !== null && $this->mayCreate($r));
-            $this->line('metric.tsk_sync.would_create=' . count($creatable));
+            $this->line('metric.tsk_sync.would_create='.count($creatable));
             foreach (array_count_values(array_map(fn (array $r): int => (int) $r['resolved_category_id'], $creatable)) as $category => $count) {
                 $this->line("audit.tsk_sync.would_create_category={$category}:{$count}");
             }
@@ -907,6 +950,7 @@ class SyncTskNasosyCommand extends Command
                 $this->line("audit.tsk_sync.would_create_brand={$brand}:{$count}");
             }
         }
+
         return self::SUCCESS;
     }
 
@@ -926,10 +970,12 @@ class SyncTskNasosyCommand extends Command
         foreach ($rows as $r) {
             if (in_array($r['action'], ['brand_missing', 'category_missing'], true)) {
                 $stats[$r['action']]++;
+
                 continue;
             }
             if ($r['action'] === 'skipped_out_of_stock' || $r['action'] === 'skipped_not_in_stock') {
                 $stats['skipped']++;
+
                 continue;
             }
             $stage = 'supplier_link';
@@ -965,8 +1011,8 @@ class SyncTskNasosyCommand extends Command
                 }
             } catch (\Throwable $e) {
                 $stats['errors']++;
-                $stats['errors_' . $stage]++;
-                $sqlState = $e instanceof \Illuminate\Database\QueryException
+                $stats['errors_'.$stage]++;
+                $sqlState = $e instanceof QueryException
                     ? (string) ($e->errorInfo[0] ?? '')
                     : '';
                 if ($sqlState === '23000') {
@@ -974,7 +1020,7 @@ class SyncTskNasosyCommand extends Command
                 } elseif (str_starts_with($sqlState, '22')) {
                     $stats['errors_data']++;
                 }
-                $this->warn("[error] {$r['article']}: " . $e->getMessage());
+                $this->warn("[error] {$r['article']}: ".$e->getMessage());
             }
         }
 
@@ -988,6 +1034,7 @@ class SyncTskNasosyCommand extends Command
         foreach ($stats as $name => $value) {
             $this->line("metric.tsk_sync.{$name}={$value}");
         }
+
         return $stats['errors'] > 0 ? self::FAILURE : self::SUCCESS;
     }
 
@@ -1035,28 +1082,28 @@ class SyncTskNasosyCommand extends Command
     private function offerPayload(array $r, int $pid, string $sku, ?int $syncId, $now): array
     {
         return [
-            'supplier_article'            => $r['norm_article'],
+            'supplier_article' => $r['norm_article'],
             'supplier_article_normalized' => $r['norm_article'],
             'supplier_sync_id' => $syncId,
-            'product_id'   => $pid ?: null,
-            'product_sku'  => $pid ? $sku : null,
-            'supplier_name' => Str::limit(trim($r['brand'] . ' ' . $r['name']), 255, ''),
-            'source_url'   => self::SOURCE_URL,
-            'price'        => $r['price'],          // Опт1 — закупка
-            'currency'     => 'BYN',
+            'product_id' => $pid ?: null,
+            'product_sku' => $pid ? $sku : null,
+            'supplier_name' => Str::limit(trim($r['brand'].' '.$r['name']), 255, ''),
+            'source_url' => self::SOURCE_URL,
+            'price' => $r['price'],          // Опт1 — закупка
+            'currency' => 'BYN',
             'currency_rate' => 1.0,
-            'price_byn'    => $r['price'],
-            'in_stock'     => $r['stock']['in_stock'],
+            'price_byn' => $r['price'],
+            'in_stock' => $r['stock']['in_stock'],
             'stock_status' => $r['stock']['status'],
-            'stock_text'   => $r['status_text'] !== '' ? $r['status_text'] : null,
+            'stock_text' => $r['status_text'] !== '' ? $r['status_text'] : null,
             'delivery_days' => $r['stock']['delivery_days'],
             'match_status' => $pid ? 'matched' : 'unmatched',
             'match_confidence' => $pid ? $r['confidence'] : null,
-            'raw'          => json_encode(['article' => $r['article'], 'brand' => $r['brand'], 'retail' => $r['retail_price']]
+            'raw' => json_encode(['article' => $r['article'], 'brand' => $r['brand'], 'retail' => $r['retail_price']]
                 + array_filter(['source' => $r['source'] ?? null, 'lead_time' => $r['lead_time'] ?? null, 'barcode' => $r['barcode'] ?? null]), JSON_UNESCAPED_UNICODE),
             'last_synced_at' => $now,
             'last_stock_synced_at' => $now,
-            'updated_at'   => $now,
+            'updated_at' => $now,
         ]
             // The export gives free Minsk stock (capped at 10, pumps at 5); the sheet gives none.
             + (array_key_exists('stock_qty', $r) ? ['stock_quantity' => $r['stock_qty']] : []);
@@ -1105,6 +1152,7 @@ class SyncTskNasosyCommand extends Command
             ->value('id');
         if ($existing) {
             DB::table('supplier_products')->where('id', $existing)->update($payload);
+
             return;
         }
         DB::table('supplier_products')->updateOrInsert(
@@ -1151,29 +1199,30 @@ class SyncTskNasosyCommand extends Command
     {
         $brand = $this->brandById[(int) $r['resolved_brand_id']] ?? '';
         // «Циркуляционный насос Wellmix WRS …» already names the brand.
-        $name  = mb_stripos($r['name'], trim($r['brand'])) !== false ? trim($r['name']) : trim($r['brand'] . ' ' . $r['name']);
-        $name  = $name !== '' ? $name : $r['article'];
+        $name = mb_stripos($r['name'], trim($r['brand'])) !== false ? trim($r['name']) : trim($r['brand'].' '.$r['name']);
+        $name = $name !== '' ? $name : $r['article'];
+
         return (int) DB::table('products')->insertGetId([
             'category_id' => (int) $r['resolved_category_id'],
-            'brand_id'    => (int) $r['resolved_brand_id'],
-            'name'        => $name,
-            'h1'          => $name,
-            'sku'         => $this->nextSku(),
-            'slug'        => $this->uniqueSlug($name),
-            'price'       => $r['retail_price'] ?? 0,   // retail (МРЦ); markup logic handled by project rules
-            'currency'    => 'BYN',
-            'images'      => json_encode([]),
-            'specs'       => json_encode([]),
-            'unit'        => 'шт',
-            'is_active'   => true,
+            'brand_id' => (int) $r['resolved_brand_id'],
+            'name' => $name,
+            'h1' => $name,
+            'sku' => $this->nextSku(),
+            'slug' => $this->uniqueSlug($name),
+            'price' => $r['retail_price'] ?? 0,   // retail (МРЦ); markup logic handled by project rules
+            'currency' => 'BYN',
+            'images' => json_encode([]),
+            'specs' => json_encode([]),
+            'unit' => 'шт',
+            'is_active' => true,
             'is_archived' => false,
-            'in_stock'    => $r['stock']['in_stock'],
-            'stock_qty'   => null,
-            'is_new'      => true,
-            'meta_title'  => $name . ' купить в %city%',
-            'meta_description' => $name . ' — купить по выгодной цене в Беларуси.',
-            'created_at'  => $now,
-            'updated_at'  => $now,
+            'in_stock' => $r['stock']['in_stock'],
+            'stock_qty' => null,
+            'is_new' => true,
+            'meta_title' => $name.' купить в %city%',
+            'meta_description' => $name.' — купить по выгодной цене в Беларуси.',
+            'created_at' => $now,
+            'updated_at' => $now,
         ]);
     }
 
@@ -1203,8 +1252,10 @@ class SyncTskNasosyCommand extends Command
             DB::table('suppliers')->where('id', $existing->id)->update([
                 'name' => self::SUPPLIER_NAME, 'is_active' => true, 'updated_at' => $now,
             ]);
+
             return (int) $existing->id;
         }
+
         return (int) DB::table('suppliers')->insertGetId([
             'code' => self::SUPPLIER_CODE, 'name' => self::SUPPLIER_NAME, 'currency' => 'BYN',
             'currency_rate' => 1, 'contact' => self::SOURCE_URL,
@@ -1221,13 +1272,14 @@ class SyncTskNasosyCommand extends Command
         DB::table('supplier_syncs')->updateOrInsert(
             ['key' => self::SYNC_KEY],
             ['name' => self::SUPPLIER_NAME, 'code' => self::SUPPLIER_CODE, 'title' => 'ТСК Насосы: цены и наличие',
-             'description' => $this->source === 'export'
-                ? 'Цены/наличие из выгрузки кабинета tsk-nasosy.by: ваша цена = закупка, МРЦ = розница, остаток Минска.'
-                : 'Цены/наличие из Google Sheets. Опт 1 = закупка; «под заказ» = preorder.',
-             'command' => 'supplier:sync-tsk-nasosy', 'source_url' => self::SOURCE_URL,
-             'image_disk_path' => 'img/products/tsk-nasosy', 'is_active' => true,
-             'last_run_at' => $now, 'updated_at' => $now, 'created_at' => $now]
+                'description' => $this->source === 'export'
+                   ? 'Цены/наличие из выгрузки кабинета tsk-nasosy.by: ваша цена = закупка, МРЦ = розница, остаток Минска.'
+                   : 'Цены/наличие из Google Sheets. Опт 1 = закупка; «под заказ» = preorder.',
+                'command' => 'supplier:sync-tsk-nasosy', 'source_url' => self::SOURCE_URL,
+                'image_disk_path' => 'img/products/tsk-nasosy', 'is_active' => true,
+                'last_run_at' => $now, 'updated_at' => $now, 'created_at' => $now]
         );
+
         return (int) DB::table('supplier_syncs')->where('key', self::SYNC_KEY)->value('id');
     }
 
@@ -1252,16 +1304,19 @@ class SyncTskNasosyCommand extends Command
         do {
             $sku = sprintf('KOTLOV-%06d', $next++);
         } while (DB::table('products')->where('sku', $sku)->exists());
+
         return $sku;
     }
 
     private function uniqueSlug(string $name): string
     {
         $base = Str::slug($name) ?: 'tsk-nasos';
-        $slug = $base; $i = 2;
+        $slug = $base;
+        $i = 2;
         while (DB::table('products')->where('slug', $slug)->exists()) {
-            $slug = $base . '-' . $i++;
+            $slug = $base.'-'.$i++;
         }
+
         return $slug;
     }
 
@@ -1269,7 +1324,8 @@ class SyncTskNasosyCommand extends Command
     {
         $s = mb_strtoupper(trim($s));
         // Fold Cyrillic look-alikes to Latin so «СС02428» (sheet) == «CC02428» (site).
-        $s = strtr($s, ['А'=>'A','В'=>'B','Е'=>'E','К'=>'K','М'=>'M','Н'=>'H','О'=>'O','Р'=>'P','С'=>'C','Т'=>'T','У'=>'Y','Х'=>'X']);
+        $s = strtr($s, ['А' => 'A', 'В' => 'B', 'Е' => 'E', 'К' => 'K', 'М' => 'M', 'Н' => 'H', 'О' => 'O', 'Р' => 'P', 'С' => 'C', 'Т' => 'T', 'У' => 'Y', 'Х' => 'X']);
+
         return trim(preg_replace('/\s+/u', ' ', $s) ?? $s);
     }
 
@@ -1303,7 +1359,7 @@ class SyncTskNasosyCommand extends Command
     {
         $n = mb_strtoupper($productName);
         if ($brand !== '') {
-            $n = preg_replace('/' . preg_quote(mb_strtoupper($brand), '/') . '/u', ' ', $n) ?? $n;
+            $n = preg_replace('/'.preg_quote(mb_strtoupper($brand), '/').'/u', ' ', $n) ?? $n;
         }
         // «(г/а 2л)» and «(р/а 2 л)» both name the tank; only its volume tells models apart.
         $n = preg_replace('~(?<![А-ЯЁA-Z])[ГРPR][^\p{L}\p{N}]{1,3}[АA](?![А-ЯЁA-Z])~u', ' ', $n) ?? $n;
@@ -1348,6 +1404,7 @@ class SyncTskNasosyCommand extends Command
         if (! preg_match('/-?\d+(?:\.\d+)?/', $clean, $m)) {
             return null;
         }
+
         return (float) $m[0];
     }
 
@@ -1355,6 +1412,7 @@ class SyncTskNasosyCommand extends Command
     {
         $v = html_entity_decode($v, ENT_QUOTES | ENT_HTML5, 'UTF-8');
         $v = str_replace("\u{A0}", ' ', $v);
+
         return trim(preg_replace('/\s+/u', ' ', $v) ?? $v);
     }
 }
