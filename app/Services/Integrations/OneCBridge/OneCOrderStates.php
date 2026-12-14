@@ -73,7 +73,7 @@ class OneCOrderStates
                     'onec_state' => (string) ($row['Состояние'] ?? '') ?: null,
                     'onec_paid' => (float) ($row['СуммаОплаты'] ?? 0),
                     'onec_paid_percent' => (float) ($row['ПроцентОплаты'] ?? 0),
-                    'onec_shipped_percent' => (float) ($row['ПроцентОтгрузки'] ?? 0),
+                    'onec_shipped_percent' => is_numeric($row['ПроцентОтгрузки'] ?? null) ? (float) $row['ПроцентОтгрузки'] : null,
                     'onec_paid_checked_at' => $observedAt,
                 ])->save();
                 if ((float) ($row['ПроцентОплаты'] ?? 0) >= 100 && $order->payment_status !== 'paid' && $order->status !== 'cancelled') {
