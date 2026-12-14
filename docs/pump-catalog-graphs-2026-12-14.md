@@ -73,6 +73,14 @@ The final Q–H graph in the card is primary. A dimension drawing never supersed
 
 Operational check: `pumps:sync-catalog-graphs --status`. Only aggregate counters are emitted in Actions logs. Worker concurrency is serialized; product changes during recognition cannot overwrite a newer graph. To pause the automation, disable only the `Automatic pump graph refresh` workflow; no other schedules are affected.
 
+## Compact selector and speed families
+
+One product occupies one result card. The best matching speed is selected initially; the other exact, frequency-matched variants remain available through buttons above the chart, including a speed that does not supply enough head. All curves stay within their own solid domains, the selected line is emphasized, and the same requested Q/H point is retained. A saved variant URL and its exact PDF remain valid. Pagination counts products rather than duplicate speed cards.
+
+Duty sorting now compares reasonable mathematical passes before oversized passes, independently of whether a catalogue image or reviewed manufacturer source supplied the points. Source certainty is still explicitly shown and breaks a hydraulic tie, but cannot promote a +60 m oversized pump above a nearby +0.3 m image curve for a 3 m requirement. Unknown frequency is never certified. Price and confirmed-stock sorts remain explicit options.
+
+Visible filters use only stated product specs, relevant structured attribute values or the exact variant's installation data: purpose, execution, mounting length (mm), DN, connection, casing material, control, power range, brand and supply. Conflicting/unknown technical values do not satisfy a filter. Additional controls select mathematical passes or reviewed passports, limit nonnegative head reserve in metres, or require confirmed stock. Arbitrary percentage matching and allowance bands are not introduced. Existing orientation/inlet/outlet/units URLs remain supported.
+
 ## Validation
 
 - Synthetic image tests exclude both dashed extensions and reject wrong units, inconsistent OCR ticks and wrong SHA.

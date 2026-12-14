@@ -2,6 +2,10 @@
     const root = document.querySelector('[data-duty-selector]');
     if (!root) return;
     const data = JSON.parse(document.getElementById('duty-data').textContent);
+    const filterPanel = root.querySelector('[data-duty-filter-panel]');
+    const mobile = matchMedia('(max-width: 700px)');
+    if (mobile.matches) filterPanel.open = false;
+    mobile.addEventListener('change', event => { filterPanel.open = !event.matches; });
     const find = name => root.querySelector(`[data-duty-${name}]`);
     const node = (tag, text, parent, attrs = {}) => {
         const el = document.createElement(tag); el.textContent = text;
@@ -15,20 +19,39 @@
         parent.append(el); return el;
     };
     const num = n => new Intl.NumberFormat('ru', { maximumFractionDigits: 3 }).format(n);
+    const compactNum = n => new Intl.NumberFormat('ru', { maximumFractionDigits: 2 }).format(n);
+    const colors = {blue:'#1f77b4',orange:'#ff7f0e',green:'#2ca02c',red:'#d62728',purple:'#9467bd',brown:'#8c564b',pink:'#e377c2',olive:'#bcbd22',cyan:'#17becf'};
+    const choices = new Map();
+    const variantName = c => {
+        const speed = /скорость\s*(\d+)/iu.exec(c.version || '');
+        return speed ? `Скорость ${speed[1]}` : (c.version || 'Кривая').slice(0, 50);
+    };
     const axisMax = value => {
         const raw = value / 5, scale = 10 ** Math.floor(Math.log10(raw || 1));
         return ([1, 2, 2.5, 5, 10].find(n => n * scale >= raw) || 10) * scale * 5;
     };
     function select(id, updateUrl = false) {
-        const c = data.candidates.find(row => row.id === id); if (!c) return;
-        root.querySelectorAll('[data-duty-select]').forEach(button => button.setAttribute('aria-pressed', String(button.dataset.dutySelect === id)));
+        const card = data.candidates.find(row => row.id === id || row.variants?.some(variant => variant.id === id)); if (!card) return;
+        const variant = card.variants?.find(row => row.id === id);
+        const c = variant ? {...card, ...variant} : card;
+        choices.set(c.product_id, id);
+        root.querySelectorAll('[data-duty-select]').forEach(button => button.setAttribute('aria-pressed', String(Number(button.closest('[data-product-id]').dataset.productId) === c.product_id)));
         find('name').textContent = c.name;
         find('variant').textContent = `${c.sku} · ${c.version || 'Материалы карточки товара'}${c.hz ? ` · ${c.hz} Гц` : (c.catalogue_graph ? ' · частота не подтверждена' : '')}${c.rpm ? ` · ${c.rpm} об/мин` : ''}${c.impeller ? ` · колесо ${c.impeller} мм` : ''}`;
+        const speeds = find('speeds'); speeds.replaceChildren();
+        if (card.variants?.length > 1) {
+            [...card.variants].sort((a,b) => variantName(a).localeCompare(variantName(b),'ru',{numeric:true})).forEach(item => {
+                const color = colors[item.curve_color] || '#243c4e';
+                const button = node('button', variantName(item), speeds, {type:'button', 'aria-pressed':String(item.id === c.id), style:`--curve-color:${color}`, title:item.status_label});
+                button.addEventListener('click', () => select(item.id, true));
+            });
+        }
         const plot = find('plot'); plot.replaceChildren();
         if (c.points.length > 1) {
             const svg = svgNode('svg', { viewBox: '0 0 660 350', role: 'img', 'aria-label': `Кривая ${c.name}. Q — м³/ч, H — метры` }, plot);
-            const maxQ = axisMax(Math.max(...c.points.map(p => p[0]), data.q || 0) * 1.04);
-            const maxH = axisMax(Math.max(...c.points.map(p => p[1]), data.h || 0) * 1.08);
+            const family = (card.variants || [c]).flatMap(row => row.points);
+            const maxQ = axisMax(Math.max(...family.map(p => p[0]), data.q || 0) * 1.04);
+            const maxH = axisMax(Math.max(...family.map(p => p[1]), data.h || 0) * 1.08);
             const x = v => 58 + v / maxQ * 570, y = v => 294 - v / maxH * 260;
             for (let i = 0; i <= 5; i++) {
                 const xx = x(maxQ * i / 5), yy = y(maxH * i / 5);
@@ -39,7 +62,11 @@
             }
             svgNode('text', { x: 58, y: 18, 'font-size': 13 }, svg, 'H, м');
             svgNode('text', { x: 628, y: 343, 'text-anchor': 'end', 'font-size': 13 }, svg, 'Q, м³/ч');
-            svgNode('polyline', { points: c.points.map(p => `${x(p[0])},${y(p[1])}`).join(' '), stroke: ({blue:'#1f77b4',orange:'#ff7f0e',green:'#2ca02c',red:'#d62728',purple:'#9467bd',brown:'#8c564b',pink:'#e377c2',olive:'#bcbd22',cyan:'#17becf'}[c.curve_color] || '#243c4e'), 'stroke-width': 3, fill: 'none' }, svg);
+            (card.variants || []).filter(row => row.id !== c.id && row.points.length > 1).forEach(row => {
+                const background = svgNode('polyline', {points:row.points.map(p => `${x(p[0])},${y(p[1])}`).join(' '), stroke:colors[row.curve_color] || '#243c4e', 'stroke-width':1.5, opacity:.22, fill:'none'},svg);
+                svgNode('title',{},background,variantName(row));
+            });
+            svgNode('polyline', { points: c.points.map(p => `${x(p[0])},${y(p[1])}`).join(' '), stroke: colors[c.curve_color] || '#243c4e', 'stroke-width': 3, fill: 'none' }, svg);
             if (data.q !== null && data.h !== null) {
                 svgNode('path', { d: `M58 ${y(data.h)}H${x(data.q)}V294`, stroke: '#fa414b', 'stroke-dasharray': '4 4', fill: 'none' }, svg);
                 const dot = svgNode('circle', { cx: x(data.q), cy: y(data.h), r: 6, 'data-duty-point': '', fill: '#fa414b', stroke: 'white', 'stroke-width': 2 }, svg);
@@ -57,6 +84,15 @@
             node('p', c.graph_sync_status === 'review' ? 'График не удалось надёжно распознать автоматически. Требуется проверка шкал и кривых; старая кривая не используется.' : 'График ожидает фоновой обработки. После распознавания рабочая точка появится автоматически. Старая кривая не используется.', plot, { class: 'duty-hint' });
         } else node('p', 'Для этого артикула пока нет числовых данных Q–H для расчёта на выбранной частоте. Максимумы Q/H не подтверждают рабочую точку.', plot, { class: 'duty-empty' });
         find('result').textContent = c.head === null ? (c.status === 'outside' ? 'Рабочая точка вне диапазона. Соответствие не подтверждено.' : 'Гидравлическое соответствие не подтверждено.') : `H при Q ${c.uncertainty ? '≈' : '='} ${num(c.head)} м · запас ${c.margin >= 0 ? '+' : ''}${num(c.margin)} м · ${c.uncertain ? 'в пределах точности графика — требуется проверка' : (c.catalogue_graph ? (c.graph_status === 'passes' ? 'по изображению есть запас — исполнение сверить' : 'по изображению напора недостаточно') : (c.status === 'passes' ? 'по гидравлике проходит' : 'напора недостаточно'))}${c.uncertainty ? ` · точность чтения ±${num(c.uncertainty)} м` : ''}`;
+        find('result').classList.toggle('is-warning', c.excess || c.uncertain);
+        if (c.excess) find('result').textContent += ' · Слишком большой запас: проверьте регулирование или выберите меньший насос.';
+        const selectedCard = root.querySelector(`[data-product-id="${c.product_id}"]`);
+        const fit = selectedCard.querySelector('[data-card-fit]');
+        fit.textContent = c.excess ? 'Большой запас' : (c.uncertain ? 'Проверить точку' : ((c.status === 'passes' || c.graph_status === 'passes') ? (c.catalogue_graph ? 'По графику' : 'По паспорту') : (c.status === 'insufficient' ? 'Не хватает H' : (c.status === 'outside' ? 'Вне кривой' : 'Нет данных Q–H'))));
+        fit.title = c.status_label;
+        fit.classList.toggle('is-warning', c.excess || c.uncertain);
+        selectedCard.querySelector('[data-card-version]').textContent = /скорость\s*\d/iu.test(c.version || '') ? ` · ${variantName(c)}` : '';
+        selectedCard.querySelector('[data-card-metrics]').textContent = c.head === null ? '' : `H ${compactNum(c.head)} м · запас ${c.margin >= 0 ? '+' : ''}${compactNum(c.margin)} м`;
         const docs = find('docs'); docs.replaceChildren();
         node('strong', c.sku, docs);
         if (c.source) {
@@ -96,7 +132,7 @@
             if (matchMedia('(max-width: 700px)').matches) find('name').scrollIntoView({ behavior: 'smooth', block: 'start' });
         }
     }
-    root.querySelectorAll('[data-duty-select]').forEach(button => button.addEventListener('click', () => select(button.dataset.dutySelect, true)));
+    root.querySelectorAll('[data-duty-select]').forEach(button => button.addEventListener('click', () => select(choices.get(Number(button.closest('[data-product-id]').dataset.productId)) || button.dataset.dutySelect, true)));
     root.querySelectorAll('[name=mode]').forEach(radio => radio.addEventListener('change', () => { find('method').hidden = radio.value !== 'calculate'; }));
     select(data.selected);
 })();

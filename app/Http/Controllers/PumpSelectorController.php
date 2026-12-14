@@ -3,9 +3,10 @@
 namespace App\Http\Controllers;
 
 use App\Models\Product;
+use App\Models\PumpCatalogGraph;
 use App\Models\PumpPerformanceCurve;
-use App\Services\PumpCatalogMaterials;
 use App\Services\PumpDutyPoint;
+use App\Services\PumpSelectorCatalog;
 use App\Support\Catalog\PumpCatalog;
 use Dompdf\Dompdf;
 use Illuminate\Http\Request;
@@ -20,7 +21,7 @@ class PumpSelectorController extends Controller
         $product = Product::active()->notArchived()->with('brand')->findOrFail($productId);
         if (str_starts_with($curveId, 'g')) {
             $parts = explode('-', $input['selected']);
-            $graph = \App\Models\PumpCatalogGraph::findOrFail(substr($parts[1], 1));
+            $graph = PumpCatalogGraph::findOrFail(substr($parts[1], 1));
             abort_unless($graph->applicableTo($product, (int) $input['hz']), 404);
             $line = $graph->lines[(int) $parts[2]] ?? null;
             abort_unless($line, 404);
@@ -44,7 +45,7 @@ class PumpSelectorController extends Controller
 
     private function input(Request $request): array
     {
-        return array_replace(['tip' => 'multistage', 'mode' => 'direct', 'q' => '', 'h' => '', 'qunit' => 'm3h', 'hunit' => 'm', 'hz' => 50, 'brand' => '', 'voltage' => '', 'orientation' => '', 'inlet' => '', 'outlet' => '', 'connection' => '', 'power_min' => '', 'power_max' => '', 'sort' => 'duty', 'selected' => '', 'run' => false, 'page' => 1], $request->validate([
+        $input = array_replace(['tip' => 'multistage', 'mode' => 'direct', 'q' => '', 'h' => '', 'qunit' => 'm3h', 'hunit' => 'm', 'hz' => 50, 'brand' => '', 'voltage' => '', 'orientation' => '', 'inlet' => '', 'outlet' => '', 'connection' => '', 'power_min' => '', 'power_max' => '', 'purpose' => '', 'execution' => '', 'length' => '', 'dn' => '', 'material' => '', 'control' => '', 'hydraulic' => 'all', 'reserve_max' => '', 'availability' => '', 'sort' => 'duty', 'selected' => '', 'run' => false, 'page' => 1], $request->validate([
             'tip' => ['sometimes', Rule::in(array_keys(PumpCatalog::SELECTOR_TYPES))],
             'mode' => ['sometimes', Rule::in(['direct', 'calculate'])],
             'q' => 'nullable|numeric|gt:0|max:100000', 'h' => 'nullable|numeric|gt:0|max:10000',
@@ -54,9 +55,23 @@ class PumpSelectorController extends Controller
             'orientation' => ['nullable', Rule::in(['horizontal', 'vertical'])],
             'inlet' => 'nullable|string|max:30', 'outlet' => 'nullable|string|max:30',
             'connection' => ['nullable', Rule::in(['threaded', 'flanged'])],
-            'power_min' => 'nullable|numeric|min:0|max:100000', 'power_max' => 'nullable|numeric|min:0|max:100000|gte:power_min',
+            'purpose' => 'nullable|string|max:100', 'execution' => 'nullable|string|max:100', 'material' => 'nullable|string|max:100', 'control' => 'nullable|string|max:100',
+            'length' => 'nullable|numeric|gt:0|max:10000', 'dn' => 'nullable|numeric|gt:0|max:10000',
+            'hydraulic' => ['sometimes', Rule::in(['all', 'passes', 'verified'])], 'reserve_max' => 'nullable|numeric|min:0|max:10000',
+            'availability' => ['nullable', Rule::in(['stock'])],
+            'power_min' => 'nullable|numeric|min:0|max:100000', 'power_max' => ['nullable', 'numeric', 'min:0', 'max:100000', Rule::when(is_numeric($request->input('power_min')), 'gte:power_min')],
             'selected' => 'nullable|string|max:40', 'run' => 'sometimes|boolean', 'page' => 'sometimes|integer|min:1|max:100000',
         ]));
+        foreach (['length', 'dn'] as $field) {
+            if ($input[$field] !== '' && $input[$field] !== null) {
+                $input[$field] = (string) (float) $input[$field];
+            }
+        }
+        foreach (['purpose', 'execution', 'material', 'control'] as $field) {
+            $input[$field] = mb_strtolower(trim((string) $input[$field]));
+        }
+
+        return $input;
     }
 
     public function show(Request $request)
@@ -67,7 +82,7 @@ class PumpSelectorController extends Controller
         }
         $q = $input['q'] !== '' && $input['q'] !== null ? PumpDutyPoint::flow((float) $input['q'], $input['qunit']) : null;
         $h = $input['h'] !== '' && $input['h'] !== null ? PumpDutyPoint::head((float) $input['h'], $input['hunit']) : null;
-        $result = app(\App\Services\PumpSelectorCatalog::class)->load($input, $q, $h);
+        $result = app(PumpSelectorCatalog::class)->load($input, $q, $h);
 
         return response()->view('pages.pump-selector', ['input' => $input, 'q' => $q, 'h' => $h, ...$result])
             ->header('Cache-Control', 'private, no-store');
