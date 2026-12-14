@@ -352,7 +352,7 @@ class SyncKiperCommand extends Command
         foreach ($rows as $row) {
             $id = (int) ($row['product_id'] ?? 0);
             $this->line(sprintf('audit.kiper.row=%s:%s:%s:%d:%s:%s', Str::slug(Str::limit($row['section'], 30, '')) ?: 'section', $row['article'],
-                Str::slug($row['model'] ?: '-'), $id, $id ? (string) ($slugs[$id] ?? '') : '-', $row['match_reason']));
+                Str::slug($row['model']) ?: 'none', $id, $id ? (string) ($slugs[$id] ?? '') : '-', $row['match_reason']));
         }
     }
 

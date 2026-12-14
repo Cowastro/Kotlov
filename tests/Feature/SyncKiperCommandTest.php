@@ -57,6 +57,12 @@ class SyncKiperCommandTest extends TestCase
         $this->assertStringContainsString("audit.kiper.unlinked={$sp7->id}:sp-12-7:active:security_power:", $out);
         $this->assertStringContainsString("audit.kiper.unlinked={$spl55->id}:spl-12-55:active:security_power:-", $out);
         $this->assertStringContainsString('metric.kiper.matched=2', $out);
+        // Every audit line passes the whitelist of the server workflow (nothing else leaves the server).
+        foreach (preg_split('/\R/', trim($out)) as $line) {
+            $this->assertMatchesRegularExpression('/^(metric\.kiper\.[a-z_]+=[0-9]+'
+                .'|audit\.kiper\.row=[a-z0-9-]+:[0-9]+:[a-z0-9-]+:[0-9]+:[a-z0-9._(),-]+:[a-z_]+'
+                .'|audit\.kiper\.unlinked=[0-9]+:[a-z0-9._(),-]+:(active|hidden):[a-z_]+:[0-9-]+)$/', $line);
+        }
         $this->assertSame($linksBefore, SupplierProduct::query()->count());
         $this->assertNull(Supplier::query()->where('code', 'kiper')->first());
     }
