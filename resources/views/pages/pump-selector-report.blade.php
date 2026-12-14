@@ -1,0 +1,11 @@
+<!doctype html><html lang="ru"><head><meta charset="utf-8"><style>body{font-family:DejaVu Sans,sans-serif;font-size:12px;color:#172027}h1{font-size:23px}h2{font-size:16px}td{padding:9px;border-bottom:1px solid #ddd}table{width:100%;border-collapse:collapse}.note{background:#f4f5f6;padding:14px}small{color:#555}</style></head><body>
+<h1>KOTLOV · Лист предварительного подбора</h1><p>{{ now()->format('d.m.Y H:i') }}</p>
+@if($curve->source_kind==='synthetic')<h2>ДЕМО · синтетическая кривая, не для заказа</h2>@endif
+<h2>{{ $product->name }}</h2><p>Бренд: {{ $product->brand?->name }} · Артикул: {{ $product->sku }}<br>Исполнение: {{ $curve->version }} · {{ $curve->frequency_hz }} Гц · {{ $curve->speed_rpm }} об/мин @if($curve->impeller_mm) · Колесо: {{ $curve->impeller_mm }} мм @endif</p>
+<table><tr><td>Рабочий расход</td><td>{{ $input['q'] }} м³/ч</td></tr><tr><td>Требуемый напор</td><td>{{ $input['h'] }} м вод. ст.</td></tr><tr><td>Результат</td><td>{{ \App\Services\PumpDutyPoint::LABELS[$evaluation['status']] }}</td></tr><tr><td>Напор при Q / запас</td><td>{{ $evaluation['head']!==null?$evaluation['head'].' м / '.$evaluation['margin'].' м':'Не подтверждено' }}</td></tr></table>
+@if($evaluation['boundary'])<p>Точка у границы проверенной кривой.</p>@endif @if($evaluation['excess'])<p>Большой избыток напора: проверьте регулирование.</p>@endif
+<h2>Источник и допущения</h2><p>{{ $curve->source_url }}<br>Ревизия: {{ $curve->source_revision }} · Страница: {{ $curve->source_page }}<br>Проверено: {{ $curve->verified_at->format('d.m.Y') }}</p>
+<p>Линейная интерполяция только между парными точками Q/H. Продолжение кривой за пределы данных не выполняется. Вода: ρ = 1000 кг/м³, g = 9,80665 м/с². 1 бар = 10,19716 м вод. ст. Максимальные Q и H не считаются одновременными.</p>
+<div class="note"><strong>Монтаж и эксплуатацию необходимо сверить по паспорту:</strong> оси и размеры фланцев, крепёж, двигатель и питание, допустимое давление, температура и жидкость. Неизвестные параметры не подтверждены. Этот лист не заменяет проект и паспорт производителя.</div>
+<h2>Проверенные пары Q / H</h2><table><tr><td>Q, м³/ч</td><td>H, м</td></tr>@foreach($curve->points as $point)<tr><td>{{ $point[0] }}</td><td>{{ $point[1] }}</td></tr>@endforeach</table>
+</body></html>

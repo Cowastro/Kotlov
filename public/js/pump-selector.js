@@ -1,0 +1,65 @@
+(() => {
+    const root = document.querySelector('[data-duty-selector]');
+    if (!root) return;
+    const data = JSON.parse(document.getElementById('duty-data').textContent);
+    const find = name => root.querySelector(`[data-duty-${name}]`);
+    const node = (tag, text, parent, attrs = {}) => {
+        const el = document.createElement(tag); el.textContent = text;
+        Object.entries(attrs).forEach(([key, value]) => el.setAttribute(key, value));
+        parent.append(el); return el;
+    };
+    const svgNode = (tag, attrs, parent, text) => {
+        const el = document.createElementNS('http://www.w3.org/2000/svg', tag);
+        Object.entries(attrs).forEach(([key, value]) => el.setAttribute(key, value));
+        if (text !== undefined) el.textContent = text;
+        parent.append(el); return el;
+    };
+    const num = n => new Intl.NumberFormat('ru', { maximumFractionDigits: 3 }).format(n);
+    function select(id, updateUrl = false) {
+        const c = data.candidates.find(row => row.id === id); if (!c) return;
+        root.querySelectorAll('[data-duty-select]').forEach(button => button.setAttribute('aria-pressed', String(button.dataset.dutySelect === id)));
+        find('name').textContent = c.name;
+        find('variant').textContent = `${c.sku} · ${c.version || 'Нет проверенной версии'}${c.hz ? ` · ${c.hz} Гц · ${c.rpm} об/мин` : ''}${c.impeller ? ` · колесо ${c.impeller} мм` : ''}`;
+        const plot = find('plot'); plot.replaceChildren();
+        if (c.points.length > 1) {
+            const svg = svgNode('svg', { viewBox: '0 0 660 350', role: 'img', 'aria-label': `Кривая ${c.name}. Q — м³/ч, H — метры` }, plot);
+            const maxQ = Math.max(...c.points.map(p => p[0]), data.q || 0) * 1.08 || 1;
+            const maxH = Math.max(...c.points.map(p => p[1]), data.h || 0) * 1.15 || 1;
+            const x = v => 58 + v / maxQ * 570, y = v => 294 - v / maxH * 260;
+            for (let i = 0; i <= 5; i++) {
+                const xx = x(maxQ * i / 5), yy = y(maxH * i / 5);
+                svgNode('line', { x1: xx, x2: xx, y1: 34, y2: 294, stroke: '#e5e9ec' }, svg);
+                svgNode('line', { x1: 58, x2: 628, y1: yy, y2: yy, stroke: '#e5e9ec' }, svg);
+                svgNode('text', { x: xx, y: 316, 'text-anchor': 'middle', 'font-size': 12, fill: '#69737c' }, svg, num(maxQ * i / 5));
+                svgNode('text', { x: 49, y: yy + 4, 'text-anchor': 'end', 'font-size': 12, fill: '#69737c' }, svg, num(maxH * i / 5));
+            }
+            svgNode('text', { x: 58, y: 18, 'font-size': 13 }, svg, 'H, м');
+            svgNode('text', { x: 628, y: 343, 'text-anchor': 'end', 'font-size': 13 }, svg, 'Q, м³/ч');
+            svgNode('polyline', { points: c.points.map(p => `${x(p[0])},${y(p[1])}`).join(' '), stroke: '#243c4e', 'stroke-width': 3, fill: 'none' }, svg);
+            c.points.forEach(p => svgNode('circle', { cx: x(p[0]), cy: y(p[1]), r: 3, fill: '#243c4e' }, svg));
+            if (data.q !== null && data.h !== null) {
+                svgNode('path', { d: `M58 ${y(data.h)}H${x(data.q)}V294`, stroke: '#fa414b', 'stroke-dasharray': '4 4', fill: 'none' }, svg);
+                const dot = svgNode('circle', { cx: x(data.q), cy: y(data.h), r: 6, fill: '#fa414b', stroke: 'white', 'stroke-width': 2 }, svg);
+                svgNode('title', {}, dot, `Рабочая точка: ${num(data.q)} м³/ч; ${num(data.h)} м`);
+            }
+        } else node('p', 'Для этого артикула нет достоверной кривой на выбранной частоте. Максимумы Q/H не подтверждают рабочую точку.', plot, { class: 'duty-empty' });
+        find('result').textContent = c.head === null ? (c.status === 'outside' ? 'Рабочая точка вне диапазона. Соответствие не подтверждено.' : 'Гидравлическое соответствие не подтверждено.') : `H при Q = ${num(c.head)} м · запас ${c.margin >= 0 ? '+' : ''}${num(c.margin)} м${c.status === 'passes' ? ' · по гидравлике проходит' : ' · напора недостаточно'}`;
+        const docs = find('docs'); docs.replaceChildren();
+        node('strong', c.sku, docs);
+        if (c.source) {
+            node('p', `${c.source.synthetic ? 'ДЕМО — синтетические данные' : 'Источник кривой'} · ${c.source.revision} · ${c.source.page}`, docs);
+            if (/^https:\/\//.test(c.source.url)) node('a', 'Источник производителя ↗', docs, { href: c.source.url, target: '_blank', rel: 'noopener noreferrer' });
+        }
+        c.documents.forEach(doc => node('a', `PDF · ${doc.title} ↗`, docs, { href: doc.url, target: '_blank', rel: 'noopener noreferrer' }));
+        if (!c.documents.length) node('p', 'Разрешённые документы этого артикула и исполнения пока не загружены.', docs);
+        if (c.source && data.q !== null && data.h !== null) node('a', 'Лист расчёта · сохранить PDF', docs, { href: `/tools/pump-selector/report?${new URLSearchParams({ selected: c.id, q: data.q, h: data.h, tip: root.querySelector('[name=tip]').value, hz: c.hz })}`, target: '_blank', rel: 'noopener' });
+        node('p', 'Документы соседних артикулов и другие частоты не подставляются.', docs, { class: 'duty-hint' });
+        if (updateUrl) {
+            const url = new URL(location.href); url.searchParams.set('selected', id); history.replaceState(null, '', url);
+            if (matchMedia('(max-width: 700px)').matches) find('name').scrollIntoView({ behavior: 'smooth', block: 'start' });
+        }
+    }
+    root.querySelectorAll('[data-duty-select]').forEach(button => button.addEventListener('click', () => select(button.dataset.dutySelect, true)));
+    root.querySelectorAll('[name=mode]').forEach(radio => radio.addEventListener('change', () => { find('method').hidden = radio.value !== 'calculate'; }));
+    select(data.selected);
+})();

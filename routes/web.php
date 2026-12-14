@@ -952,6 +952,8 @@ Route::middleware('auth')->group(function () {
 });
 
 // ===== Личный кабинет =====
+Route::get('/tools/pump-selector', [\App\Http\Controllers\PumpSelectorController::class, 'show'])->name('pump-selector');
+Route::get('/tools/pump-selector/report', [\App\Http\Controllers\PumpSelectorController::class, 'report'])->middleware('throttle:20,1')->name('pump-selector.report');
 Route::get('/tools/circulation-pump-calculator', [\App\Http\Controllers\CirculationPumpCalculatorController::class, 'show'])->name('pump-calculator');
 Route::get('/tools/circulation-pump-calculator/login', [\App\Http\Controllers\CirculationPumpCalculatorController::class, 'login'])->middleware('throttle:30,1')->name('pump-calculator.login');
 Route::post('/tools/circulation-pump-calculator/selection', [\App\Http\Controllers\CirculationPumpCalculatorController::class, 'save'])->middleware(['auth', 'verified', 'throttle:30,1'])->name('pump-calculator.save');
