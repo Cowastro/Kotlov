@@ -128,9 +128,10 @@
                                                     <option value="{{ $key }}"
                                                         {{ old('delivery_type', 'courier') === $key ? 'selected' : '' }}>
                                                         {{ $method['name'] }}
-                                                        @if (isset($method['price']) && $method['price'] !== null && $method['price'] > 0)
-                                                            — {{ number_format($method['price'], 2, '.', ' ') }} BYN
-                                                        @elseif (isset($method['price']) && $method['price'] === 0)
+                                                        @php $optionCost = \App\Http\Controllers\CheckoutController::calcDelivery($key, (float) $subtotal); @endphp
+                                                        @if ($optionCost !== null && $optionCost > 0)
+                                                            — {{ number_format($optionCost, 2, '.', ' ') }} BYN
+                                                        @elseif ($optionCost === 0.0)
                                                             — Бесплатно
                                                         @endif
                                                     </option>
@@ -514,6 +515,9 @@
         if (price === null) return null;           // уточняется
         if (price === 0)    return 0;              // самовывоз
         if (freeFrom !== null && subtotal >= freeFrom) return 0;
+        (method.tiers || []).slice().sort(function (a, b) { return a.from - b.from; }).forEach(function (tier) {
+            if (subtotal >= tier.from) price = tier.price;
+        });
         return price;
     }
 

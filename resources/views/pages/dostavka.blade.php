@@ -61,11 +61,11 @@
                                 <div>
                                     <h6 class="fw-semibold mb-8">
                                         Доставка курьером по г. Минску
-                                        — {{ number_format($delivery['courier']['price'] ?? 10, 2, '.', ' ') }} BYN<sup>*</sup>
+                                        — {{ number_format($delivery['courier']['price'] ?? 20, 2, '.', ' ') }} BYN<sup>*</sup>
                                     </h6>
                                     <p class="cl-text-2 mb-4">
                                         Заказ на сумму свыше
-                                        <strong>{{ number_format($delivery['courier']['free_from'] ?? 400, 0, '.', ' ') }} BYN</strong>
+                                        <strong>{{ number_format($delivery['courier']['free_from'] ?? 500, 0, '.', ' ') }} BYN</strong>
                                         доставляется <strong class="text-primary">бесплатно</strong>.
                                     </p>
                                 </div>
@@ -81,8 +81,15 @@
                                 <div>
                                     <h6 class="fw-semibold mb-8">
                                         Транспортная компания по Беларуси
-                                        — {{ number_format($delivery['transport']['price'] ?? 60, 2, '.', ' ') }} BYN<sup>*</sup>
+                                        — {{ number_format($delivery['transport']['price'] ?? 25, 2, '.', ' ') }} BYN<sup>*</sup>
                                     </h6>
+                                    @foreach (collect($delivery['transport']['tiers'] ?? [])->sortBy('from') as $tier)
+                                        <p class="cl-text-2 mb-4">
+                                            Заказ на сумму от
+                                            <strong>{{ number_format($tier['from'], 0, '.', ' ') }} BYN</strong>
+                                            — доставка <strong>{{ number_format($tier['price'], 2, '.', ' ') }} BYN</strong>.
+                                        </p>
+                                    @endforeach
                                     <p class="cl-text-2 mb-4">
                                         Заказ на сумму свыше
                                         <strong>{{ number_format($delivery['transport']['free_from'] ?? 1000, 0, '.', ' ') }} BYN</strong>

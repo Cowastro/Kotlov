@@ -317,6 +317,13 @@ class CheckoutController extends Controller
             return 0.0;
         }
 
+        // Ступени до порога: берём цену самой старшей достигнутой ступени
+        foreach (collect($method['tiers'] ?? [])->sortBy('from') as $tier) {
+            if ($subtotal >= (float) $tier['from']) {
+                $price = $tier['price'];
+            }
+        }
+
         return (float) $price;
     }
 
