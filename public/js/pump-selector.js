@@ -2,6 +2,9 @@
     const root = document.querySelector('[data-duty-selector]');
     if (!root) return;
     const data = JSON.parse(document.getElementById('duty-data').textContent);
+    // Keep the last calculated inputs, not edits that have not been submitted.
+    const checkedInput = Object.fromEntries(new FormData(root.querySelector('.duty-input')));
+    const memory = window.PumpCheckMemory;
     const filterPanel = root.querySelector('[data-duty-filter-panel]');
     const mobile = matchMedia('(max-width: 700px)');
     if (mobile.matches) filterPanel.open = false;
@@ -53,6 +56,9 @@
     const colors = {blue:'#1f77b4',orange:'#ff7f0e',green:'#2ca02c',red:'#d62728',purple:'#9467bd',brown:'#8c564b',pink:'#e377c2',olive:'#bcbd22',cyan:'#17becf'};
     const choices = new Map();
     let activeId = null, renderedPlotWidth = 0;
+    root.querySelector('.duty-reset').addEventListener('click', () => {
+        if (activeId) memory?.clear(activeId.split('-')[0]);
+    });
     const variantName = c => {
         const speed = /скорость\s*(\d+)/iu.exec(c.version || '');
         return speed ? `Скорость ${speed[1]}` : (c.version || 'Кривая').slice(0, 50);
@@ -77,6 +83,14 @@
         if (selectedInput && updateUrl) {
             selectedInput.name = 'selected';
             selectedInput.value = c.id;
+        }
+        if (data.q !== null && data.h !== null) {
+            let rememberedSelection = selectedInput?.name ? selectedInput.value : `${c.product_id}-none`;
+            if (rememberedSelection !== `${c.product_id}-none` && !card.variants?.some(row => row.id === rememberedSelection)) {
+                rememberedSelection = `${c.product_id}-none`;
+            }
+            memory?.save(c.product_id, {...checkedInput, hz: c.hz || checkedInput.hz,
+                selected: rememberedSelection});
         }
         choices.set(c.product_id, id);
         root.querySelectorAll('[data-duty-select]').forEach(button => button.setAttribute('aria-pressed', String(Number(button.closest('[data-product-id]').dataset.productId) === c.product_id)));

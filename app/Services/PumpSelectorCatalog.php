@@ -188,6 +188,11 @@ final class PumpSelectorCatalog
             $selectedId = collect($candidates)->firstWhere('product_id', (int) $oldSelection[1])['id'] ?? $selectedId;
         }
         $selectedVariant = collect($allCandidates)->firstWhere('id', $selectedId);
+        // A replaced curve must keep the requested product, never select a neighbour silently.
+        if (! $selectedVariant && preg_match('/^(\d+)-(?:\d+|g\d+-\d+)$/', $selectedId, $previousSelection)) {
+            $selectedVariant = collect($candidates)->firstWhere('product_id', (int) $previousSelection[1]);
+            $selectedId = $selectedVariant['id'] ?? $selectedId;
+        }
         $page = (int) ($input['page'] ?? 1);
         if ($selectedId && ! request()->has('page')) {
             $index = $selectedVariant ? array_search($selectedVariant['product_id'], array_column($candidates, 'product_id'), true) : false;

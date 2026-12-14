@@ -1,0 +1,97 @@
+const {test} = require('node:test');
+const assert = require('node:assert/strict');
+const {readFileSync} = require('node:fs');
+const {join} = require('node:path');
+const vm = require('node:vm');
+const bridge = {exports: {}};
+vm.runInNewContext(readFileSync(join(__dirname, '../../public/js/pump-check-memory.js'), 'utf8'), {module: bridge, URL});
+const createMemory = bridge.exports;
+
+const origin = 'https://kotlov.by';
+const href = id => `${origin}/tools/pump-selector?tip=circulation&selected=${id}-none&hz=50&run=0`;
+const params = {tip: 'circulation', q: '100', h: '0.3', qunit: 'lmin', hunit: 'bar', hz: '60', selected: '42-g89-1'};
+function fixture() {
+    const records = new Map();
+    const storage = {getItem: key => records.get(key) ?? null, setItem: (key, value) => records.set(key, value), removeItem: key => records.delete(key)};
+    return {records, storage, memory: createMemory(storage, origin)};
+}
+
+test('reopening a pump restores the raw duty point, units, frequency and chosen speed', () => {
+    const {storage, memory} = fixture();
+    assert.equal(memory.save(42, params), true);
+    const url = new URL(createMemory(storage, origin).restore(42, href(42)));
+    for (const [key, value] of Object.entries(params)) assert.equal(url.searchParams.get(key), value);
+    assert.equal(url.searchParams.get('run'), '1');
+    assert.equal(url.searchParams.get('hydraulic'), 'all');
+    assert.equal(url.hash, '#duty-chart');
+});
+
+test('each pump retains its own point and reset only clears that pump', () => {
+    const {memory} = fixture();
+    memory.save(42, params);
+    assert.equal(memory.restore(43, href(43)), null);
+    memory.save(43, {...params, q: '6', selected: '43-none'});
+    assert.equal(new URL(memory.restore(42, href(42))).searchParams.get('q'), '100');
+    assert.equal(new URL(memory.restore(43, href(43))).searchParams.get('q'), '6');
+    memory.clear(42);
+    assert.equal(memory.restore(42, href(42)), null);
+    assert.notEqual(memory.restore(43, href(43)), null);
+});
+
+test('incomplete or invalid edits cannot overwrite the last checked point', () => {
+    const {memory} = fixture();
+    memory.save(42, params);
+    for (const invalid of [{q: ''}, {h: -1}, {q: Infinity}, {q: true}, {q: 100001}, {h: 10001}, {hz: 55}, {qunit: 'gpm'}, {selected: '43-1'}]) {
+        assert.equal(memory.save(42, {...params, ...invalid}), false);
+    }
+    assert.equal(new URL(memory.restore(42, href(42))).searchParams.get('q'), '100');
+});
+
+test('corrupt records, wrong product IDs and old versions are ignored', () => {
+    const {memory, records} = fixture();
+    for (const value of ['not-json', 'null', JSON.stringify({version: 0}), JSON.stringify({version: 1, productId: '43', params})]) {
+        records.set('kotlov:pump-check:v1:42', value);
+        assert.equal(memory.restore(42, href(42)), null);
+    }
+});
+
+test('a repurposed pump type or external destination cannot inherit a stored check', () => {
+    const {memory} = fixture();
+    memory.save(42, {...params, return_url: 'https://evil.example', price: 1});
+    assert.equal(memory.restore(42, href(42).replace('tip=circulation', 'tip=borehole')), null);
+    assert.equal(memory.restore(42, href(42).replace(origin, 'https://evil.example')), null);
+    assert.equal(memory.restore(42, `${origin}/admin/orders`), null);
+    const url = new URL(memory.restore(42, href(42)));
+    assert.equal(url.searchParams.has('return_url'), false);
+    assert.equal(url.searchParams.has('price'), false);
+});
+
+test('blocked storage and quota failures do not break ordinary checking', () => {
+    const storage = {getItem() { throw new Error('blocked'); }, setItem() { throw new Error('quota'); }, removeItem() { throw new Error('blocked'); }};
+    const memory = createMemory(storage, origin);
+    assert.equal(memory.save(42, params), false);
+    assert.equal(memory.restore(42, href(42)), null);
+    assert.doesNotThrow(() => memory.clear(42));
+    assert.equal(createMemory(undefined, origin).restore(42, href(42)), null);
+});
+
+test('a card already open picks up the latest check on click and after reset', () => {
+    const {memory} = fixture();
+    const events = {}, pageEvents = {};
+    const link = {href: href(42), addEventListener: (event, handler) => { events[event] = handler; }};
+    const panel = {dataset: {productId: '42'}, querySelector: () => link};
+    vm.runInNewContext(readFileSync(join(__dirname, '../../public/js/pump-product-memory.js'), 'utf8'), {
+        window: {PumpCheckMemory: memory, addEventListener: (event, handler) => { pageEvents[event] = handler; }},
+        document: {querySelector: () => panel}
+    });
+    assert.equal(link.href, href(42));
+    memory.save(42, params);
+    events.click();
+    assert.equal(new URL(link.href).searchParams.get('q'), '100');
+    memory.save(42, {...params, q: '120'});
+    pageEvents.pageshow();
+    assert.equal(new URL(link.href).searchParams.get('q'), '120');
+    memory.clear(42);
+    events.click();
+    assert.equal(link.href, href(42));
+});

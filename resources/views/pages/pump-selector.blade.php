@@ -55,4 +55,4 @@
     <script type="application/json" id="duty-data">{!! json_encode(['candidates'=>$candidates,'selected'=>$selected['id']??null,'q'=>$q,'h'=>$h], JSON_HEX_TAG|JSON_HEX_AMP|JSON_HEX_APOS|JSON_HEX_QUOT|JSON_UNESCAPED_UNICODE) !!}</script>
 </main>
 @endsection
-@push('scripts')<script src="{{ asset('js/pump-selector.js').'?v='.filemtime(public_path('js/pump-selector.js')) }}" defer></script>@endpush
+@push('scripts')<script src="{{ asset('js/pump-check-memory.js').'?v='.filemtime(public_path('js/pump-check-memory.js')) }}" defer></script><script src="{{ asset('js/pump-selector.js').'?v='.filemtime(public_path('js/pump-selector.js')) }}" defer></script>@endpush

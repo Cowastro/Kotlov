@@ -54,6 +54,10 @@ class PumpProductCheckTest extends TestCase
         $result = $this->get('/tools/pump-selector?'.http_build_query($params))->assertOk();
         $this->assertSame($product->id.'-'.$curve->id, $result['selected']['id']);
         $this->assertSame('insufficient', $result['selected']['status']);
+        $staleParams = array_replace($params, ['selected' => $product->id.'-g999999-2']);
+        $stale = $this->get('/tools/pump-selector?'.http_build_query($staleParams))->assertOk();
+        $this->assertSame($product->id, $stale['selected']['product_id']);
+        $this->assertSame($product->id.'-'.$curve->id, $stale['selected']['id']);
         $result->assertSee('data-duty-context="model"', false)
             ->assertSee($result['selected']['url'].'#product-purchase', false)
             ->assertSee('Вернуться к покупке')
