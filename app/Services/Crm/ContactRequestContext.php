@@ -23,12 +23,7 @@ final class ContactRequestContext
             || ! ContactRequestResource::canView($lead) || ! $this->visibleLead($lead, $actor)) {
             return $empty;
         }
-        $phone = PhoneNumber::normalize(PhoneNumber::format($lead->phone) ?? $lead->phone);
-        $validPhone = $phone && preg_match('/^\d{10,15}$/D', $phone) && $this->samePhone($lead->phone, $phone);
-        $email = filter_var(trim((string) $lead->email), FILTER_VALIDATE_EMAIL) ? mb_strtolower(trim($lead->email)) : null;
-        if (! $validPhone) {
-            $phone = null;
-        }
+        $phone = $this->phone($lead->phone);
         $result = $empty;
         $result['phone'] = $phone ? '+'.$phone : null;
         $result['display'] = $phone ? (PhoneNumber::format($lead->phone) ?? '+'.$phone) : null;
@@ -48,42 +43,87 @@ final class ContactRequestContext
                 'url' => ContactRequestResource::getUrl('view', ['record' => $row], panel: 'admin'),
             ])->all();
         }
-        if (OrderResource::canViewAny() || DealByOrderResource::canViewAny()) {
-            $orders = Order::query()->whereDoesntHave('legacyB2bOrder')->with('dealByInbox')
-                ->where(function (Builder $q) use ($lead, $phone, $email): void {
-                    $q->whereKey($lead->order_id ?: 0);
-                    if ($phone) {
-                        $q->orWhere(fn (Builder $q) => $this->matching($q, 'customer_phone', $phone));
-                    }
-                    if ($email) {
-                        $q->orWhereRaw('LOWER(TRIM(customer_email)) = ?', [$email]);
-                    }
-                })
-                ->orderByRaw('CASE WHEN id = ? THEN 0 ELSE 1 END', [$lead->order_id ?: 0])
-                ->latest('created_at')->latest('id')->lazy(100)
-                ->filter(function (Order $row) use ($lead, $phone, $email, $actor): bool {
+        $result = array_replace($result, $this->ordersForPage([$lead], $actor)[$lead->id] ?? []);
+
+        return $result;
+    }
+
+    /** One lookup for a visible page, also used by the single-card context. */
+    public function ordersForPage(iterable $records, ?User $actor): array
+    {
+        $leads = collect($records)->keyBy('id');
+        $result = $leads->map(fn () => ['orders' => [], 'orders_more' => false])->all();
+        if (! $actor?->is_active || (int) auth()->id() !== (int) $actor->id || ! $actor->isManager()
+            || (! OrderResource::canViewAny() && ! DealByOrderResource::canViewAny())) {
+            return $result;
+        }
+        $leads = $leads->filter(fn ($lead) => ContactRequestResource::canView($lead) && $this->visibleLead($lead, $actor));
+        $phones = $leads->map(fn ($lead) => $this->phone($lead->phone));
+        $emails = $leads->map(fn ($lead) => filter_var(trim((string) $lead->email), FILTER_VALIDATE_EMAIL)
+            ? mb_strtolower(trim($lead->email)) : null);
+        $ids = $leads->pluck('order_id')->filter()->unique()->values()->all();
+        if (! $ids && $phones->filter()->isEmpty() && $emails->filter()->isEmpty()) {
+            return $result;
+        }
+        $orders = Order::query()->whereDoesntHave('legacyB2bOrder')
+            ->with('dealByInbox:id,order_id')
+            ->where(function (Builder $q) use ($ids, $phones, $emails): void {
+                $q->whereIn('id', $ids);
+                if ($phones->filter()->isNotEmpty()) {
+                    $q->orWhere(fn (Builder $q) => $this->matching($q, 'customer_phone', $phones->filter()->unique()->values()->all()));
+                }
+                if ($emails->filter()->isNotEmpty()) {
+                    $q->orWhereIn(DB::raw('LOWER(TRIM(customer_email))'), $emails->filter()->unique()->values()->all());
+                }
+            })->latest('created_at')->latest('id')
+            ->get(['id', 'number', 'status', 'created_at', 'customer_phone', 'customer_email', 'manager_id', 'assigned_to', 'availability_confirmed_by']);
+        // Resolve legacy text owners once per page, using the same matching rules as Order::managerIdFor.
+        $legacyOwner = null;
+        if (! $actor->isAdmin() && $orders->contains(fn ($row) => ! $row->manager_id && filled($row->assigned_to))) {
+            $users = User::query()->get(['id', 'name', 'telegram_username']);
+            $legacyOwner = function (?string $value) use ($users): ?int {
+                $name = mb_strtolower(ltrim(trim((string) $value), '@'));
+                if ($name === '') {
+                    return null;
+                }
+
+                return $users->first(fn ($user) => mb_strtolower(ltrim((string) $user->telegram_username, '@')) === $name
+                    || mb_strtolower(trim((string) $user->name)) === $name)?->id;
+            };
+        }
+        $orders = $orders->filter(function (Order $row) use ($actor, $legacyOwner): bool {
+            $resource = $row->dealByInbox ? DealByOrderResource::class : OrderResource::class;
+
+            return $resource::canView($row) && app(OrderManagerAccess::class)->allows($actor, $row, $legacyOwner);
+        });
+        foreach ($leads as $lead) {
+            $phone = $phones[$lead->id];
+            $email = $emails[$lead->id];
+            $matches = $orders->filter(fn (Order $row) => (int) $row->id === (int) $lead->order_id
+                || ($phone && $this->samePhone($row->customer_phone, $phone))
+                || ($email && mb_strtolower(trim((string) $row->customer_email)) === $email))
+                ->sortBy(fn ($row) => (int) $row->id === (int) $lead->order_id ? 0 : 1, SORT_REGULAR)->values();
+            $result[$lead->id] = ['orders_more' => $matches->count() > 20,
+                'orders' => $matches->take(20)->map(function (Order $row) use ($lead, $phone): array {
                     $resource = $row->dealByInbox ? DealByOrderResource::class : OrderResource::class;
 
-                    return ((int) $row->id === (int) $lead->order_id || ($phone && $this->samePhone($row->customer_phone, $phone))
-                            || ($email && mb_strtolower(trim((string) $row->customer_email)) === $email))
-                        && $resource::canView($row) && app(OrderManagerAccess::class)->allows($actor, $row);
-                })->take(21)->values();
-            $result['orders_more'] = $orders->count() > 20;
-            $result['orders'] = $orders->take(20)->map(function (Order $row) use ($lead, $phone): array {
-                $resource = $row->dealByInbox ? DealByOrderResource::class : OrderResource::class;
-
-                return [
-                    'id' => $row->id, 'label' => $row->number,
-                    'date' => $row->created_at?->timezone('Europe/Minsk')->format('d.m.Y H:i'),
-                    'status' => Order::STATUSES[$row->status] ?? $row->status,
-                    'basis' => (int) $row->id === (int) $lead->order_id ? 'Привязан к обращению'
-                        : (($phone && $this->samePhone($row->customer_phone, $phone)) ? 'Совпадение по телефону' : 'Совпадение по email'),
-                    'url' => $resource::getUrl('view', ['record' => $row], panel: 'admin'),
-                ];
-            })->all();
+                    return ['id' => $row->id, 'label' => $row->number,
+                        'date' => $row->created_at?->timezone('Europe/Minsk')->format('d.m.Y H:i'),
+                        'status' => Order::STATUSES[$row->status] ?? $row->status,
+                        'basis' => (int) $row->id === (int) $lead->order_id ? 'Привязан к обращению'
+                            : (($phone && $this->samePhone($row->customer_phone, $phone)) ? 'Совпадение по телефону' : 'Совпадение по email'),
+                        'url' => $resource::getUrl('view', ['record' => $row], panel: 'admin')];
+                })->all()];
         }
 
         return $result;
+    }
+
+    private function phone(?string $value): ?string
+    {
+        $phone = PhoneNumber::normalize(PhoneNumber::format($value) ?? $value);
+
+        return $phone && preg_match('/^\d{10,15}$/D', $phone) && $this->samePhone($value, $phone) ? $phone : null;
     }
 
     public function linkedOrderUrl(ContactRequest $lead, ?User $actor): ?string
@@ -110,7 +150,7 @@ final class ContactRequestContext
             && PhoneNumber::normalize(PhoneNumber::format($value) ?? $value) === $phone;
     }
 
-    private function matching(Builder $query, string $column, string $phone): Builder
+    private function matching(Builder $query, string $column, string|array $phone): Builder
     {
         // Full-number variants from telephony lookup; bound values, no LIKE/suffix match.
         $expression = $query->getQuery()->getGrammar()->wrap($column);
@@ -118,9 +158,12 @@ final class ContactRequestContext
             $expression = "REPLACE({$expression}, '".str_replace("'", "''", $separator)."', '')";
         }
 
-        $variants = PhoneNumber::databaseVariants($phone);
-        if (str_starts_with($phone, '375') && strlen($phone) === 12) {
-            $variants[] = '0'.substr($phone, 3);
+        $variants = [];
+        foreach ((array) $phone as $number) {
+            $variants = [...$variants, ...PhoneNumber::databaseVariants($number)];
+            if (str_starts_with($number, '375') && strlen($number) === 12) {
+                $variants[] = '0'.substr($number, 3);
+            }
         }
 
         return $query->whereIn(DB::raw($expression), $variants);
