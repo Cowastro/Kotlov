@@ -150,6 +150,9 @@
                                 <i class="icon {{ $isWishlisted ? 'icon-Heart' : 'icon-heart' }}" aria-hidden="true"></i>
                             </a>
                         </div>
+                        @if ($pumpProductCheck ?? null)
+                            @include('partials.pump-product-check')
+                        @endif
                     </div>
                 </div>
 
@@ -416,10 +419,6 @@
                                     <p class="product-infor-desc cl-text-2 mb-12">
                                         {!! $product->short_description !!}
                                     </p>
-                                @endif
-
-                                @if ($pumpProductCheck ?? null)
-                                    @include('partials.pump-product-check')
                                 @endif
 
                                 @if ($verifiedGasMeter)
