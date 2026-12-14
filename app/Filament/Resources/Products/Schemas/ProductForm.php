@@ -417,6 +417,26 @@ class ProductForm
                                 // ── Характеристики ────────────────────────────────────────────
                             ]),
 
+                        Tab::make('Размеры и графики')
+                            ->icon('heroicon-o-chart-bar')
+                            ->schema([
+                                Placeholder::make('pump_graph_sync_status')
+                                    ->label('Подбор насосов')
+                                    ->content(fn (?Product $record): string => app(\App\Services\PumpGraphSync::class)->adminStatus($record)),
+                                Repeater::make('drawings')
+                                    ->label('Текущие файлы')
+                                    ->helperText('Последний график Q–H используется в подборе. Новый график заменяет прежний; размерные чертежи не участвуют в расчёте. В названии графика укажите «График Q–H».')
+                                    ->schema([
+                                        TextInput::make('label')->label('Название')->required()->maxLength(200),
+                                        TextInput::make('url')->label('Ссылка на файл')->required()->maxLength(2048),
+                                    ])->columns(2)->defaultItems(0)->addActionLabel('Добавить ссылку'),
+                                FileUpload::make('new_pump_graphs')
+                                    ->label('Загрузить новый график')
+                                    ->helperText('Файл добавится после сохранения. Распознаются читаемые шкалы Q в м³/ч и H в метрах; неподдерживаемые изображения останутся на проверке.')
+                                    ->disk('public')->directory('pump-graphs')->multiple()->maxFiles(3)->maxSize(20480)
+                                    ->acceptedFileTypes(['image/png', 'image/jpeg', 'image/webp']),
+                            ]),
+
                         Tab::make('Характеристики')
                             ->icon('heroicon-o-adjustments-horizontal')
                             ->schema([
