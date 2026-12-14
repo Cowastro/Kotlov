@@ -100,6 +100,30 @@ class SyncKiperCommandTest extends TestCase
         $this->assertSame('out_of_stock', $battery->stock_status);
     }
 
+    public function test_retail_goes_on_cards_without_another_supplier_and_battery_rows_without_a_card_stay_as_offers(): void
+    {
+        $spl100 = $this->card('Аккумуляторная батарея (АКБ) для ИБП 100А/h (Security Power SPL 12-100)', 'spl-12-100');
+        $spl100->forceFill(['requires_price_confirmation' => true])->save();
+        $spl65 = $this->card('Аккумуляторная батарея (АКБ) для ИБП 65А/h (Security Power SPL 12-65)', 'spl-12-65');
+        $other = Supplier::query()->create(['code' => 'other-akb', 'name' => 'Другой', 'is_active' => true]);
+        SupplierProduct::query()->create(['supplier_id' => $other->id, 'product_id' => $spl65->id, 'supplier_article' => 'X1', 'supplier_article_normalized' => 'X1',
+            'price_byn' => 250, 'in_stock' => true, 'stock_status' => 'in_stock', 'match_status' => 'matched', 'last_stock_synced_at' => now(), 'last_synced_at' => now()]);
+
+        $this->artisan('supplier:sync-kiper', ['--file' => $this->file, '--apply' => true, '--sync-retail-prices' => true])
+            ->expectsOutputToContain('metric.kiper.retail_updated=1')
+            ->expectsOutputToContain('metric.kiper.retail_kept_other_supplier=1')
+            ->assertSuccessful();
+
+        $this->assertSame(456.0, (float) $spl100->fresh()->price);
+        $this->assertFalse((bool) $spl100->fresh()->requires_price_confirmation);
+        $this->assertSame(100.0, (float) $spl65->fresh()->price);
+        // SP 12-7 (battery section, no card): kept as an offer for supplier:kiper-create; the household Mirex cells are not.
+        $offer = SupplierProduct::query()->where('supplier_article_normalized', '7460')->firstOrFail();
+        $this->assertNull($offer->product_id);
+        $this->assertSame(29.16, (float) $offer->price_byn);
+        $this->assertFalse(SupplierProduct::query()->where('supplier_article_normalized', '90001')->exists());
+    }
+
     private function card(string $name, string $slug, ?string $brand = null): Product
     {
         $brandId = $brand ? Brand::query()->firstOrCreate(['slug' => \Illuminate\Support\Str::slug($brand)], ['name' => $brand, 'is_active' => true])->id : null;
@@ -122,6 +146,7 @@ class SyncKiperCommandTest extends TestCase
             $sheet->fromArray(['', $item[0], $item[1], ' ', '-', $item[2], $item[3], $item[4], $item[5], 'https://www.kiper.by/catalog/x/'.$item[0].'/'], null, 'A'.$r++);
         }
         // The command refuses a price with fewer than 100 rows (a broken download).
+        $sheet->setCellValue('A'.$r++, 'Элементы питания');
         for ($i = 0; $i < 100; $i++) {
             $sheet->fromArray(['', (string) (90000 + $i), 'Элемент питания Mirex LR'.$i, ' ', '-', 1, 0.9, 0.8, '***', ''], null, 'A'.$r++);
         }
