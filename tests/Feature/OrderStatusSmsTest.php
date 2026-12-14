@@ -3,9 +3,12 @@
 namespace Tests\Feature;
 
 use App\Filament\Resources\Orders\Pages\ViewOrder;
+use App\Mail\OrderStatusUpdatedMail;
+use App\Models\IntegrationSource;
 use App\Models\Order;
 use App\Models\User;
 use App\Services\Integrations\OneCBridge\OneCOrderStages;
+use App\Services\Orders\OrderStatusSmsNotifier;
 use App\Services\Orders\OrderWorkflow;
 use Filament\Facades\Filament;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -45,7 +48,7 @@ class OrderStatusSmsTest extends TestCase
             'state' => 'accepted', 'created_at' => now(), 'updated_at' => now()]);
         Http::fake(['*checkSMS*' => Http::response(['sms_id' => '44146369', 'sent' => true, 'delivered' => true])]);
         $before = DB::table('order_status_sms')->count();
-        $notifier = app(\App\Services\Orders\OrderStatusSmsNotifier::class);
+        $notifier = app(OrderStatusSmsNotifier::class);
         $this->assertSame('Доставлено', $notifier->checkDelivery($order));
         $this->assertSame('delivered', $order->statusSms()->where('sms_id', '44146369')->value('state'));
         $this->assertSame('Доставлено', $notifier->checkDelivery($order));
@@ -58,12 +61,12 @@ class OrderStatusSmsTest extends TestCase
         $order = $this->order(['delivery_type' => 'pickup']);
         $order->forceFill(['status' => 'shipped', 'onec_order_number' => 'МПУТ-000900',
             'onec_order_guid' => '11111111-1111-1111-1111-111111111111', 'onec_state' => 'Закрыт']);
-        app(\App\Services\Orders\OrderStatusSmsNotifier::class)->record($order, 'shipped', 'pickup-test');
+        app(OrderStatusSmsNotifier::class)->record($order, 'shipped', 'pickup-test');
         $message = DB::table('order_status_sms')->where('event_key', 'pickup-test')->value('message');
         $this->assertStringContainsString('МПУТ-000900', $message);
         $this->assertStringContainsString('Ждём вас в рабочее время', $message);
         $this->assertStringContainsString(config('shop.delivery_methods.pickup.address'), $message);
-        $mail = new \App\Mail\OrderStatusUpdatedMail($order);
+        $mail = new OrderStatusUpdatedMail($order);
         $this->assertSame('Готов к самовывозу', $order->customerStatusLabel());
         $this->assertSame($order->pickupReadyMessage(), $mail->statusDetails['message']);
         Http::assertNothingSent();
@@ -72,7 +75,7 @@ class OrderStatusSmsTest extends TestCase
     public function test_order_lifecycle_sends_the_buyer_each_status_and_includes_the_tracking_number_on_handover(): void
     {
         // This scenario exercises the standalone workflow, without export to 1C.
-        \App\Models\IntegrationSource::query()->where('code', 'onec')->update(['is_active' => false]);
+        IntegrationSource::query()->where('code', 'onec')->update(['is_active' => false]);
 
         $sent = [];
         Http::fake([
@@ -108,7 +111,7 @@ class OrderStatusSmsTest extends TestCase
             'KOTLOV: ORD-2026-0010 проверяем наличие.',
             'KOTLOV: Заказ ORD-2026-0010 принят. Дату отправки и детали уточнит менеджер.',
             'KOTLOV: ORD-2026-0010 передан в доставку. Трек BY080027046773.',
-            'KOTLOV: ORD-2026-0010 отменён.',
+            'KOTLOV: Заказ ORD-2026-0010 отменён.',
         ], $sent);
         $this->assertDatabaseHas('order_status_sms', [
             'order_id' => $order->id, 'order_status' => 'cancelled',
@@ -120,7 +123,39 @@ class OrderStatusSmsTest extends TestCase
         Livewire::test(ViewOrder::class, ['record' => $order->getRouteKey()])
             ->assertSee('СМС покупателю')
             ->assertSee('Принято SMS.BY')
-            ->assertSee('KOTLOV: ORD-2026-0010 отменён.');
+            ->assertSee('KOTLOV: Заказ ORD-2026-0010 отменён.');
+    }
+
+    public function test_out_of_stock_closure_sends_the_public_reason_once_without_the_manager_note(): void
+    {
+        Http::fake([self::SMS_URL => Http::response(['sms_id' => 'stock-cancellation'])]);
+        $order = $this->order();
+        $note = 'Внутренний комментарий менеджера';
+        $expected = 'KOTLOV: Заказ ORD-2026-0010 отменён: товара нет в наличии.';
+
+        $this->assertTrue($order->markIrrelevant($note, 'out_of_stock'));
+        $this->assertSame('Нет в наличии: '.$note, $order->fresh()->archive_reason);
+        $this->assertSame($expected, $order->statusSms()->where('order_status', 'cancelled')->sole()->message);
+        Http::assertNothingSent();
+
+        $this->assertFalse($order->fresh()->markIrrelevant($note, 'out_of_stock'));
+        $this->artisan('orders:send-status-sms')->assertSuccessful();
+        $this->artisan('orders:send-status-sms')->assertSuccessful();
+
+        Http::assertSentCount(1);
+        Http::assertSent(fn (Request $request): bool => $request['message'] === $expected);
+    }
+
+    public function test_stock_words_in_an_internal_comment_do_not_select_the_public_template(): void
+    {
+        $other = $this->order();
+        $this->assertTrue($other->markIrrelevant('Нет в наличии: внутренний текст', 'other'));
+        $this->assertSame('KOTLOV: Заказ ORD-2026-0010 отменён.', $other->statusSms()->where('order_status', 'cancelled')->sole()->message);
+
+        $unstructured = $this->order(['number' => 'ORD-2026-0011']);
+        $this->assertTrue($unstructured->transitionTo('cancelled', 'Нет в наличии'));
+        $this->assertSame('KOTLOV: Заказ ORD-2026-0011 отменён.', $unstructured->statusSms()->where('order_status', 'cancelled')->sole()->message);
+        Http::assertNothingSent();
     }
 
     public function test_a_manually_created_order_in_processing_gets_one_acceptance_sms_and_pickup_uses_its_own_text(): void
@@ -236,7 +271,7 @@ class OrderStatusSmsTest extends TestCase
         $order = $this->order(['planned_delivery_date' => '2026-12-08', 'fulfillment_customer_note' => 'Докупить у поставщика в понедельник']);
         $order->items()->create(['product_name' => 'Счётчик', 'quantity' => 2, 'price' => 100,
             'fulfillment_availability_status' => 'awaiting_supply', 'fulfillment_expected_date' => '2026-12-07']);
-        $notifier = app(\App\Services\Orders\OrderStatusSmsNotifier::class);
+        $notifier = app(OrderStatusSmsNotifier::class);
         $notifier->record($order, 'confirmed', 'estimate');
         $notifier->record($order, 'confirmed', 'estimate');
         $this->assertSame('KOTLOV: Заказ ORD-2026-0010 принят. Ориентировочная отправка — 08.12. Детали уточнит менеджер.',
@@ -252,7 +287,7 @@ class OrderStatusSmsTest extends TestCase
             $order->items()->create(['product_name' => 'Счётчик', 'quantity' => 2, 'price' => 100,
                 'fulfillment_availability_status' => 'awaiting_supply', 'fulfillment_expected_date' => '2026-12-07']);
             $this->assertSame('KOTLOV: Заказ '.$order->number.' принят. Дату отправки и детали уточнит менеджер.',
-                app(\App\Services\Orders\OrderStatusSmsNotifier::class)->confirmationMessage($order));
+                app(OrderStatusSmsNotifier::class)->confirmationMessage($order));
         }
         Http::assertNothingSent();
     }
@@ -261,7 +296,7 @@ class OrderStatusSmsTest extends TestCase
     {
         $order = $this->order(['delivery_type' => 'pickup', 'planned_delivery_date' => today()->addDays(2)]);
         $this->assertSame('KOTLOV: Заказ ORD-2026-0010 принят. О готовности к самовывозу сообщим дополнительно.',
-            app(\App\Services\Orders\OrderStatusSmsNotifier::class)->confirmationMessage($order));
+            app(OrderStatusSmsNotifier::class)->confirmationMessage($order));
         Http::assertNothingSent();
     }
 

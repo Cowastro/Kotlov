@@ -32,6 +32,10 @@ final class DealByStatusSmsPolicy
                 && $inbox->remote_created_at->gte($from) && $inbox->remote_created_at->lte(now())
                 && $inbox->processed_at?->gte($from) === true;
         }
+        if ($eventKey === OrderStatusSmsNotifier::CANCELLATION_REASON_EVENT) {
+            // A new explicit confirmation; never an automatic replay of old history.
+            return $status === 'cancelled' && $order->status === 'cancelled';
+        }
         if ($eventKey === 'customer-review') {
             // Reviews are generated only after an eligible new delivered event.
             return $status === 'customer_review' && $queuedAt !== null;
