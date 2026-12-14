@@ -49,6 +49,7 @@ class SyncKiperCommand extends Command
     /** Brand family => spellings in the price and in the catalogue. */
     public const BRAND_FAMILIES = [
         'security_power' => ['security power', 'securitypower'],
+        'g_energy' => ['g-energy', 'g energy', 'genergy'],
         'csb' => ['csb'],
         'kiper' => ['kiper', 'кипер'],
         'mirex' => ['mirex'],
