@@ -11,6 +11,14 @@
     @else
         <p class="pump-check__description">Задайте нужные расход и напор и сравните насосы по рабочей точке. Для этой модели расчётной кривой пока нет.</p>
     @endif
+    <script type="application/json" data-pump-evidence>@json($pumpProductCheck['evidence'] ?? [])</script>
+    <div class="pump-check__cta">
+        <div class="pump-check__last" data-pump-last-result hidden aria-live="polite">
+            <span class="pump-check__last-caption">Последняя проверка</span>
+            <span class="pump-check__last-point" data-pump-last-point></span>
+            <span class="pump-check__last-status" data-pump-last-status></span>
+        </div>
     <a class="pump-check__action" href="{{ $pumpProductCheck['url'] }}" aria-label="{{ $pumpProductCheck['ready'] ? 'Проверить рабочую точку' : ($pumpProductCheck['has_graph'] ? 'Открыть график и подбор' : 'Подобрать по расходу и напору') }}"><span class="pump-check__action-full">{{ $pumpProductCheck['ready'] ? 'Проверить рабочую точку' : ($pumpProductCheck['has_graph'] ? 'Открыть график и подбор' : 'Подобрать по расходу и напору') }}</span><span class="pump-check__action-mobile" aria-hidden="true">{{ $pumpProductCheck['ready'] ? 'Проверить' : ($pumpProductCheck['has_graph'] ? 'График' : 'Подобрать') }}</span><span class="pump-check__arrow" aria-hidden="true">→</span></a>
+    </div>
     <a class="pump-check__help" href="{{ $pumpProductCheck['help_url'] }}">{{ $pumpProductCheck['help_label'] }} <span aria-hidden="true">↗</span></a>
 </aside>

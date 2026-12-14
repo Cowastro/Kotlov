@@ -231,10 +231,11 @@ final class PumpSelectorCatalog
             $candidate['points'] = $curve?->points ?? $line['points'] ?? [];
             $candidate['documents'] = $curve?->publicDocuments() ?? [];
             $candidate['curve_color'] = $line['color'] ?? 'blue';
+            $candidate['evidence_key'] = PumpCheckEvidence::key($product, $curve, $graph, $line, (int) $input['hz']);
             $candidate['source'] = $curve ? ['url' => $curve->source_url, 'revision' => $curve->source_revision, 'page' => $curve->source_page, 'synthetic' => $curve->source_kind === 'synthetic', 'digitization' => $curve->digitization]
                 : ($graph ? ['url' => url($graph->source_url), 'revision' => 'SHA256:'.$graph->source_sha256, 'page' => 'Размеры и графики', 'synthetic' => false, 'catalogue' => true,
                     'note' => 'Расчёт по изображению карточки. Частоту, скорость и исполнение необходимо сверить по паспорту. Пунктирные продолжения не используются.'] : null);
-            $candidate['variants'] = $groups->get($candidate['product_id'])->map(function ($row) use ($pool) {
+            $candidate['variants'] = $groups->get($candidate['product_id'])->map(function ($row) use ($pool, $product, $input) {
                 $variant = $pool[$row['id']];
                 $curve = $variant['curve'];
                 $graph = $variant['graph'];
@@ -242,6 +243,7 @@ final class PumpSelectorCatalog
 
                 return [...collect($row)->only(['id', 'product_id', 'version', 'hz', 'rpm', 'impeller', 'installation', 'status', 'graph_status', 'catalogue_graph', 'head', 'margin', 'uncertainty', 'uncertain', 'boundary', 'excess', 'status_label'])->all(),
                     'points' => $curve?->points ?? $line['points'] ?? [], 'curve_color' => $line['color'] ?? 'blue', 'documents' => $curve?->publicDocuments() ?? [],
+                    'evidence_key' => PumpCheckEvidence::key($product, $curve, $graph, $line, (int) $input['hz']),
                     'source' => $curve ? ['url' => $curve->source_url, 'revision' => $curve->source_revision, 'page' => $curve->source_page, 'synthetic' => $curve->source_kind === 'synthetic', 'digitization' => $curve->digitization]
                         : ($graph ? ['url' => url($graph->source_url), 'revision' => 'SHA256:'.$graph->source_sha256, 'page' => 'Размеры и графики', 'synthetic' => false, 'catalogue' => true,
                             'note' => 'Расчёт по изображению карточки. Частоту, скорость и исполнение необходимо сверить по паспорту. Пунктирные продолжения не используются.'] : null)];
