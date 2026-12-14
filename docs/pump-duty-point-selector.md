@@ -84,3 +84,9 @@ Browser verified: desktop 1440 px and mobile 390×844, no horizontal overflow; m
 3. Permission-checked ZIP assembly for exact-SKU documents; no ZIP claim in v1. Industrial system calculation only once required hydraulic inputs and validated methods are agreed.
 
 No deployment or merge is part of this task.
+
+## Release publications
+
+The companion migration prepares an unpublished, undated announcement `novyy-podbor-nasosov-qh-kotlov` in the existing “Новости KOTLOV” category. It does not publish on migration, overwrite an existing article or delete editorial history on rollback. At release, open “Контент → Новости и статьи”, review the draft, enable “Опубликовано” and set the actual publication date after the selector is available.
+
+The knowledge guide `/baza-znaniy/podbor-nasosa-po-rabochey-tochke` follows the existing static knowledge-base architecture. Its card is included in knowledge-base search and tags, and it ships together with the selector code. Both materials link to the new tool and existing heating calculator and explicitly explain missing curves and mounting checks. No announcements are sent and no production posts are changed by this branch.

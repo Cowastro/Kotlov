@@ -580,6 +580,7 @@ Route::get(KnowledgeBase::URL, fn (Request $request) => view('pages.knowledge-ba
     'categories' => KnowledgeBase::categories(),
     'tags' => KnowledgeBase::tags(),
 ]))->name('knowledge-base');
+Route::view('/baza-znaniy/podbor-nasosa-po-rabochey-tochke', 'pages.knowledge-base-pump-selector')->name('knowledge-base.pump-selector');
 Route::get(GasMeterSelectionGuide::PAGE_URL, function () {
     $products = Product::query()
         ->active()
