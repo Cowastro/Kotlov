@@ -1,4 +1,4 @@
-<aside class="pump-check" aria-labelledby="pump-check-title" data-pump-product-check>
+<aside class="pump-check" aria-labelledby="pump-check-title" data-pump-product-check data-product-id="{{ $product->id }}">
     <div class="pump-check__header">
         <svg class="pump-check__icon" viewBox="0 0 40 40" fill="none" aria-hidden="true"><path d="M8 5v27h27M4 10l4-5 4 5m18 18 5 4-5 4" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/><circle cx="23" cy="17" r="6" stroke="currentColor" stroke-width="1.7"/><path d="M23 7v5m0 10v5M13 17h5m10 0h5" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg>
         <div><p class="pump-check__eyebrow">Инженерный подбор KOTLOV</p><h2 id="pump-check-title">{{ $pumpProductCheck['ready'] ? 'Хватит ли напора для вашей системы?' : 'Выберите насос под вашу систему' }}</h2></div>

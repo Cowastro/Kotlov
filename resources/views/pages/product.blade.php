@@ -1687,6 +1687,10 @@
 @endpush
 
 @push('scripts')
+@if($pumpProductCheck ?? null)
+<script src="{{ asset('js/pump-check-memory.js').'?v='.filemtime(public_path('js/pump-check-memory.js')) }}" defer></script>
+<script src="{{ asset('js/pump-product-memory.js').'?v='.filemtime(public_path('js/pump-product-memory.js')) }}" defer></script>
+@endif
 <script>
 document.addEventListener('DOMContentLoaded', function () {
     document.querySelectorAll('[data-open-product-tab]').forEach(function (link) {
