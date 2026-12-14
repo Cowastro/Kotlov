@@ -7,7 +7,6 @@ use App\Jobs\GenerateSupportChatAiReply;
 use App\Models\ContactRequest;
 use App\Models\SupportChatSetting;
 use App\Models\SupportConversation;
-use App\Services\Crm\ContactRequestContext;
 use App\Services\LeadInbox;
 use App\Services\SupportChatAutoResponder;
 use Illuminate\Contracts\View\View;
@@ -202,7 +201,6 @@ class ContactRequestDialog extends Component
 
         return view('livewire.contact-request-dialog', [
             'lead' => $lead,
-            'context' => app(ContactRequestContext::class)->inspect($lead, auth()->user()),
             'chat' => $chat,
             'aiStatus' => $aiStatus,
             'history' => $messages->simplePaginate(30, page: $this->historyPage),

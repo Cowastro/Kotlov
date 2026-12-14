@@ -3,8 +3,10 @@
 namespace Tests\Feature;
 
 use App\Filament\Resources\ContactRequests\Pages\ViewContactRequest;
+use App\Livewire\ContactRequestContextPanel;
 use App\Livewire\ContactRequestDialog;
 use App\Models\ContactRequest;
+use App\Models\DealByOrderInbox;
 use App\Models\Order;
 use App\Models\User;
 use App\Services\Crm\ContactRequestContext;
@@ -35,7 +37,12 @@ class ContactRequestContextTest extends TestCase
 
     private function lead(?string $phone = '+375 (29) 000-00-11', array $extra = []): ContactRequest
     {
-        return ContactRequest::create($extra + ['name' => 'Synthetic contact', 'phone' => $phone, 'message' => 'Test', 'source' => 'quick_callback', 'status' => 'new']);
+        $lead = ContactRequest::create($extra + ['name' => 'Synthetic contact', 'phone' => $phone, 'message' => 'Test', 'source' => 'quick_callback', 'status' => 'new']);
+        if (isset($extra['order_id'])) {
+            $lead->forceFill(['order_id' => $extra['order_id']])->save();
+        }
+
+        return $lead;
     }
 
     private function order(string $number, string $phone, array $extra = []): Order
@@ -147,5 +154,68 @@ class ContactRequestContextTest extends TestCase
         $result = app(ContactRequestContext::class)->inspect($lead, $actor);
         $this->assertSame([], $result['dialogs']);
         $this->assertSame([], $result['orders']);
+    }
+
+    public function test_explicit_order_without_contacts_is_shown_and_email_candidates_are_not_linked(): void
+    {
+        $actor = $this->actor();
+        $linked = $this->order('SYNTH-EXPLICIT', '+375291111111');
+        $lead = $this->lead(null, ['order_id' => $linked->id]);
+        $result = app(ContactRequestContext::class)->inspect($lead, $actor);
+        $this->assertSame([$linked->id], array_column($result['orders'], 'id'));
+        $this->assertSame('Привязан к обращению', $result['orders'][0]['basis']);
+        Livewire::test(ViewContactRequest::class, ['record' => $lead->id])->assertSee('SYNTH-EXPLICIT');
+        $emailOrder = $this->order('SYNTH-EMAIL', '+375292222222', ['customer_email' => 'Buyer@Example.test']);
+        $this->order('SYNTH-WRONG-EMAIL', '+375293333333', ['customer_email' => 'buyer+other@example.test']);
+        $lead->update(['email' => ' buyer@example.test ']);
+        $result = app(ContactRequestContext::class)->inspect($lead->fresh(), $actor);
+        $this->assertSame([$linked->id, $emailOrder->id], array_column($result['orders'], 'id'));
+        $this->assertSame('Совпадение по email', $result['orders'][1]['basis']);
+        $this->assertSame($linked->id, $lead->fresh()->order_id);
+    }
+
+    public function test_deal_by_uses_its_own_card_and_explicit_phone_match_is_not_duplicated(): void
+    {
+        $actor = $this->actor();
+        $order = $this->order('DBY-SYNTH', '8 (029) 000-00-11');
+        DealByOrderInbox::create(['remote_order_id' => 'synthetic-context', 'order_id' => $order->id,
+            'first_seen_at' => now(), 'last_seen_at' => now(), 'payload_hash' => hash('sha256', 'demo'), 'payload' => []]);
+        $lead = $this->lead('+375290000011', ['order_id' => $order->id]);
+        $result = app(ContactRequestContext::class)->inspect($lead, $actor);
+        $this->assertCount(1, $result['orders']);
+        $this->assertStringContainsString('/admin/deal-by-orders/'.$order->id, $result['orders'][0]['url']);
+        $this->assertSame('Привязан к обращению', $result['orders'][0]['basis']);
+        Livewire::test(ViewContactRequest::class, ['record' => $lead->id])
+            ->assertSee($result['orders'][0]['url'], false)
+            ->assertDontSee('/admin/orders/'.$order->id.'"', false);
+    }
+
+    public function test_parent_chat_poll_does_not_repeat_orders_lookup_and_panel_refresh_finds_new_order(): void
+    {
+        $this->actor();
+        $lead = $this->lead('+375290000011', ['external_source' => 'telegram_bot', 'external_id' => 'synthetic-poll']);
+        $dialog = Livewire::test(ContactRequestDialog::class, ['contactRequestId' => $lead->id]);
+        $queries = [];
+        DB::listen(function ($event) use (&$queries) {
+            if (str_contains($event->sql, 'orders')) {
+                $queries[] = $event->sql;
+            }
+        });
+        $dialog->call('$refresh');
+        $this->assertSame([], $queries);
+        $this->order('SYNTH-NEW-ORDER', '+375290000011');
+        Livewire::test(ContactRequestContextPanel::class, ['contactRequestId' => $lead->id])
+            ->assertSee('SYNTH-NEW-ORDER')->assertSee('Обновить связи')->call('$refresh')->assertSee('SYNTH-NEW-ORDER');
+    }
+
+    public function test_national_phone_format_matches_full_number_without_suffix_search(): void
+    {
+        $actor = $this->actor();
+        $lead = $this->lead('0290000011');
+        $order = $this->order('SYNTH-NATIONAL', '+375290000011');
+        $this->order('SYNTH-SUFFIX-OTHER', '+375440000011');
+        $result = app(ContactRequestContext::class)->inspect($lead, $actor);
+        $this->assertSame('+375290000011', $result['phone']);
+        $this->assertSame([$order->id], array_column($result['orders'], 'id'));
     }
 }

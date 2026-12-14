@@ -9,7 +9,7 @@
         .lead-dialog-draft:focus { outline: 2px solid #d97706; outline-offset: 2px; }
     </style>
 
-    @include('filament.contact-requests.phone-context', ['context' => $context])
+    @include('filament.contact-requests.phone-context')
 
     <div class="flex flex-wrap items-center justify-between gap-2">
         <div class="flex flex-wrap items-center gap-2">
