@@ -43,6 +43,7 @@ class PumpReviewedCurvesTest extends TestCase
         $this->assertNull($candidates['KOTLOV-004011']['head']);
         $this->assertSame(62.7, $candidates['KOTLOV-024598']['head']);
         $this->assertSame('100590581', $candidates['KOTLOV-026712']['source']['digitization']['manufacturer_article']);
+        $this->assertSame('KOTLOV-004011', $this->get('/tools/pump-selector?tip=monoblock&q=18&h=62&selected=16289-none')->assertOk()['selected']['sku']);
         foreach ($candidates as $candidate) {
             $this->assertStringContainsString('/tsirkulyatsionnyie/', $candidate['url']);
             $this->assertGreaterThan(0, $candidate['uncertainty']);
@@ -84,8 +85,9 @@ class PumpReviewedCurvesTest extends TestCase
         $curve = new PumpPerformanceCurve;
         $curve->forceFill(['product_id' => $copy->id, 'identity_hash' => PumpPerformanceCurve::identity($copy), 'brand' => $manifest['brand'], 'article' => $copy->sku, 'version' => $manifest['version'], 'frequency_hz' => 50, 'speed_rpm' => 3000, 'points' => $manifest['points'], 'source_url' => $manifest['source_url'], 'source_revision' => $manifest['source_revision'], 'source_page' => $manifest['source_page'], 'source_kind' => 'manufacturer', 'verified_at' => now(), 'pump_type' => 'monoblock'])->save();
         $response = $this->get('/tools/pump-selector?tip=monoblock&q=18&h=62')->assertOk();
-        $this->assertTrue($response['limited']);
-        $this->assertCount(600, $response['candidates']);
+        $this->assertFalse($response['limited']);
+        $this->assertSame(602, $response['total']);
+        $this->assertCount(60, $response['candidates']);
         $this->assertSame('AFTER-CAP', $response['selected']['sku']);
     }
 }

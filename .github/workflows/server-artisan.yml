@@ -1404,6 +1404,9 @@ jobs:
           if [[ "$TASK" == "audit-pump-graphs" ]]; then
             grep -E '^pump_graph_(products|images)=[0-9]+$' "$detail_log" || true
           fi
+          if [[ "${ARTISAN_ARGV[0]:-}" == "pumps:import-catalog-graphs" ]]; then
+            grep -E '^catalog_graphs_(validated|ready|review|applied)=[0-9]+$' "$detail_log" || true
+          fi
           if [[ "${ARTISAN_ARGV[0]:-}" == "pumps:import-curves" ]]; then
             grep -E '^curves_(validated|applied)=[0-9]+$' "$detail_log" || true
           fi

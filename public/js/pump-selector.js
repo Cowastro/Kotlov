@@ -23,7 +23,7 @@
         const c = data.candidates.find(row => row.id === id); if (!c) return;
         root.querySelectorAll('[data-duty-select]').forEach(button => button.setAttribute('aria-pressed', String(button.dataset.dutySelect === id)));
         find('name').textContent = c.name;
-        find('variant').textContent = `${c.sku} · ${c.version || 'Материалы карточки товара'}${c.hz ? ` · ${c.hz} Гц · ${c.rpm} об/мин` : ''}${c.impeller ? ` · колесо ${c.impeller} мм` : ''}`;
+        find('variant').textContent = `${c.sku} · ${c.version || 'Материалы карточки товара'}${c.hz ? ` · ${c.hz} Гц` : (c.catalogue_graph ? ' · частота не подтверждена' : '')}${c.rpm ? ` · ${c.rpm} об/мин` : ''}${c.impeller ? ` · колесо ${c.impeller} мм` : ''}`;
         const plot = find('plot'); plot.replaceChildren();
         if (c.points.length > 1) {
             const svg = svgNode('svg', { viewBox: '0 0 660 350', role: 'img', 'aria-label': `Кривая ${c.name}. Q — м³/ч, H — метры` }, plot);
@@ -39,7 +39,7 @@
             }
             svgNode('text', { x: 58, y: 18, 'font-size': 13 }, svg, 'H, м');
             svgNode('text', { x: 628, y: 343, 'text-anchor': 'end', 'font-size': 13 }, svg, 'Q, м³/ч');
-            svgNode('polyline', { points: c.points.map(p => `${x(p[0])},${y(p[1])}`).join(' '), stroke: '#243c4e', 'stroke-width': 3, fill: 'none' }, svg);
+            svgNode('polyline', { points: c.points.map(p => `${x(p[0])},${y(p[1])}`).join(' '), stroke: ({blue:'#1f77b4',orange:'#ff7f0e',green:'#2ca02c',red:'#d62728',purple:'#9467bd',brown:'#8c564b',pink:'#e377c2',olive:'#bcbd22',cyan:'#17becf'}[c.curve_color] || '#243c4e'), 'stroke-width': 3, fill: 'none' }, svg);
             if (data.q !== null && data.h !== null) {
                 svgNode('path', { d: `M58 ${y(data.h)}H${x(data.q)}V294`, stroke: '#fa414b', 'stroke-dasharray': '4 4', fill: 'none' }, svg);
                 const dot = svgNode('circle', { cx: x(data.q), cy: y(data.h), r: 6, 'data-duty-point': '', fill: '#fa414b', stroke: 'white', 'stroke-width': 2 }, svg);
@@ -56,11 +56,12 @@
             node('figcaption', 'График из вкладки «Размеры и графики». Открыть в полном размере ↗', figure);
             node('p', 'График загружен как изображение. Числовые точки для расчёта Q–H ещё не подключены; исполнение и частоту необходимо сверить. Рабочая точка на изображение не наносится.', plot, { class: 'duty-hint' });
         } else node('p', 'Для этого артикула пока нет числовых данных Q–H для расчёта на выбранной частоте. Максимумы Q/H не подтверждают рабочую точку.', plot, { class: 'duty-empty' });
-        find('result').textContent = c.head === null ? (c.status === 'outside' ? 'Рабочая точка вне диапазона. Соответствие не подтверждено.' : 'Гидравлическое соответствие не подтверждено.') : `H при Q ${c.uncertainty ? '≈' : '='} ${num(c.head)} м · запас ${c.margin >= 0 ? '+' : ''}${num(c.margin)} м · ${c.uncertain ? 'в пределах точности графика — требуется проверка' : (c.status === 'passes' ? 'по гидравлике проходит' : 'напора недостаточно')}${c.uncertainty ? ` · точность чтения ±${num(c.uncertainty)} м` : ''}`;
+        find('result').textContent = c.head === null ? (c.status === 'outside' ? 'Рабочая точка вне диапазона. Соответствие не подтверждено.' : 'Гидравлическое соответствие не подтверждено.') : `H при Q ${c.uncertainty ? '≈' : '='} ${num(c.head)} м · запас ${c.margin >= 0 ? '+' : ''}${num(c.margin)} м · ${c.uncertain ? 'в пределах точности графика — требуется проверка' : (c.catalogue_graph ? (c.graph_status === 'passes' ? 'по изображению есть запас — исполнение сверить' : 'по изображению напора недостаточно') : (c.status === 'passes' ? 'по гидравлике проходит' : 'напора недостаточно'))}${c.uncertainty ? ` · точность чтения ±${num(c.uncertainty)} м` : ''}`;
         const docs = find('docs'); docs.replaceChildren();
         node('strong', c.sku, docs);
         if (c.source) {
             node('p', `${c.source.synthetic ? 'ДЕМО — синтетические данные' : 'Источник кривой'} · ${c.source.page}`, docs);
+            if (c.source.catalogue) node('p', c.source.note, docs, {class: 'duty-hint'});
             if (c.source.digitization) {
                 node('p', `Оцифровано по графику · артикул производителя ${c.source.digitization.manufacturer_article} · точность чтения ±${num(c.uncertainty)} м. Это точность чтения, не допуск насоса.`, docs, { class: 'duty-hint' });
                 const method = node('details', '', docs);
@@ -70,7 +71,7 @@
             const revision = node('details', '', docs);
             node('summary', 'Ревизия источника', revision);
             node('small', c.source.revision, revision, { style: 'overflow-wrap:anywhere' });
-            if (/^https:\/\//.test(c.source.url)) node('a', 'Источник производителя ↗', docs, { href: c.source.url, target: '_blank', rel: 'noopener noreferrer' });
+            if (/^https:\/\//.test(c.source.url)) node('a', c.source.catalogue ? 'Исходный график ↗' : 'Источник производителя ↗', docs, { href: c.source.url, target: '_blank', rel: 'noopener noreferrer' });
         }
         c.documents.forEach(doc => node('a', `PDF · ${doc.title} ↗`, docs, { href: doc.url, target: '_blank', rel: 'noopener noreferrer' }));
         const materials = c.catalog_materials || { drawings: [], documents: [] };
@@ -88,8 +89,8 @@
             node('a', 'Открыть карточку товара ↗', docs, { href: c.url, target: '_blank', rel: 'noopener noreferrer' });
         }
         if (!c.documents.length && !materials.documents.length && !materials.drawings.length) node('p', 'Документы и графики в карточке этого товара пока не загружены.', docs);
-        if (c.source && data.q !== null && data.h !== null) node('a', 'Лист расчёта · сохранить PDF', docs, { href: `/tools/pump-selector/report?${new URLSearchParams({ selected: c.id, q: data.q, h: data.h, tip: root.querySelector('[name=tip]').value, hz: c.hz })}`, target: '_blank', rel: 'noopener' });
-        node('p', 'Числовая кривая проверяется отдельно для артикула, исполнения и частоты.', docs, { class: 'duty-hint' });
+        if (c.source && data.q !== null && data.h !== null) node('a', 'Лист расчёта · сохранить PDF', docs, { href: `/tools/pump-selector/report?${new URLSearchParams({ selected: c.id, q: data.q, h: data.h, tip: root.querySelector('[name=tip]').value, hz: c.hz || root.querySelector('[name=hz]').value })}`, target: '_blank', rel: 'noopener' });
+        node('p', c.source?.catalogue ? 'Изображение привязано к этой карточке; применимость к частоте и исполнению проверяется по паспорту.' : 'Числовая кривая проверяется отдельно для артикула, исполнения и частоты.', docs, { class: 'duty-hint' });
         if (updateUrl) {
             const url = new URL(location.href); url.searchParams.set('selected', id); history.replaceState(null, '', url);
             if (matchMedia('(max-width: 700px)').matches) find('name').scrollIntoView({ behavior: 'smooth', block: 'start' });

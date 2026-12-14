@@ -347,3 +347,7 @@
 .duty-docs h3 { font-size: 14px; margin: 20px 0 8px; }
 .duty-docs .duty-drawing-link { display: flex; align-items: center; gap: 10px; }
 .duty-drawing-link img { width: 48px; height: 48px; object-fit: contain; flex: none; background: #f7f8f9; border-radius: 6px; }
+
+.duty-pagination { display:flex; align-items:center; justify-content:space-between; gap:16px; flex-wrap:wrap; padding:20px 0; font-size:14px; }
+.duty-pagination a { border:1px solid #e0e5ea; border-radius:8px; padding:8px 14px; color:#172027; }
+.duty-pagination span { color:#69737c; }

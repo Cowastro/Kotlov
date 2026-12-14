@@ -23,6 +23,7 @@ class PumpCatalog extends SpecificationCatalog
         'drainage' => ['Дренажные', ['drenajnyie']],
         'stations' => ['Насосные станции', ['nasosnyie-stantsii']],
         'surface' => ['Поверхностные', ['poverhnostnyie']],
+        'sewage' => ['Канализационные сухой установки', ['kanalizatsionnye-nasosy-sukhoy-ustanovki']],
     ];
 
     public const NAMES = [
