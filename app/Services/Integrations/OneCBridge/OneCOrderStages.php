@@ -12,7 +12,8 @@ use Illuminate\Support\Facades\DB;
  * обеспечению» / «К выполнению» is «В исполнении». A closed order completes the deal. Only forward, never a cancelled one.
  * The customer hears of every move of an order the manager confirmed on the site. An order 1C already has in work
  * that was never confirmed on the site (an old one, agreed with the customer outside the site) moves silently.
- * A 1C order closed with every line cancelled is not a delivery: the manager gets a note instead.
+ * A closed pickup with all lines cancelled and a current zero shipment closes silently as cancelled.
+ * Uncertain closure is left for the manager with a note, never treated as successful delivery.
  */
 class OneCOrderStages
 {
@@ -53,9 +54,36 @@ class OneCOrderStages
         return DB::transaction(fn () => $this->applyLocked(Order::query()->lockForUpdate()->findOrFail($order->id), $allLinesCancelled, $upTo));
     }
 
+    private function canCloseCancelledPickup(Order $order): bool
+    {
+        return $order->delivery_type === 'pickup'
+            && filled($order->onec_order_guid) && $order->onec_posted && ! $order->onec_deleted
+            && $order->onec_doc_status === 'Закрыт' && $order->onec_state === 'Закрыт'
+            && $order->onec_checked_at && $order->onec_paid_checked_at
+            && $order->onec_paid_checked_at->gte($order->onec_checked_at)
+            && $order->onec_shipped_percent !== null && (float) $order->onec_shipped_percent === 0.0
+            && in_array($order->status, ['new', 'checking', 'confirmed', 'processing', 'shipped'], true)
+            && ! $order->archived_at && blank($order->carrier_stage)
+            && ! $order->dealByInbox()->exists();
+    }
+
     private function applyLocked(Order $order, bool $allLinesCancelled, ?string $upTo): ?string
     {
         $order->refresh();
+        // A closed pickup with every line cancelled is a refusal, not a receipt.
+        // Require the current register's explicit zero: missing or older shipping facts
+        // must never turn accounting closure into a customer-facing conclusion.
+        if ($allLinesCancelled && $this->canCloseCancelledPickup($order)) {
+            $order->quietStatus = true;
+            try {
+                $order->transitionTo('cancelled', 'По 1С: заказ '.$order->onec_order_number
+                    .' закрыт без выдачи — все строки отменены, отгрузка 0%. Клиенту не сообщали.');
+            } finally {
+                $order->quietStatus = false;
+            }
+
+            return 'cancelled';
+        }
         if ($allLinesCancelled && $order->onec_doc_status === 'Закрыт' && $order->status !== 'cancelled'
             && ! $order->managerComments()->where('body', 'like', '%закрыт в 1С без отгрузки%')->exists()) {
             $order->managerComments()->create(['author_name' => 'Мост 1С',

@@ -41,11 +41,11 @@
                 @include('filament.resources.orders.finshop-badge', ['order' => $order])
             </a>
         @endif
-        @unless ($isAttention)
+        @unless ($isAttention || $order->status === 'cancelled')
             <span>{{ $currentIndex + 1 }} / {{ count($stages) }}</span>
         @endunless
     </div>
-    @unless ($isAttention)
+    @unless ($isAttention || $order->status === 'cancelled')
     <div class="order-deal__track" aria-label="Этапы сделки"
         style="display:grid;grid-template-columns:repeat(6,minmax(0,1fr));width:100%;gap:4px;">
         @foreach ($stages as $key => $label)
@@ -218,7 +218,7 @@
             <span title="Ответственный менеджер">{{ $order->manager?->name ?: ($order->assigned_to ?: 'Без ответственного') }}</span>
             <span class="order-deal__fulfillment-status">{{ \App\Models\Order::STATUSES[$order->status] ?? $order->status }}</span>
         @endif
-        @unless ($isAttention)
+        @unless ($isAttention || $order->status === 'cancelled')
             <span title="Позиции с зафиксированным решением менеджера; остаток поставщика показывается отдельно">Проверено менеджером {{ $order->items->whereNotNull('fulfillment_confirmed_at')->count() }}/{{ $order->items->count() }}</span>
         @endunless
         @if ($isTable)
@@ -231,7 +231,7 @@
     @if (! $isTable && $order->deal_stage_changed_at)
         <div class="order-deal__changed">Последняя отметка менеджера {{ $order->deal_stage_changed_at->timezone('Europe/Minsk')->format('d.m.Y H:i') }}. Все изменения — в истории этапов и действий.</div>
     @endif
-    @unless ($isAttention)
+    @unless ($isAttention || $order->status === 'cancelled')
         @include('filament.resources.orders.review-status', ['order' => $order])
     @endunless
 </section>
