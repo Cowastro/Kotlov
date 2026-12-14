@@ -1,4 +1,5 @@
 @php
+    $cardName = trim(preg_replace('/\s+/u',' ',preg_replace('/\b(?:(?:циркуляционный|скважинный|поверхностный|дренажный|многоступенчатый|консольный|моноблочный)\s+насос|насос\s+(?:циркуляционный|скважинный|поверхностный|дренажный)|насос)\b/iu','',$candidate['name']))) ?: $candidate['name'];
     $speed = preg_match('/скорость\s*(\d+)/iu', $candidate['version'] ?? '', $speedMatch) ? 'Скорость '.$speedMatch[1] : null;
     $fit = $candidate['excess'] ? 'Большой запас' : ($candidate['uncertain'] ? 'Проверить точку' : ($candidate['boundary'] ? 'У границы кривой' : (($candidate['status']==='passes' || ($candidate['graph_status']??null)==='passes') ? ($candidate['catalogue_graph']??false ? 'По графику' : 'По паспорту') : ($candidate['status']==='insufficient' ? 'Не хватает H' : ($candidate['status']==='outside' ? 'Вне кривой' : 'Нет данных Q–H')))));
     $shortSpecs = [];
@@ -13,7 +14,7 @@
     <button type="button" class="duty-select" data-duty-select="{{ $candidate['id'] }}" aria-pressed="{{ ($selected['id']??'')===$candidate['id']?'true':'false' }}">
         <span class="duty-card-top">
             <img src="{{ $candidate['image'] }}" alt="" width="44" height="44" loading="lazy">
-            <span class="duty-card-name"><strong title="{{ $candidate['name'] }}">{{ $candidate['name'] }}</strong><small>{{ $candidate['sku'] }}<span data-card-version>{{ $speed ? ' · '.$speed : '' }}</span></small></span>
+            <span class="duty-card-name"><strong title="{{ $candidate['name'] }}">{{ $cardName }}</strong><small>{{ $candidate['sku'] }}<span data-card-version>{{ $speed ? ' · '.$speed : '' }}</span></small></span>
             <span class="duty-offer"><strong>{{ $candidate['price']!==null?number_format($candidate['price'],2,',',' ').' BYN':'Цена по запросу' }}</strong><small class="{{ $candidate['available']?'is-available':'' }}" title="{{ $candidate['stock'] }}">{{ $candidate['stock'] }}</small></span>
         </span>
         <span class="duty-mini-specs">{{ implode(' · ',array_slice(array_unique($shortSpecs),0,3)) }}</span>
