@@ -26,7 +26,7 @@ return new class extends Migration
             $table->unsignedSmallInteger('sort')->default(0);
             $table->string('note', 255)->nullable();
             $table->timestamps();
-            $table->index(['city_id', 'category_id', 'is_active']);
+            $table->index(['city_id', 'category_id', 'is_active'], 'installer_placements_lookup');
         });
 
         Schema::create('installer_placement_events', function (Blueprint $table) {
@@ -36,7 +36,7 @@ return new class extends Migration
             $table->unsignedBigInteger('product_id')->nullable();
             $table->unsignedBigInteger('install_request_id')->nullable();
             $table->timestamp('created_at')->useCurrent();
-            $table->index(['installer_placement_id', 'event', 'created_at']);
+            $table->index(['installer_placement_id', 'event', 'created_at'], 'installer_placement_events_lookup');
         });
 
         Schema::table('install_requests', function (Blueprint $table) {
