@@ -34,7 +34,8 @@
         const state = !evidence ? 'unknown' : result.uncertain === true ? 'uncertain'
             : passes ? (result.excess === true ? 'excess' : result.boundary === true ? 'boundary' : 'passes')
                 : result.status === 'insufficient' ? 'insufficient' : result.status === 'outside' ? 'outside' : 'unknown';
-        return {selection: result.id, evidence, state};
+        return {selection: result.id, evidence, state,
+            margin: typeof result.margin === 'number' && Number.isFinite(result.margin) ? result.margin : null};
     }
     const pointKey = params => JSON.stringify([params.q, params.h, params.qunit, params.hunit, params.hz]);
     function read(id, href) {
@@ -91,7 +92,19 @@
             const point = `${format(params.q)} ${params.qunit === 'lmin' ? 'л/мин' : 'м³/ч'} · ${format(params.h)} ${params.hunit === 'bar' ? 'бар' : 'м'}`;
             const speed = state !== 'stale' && result?.evidence && speeds && typeof speeds === 'object'
                 ? speeds[`${result.selection}:${params.hz}`] : null;
-            return {point, state, label: labels[state], speed: typeof speed === 'string' ? speed : null};
+            let label = labels[state];
+            const margin = result?.margin;
+            if (typeof margin === 'number' && Number.isFinite(margin)) {
+                const amount = new Intl.NumberFormat('ru', Math.abs(margin) > 0 && Math.abs(margin) < 0.1
+                    ? {maximumSignificantDigits: 2} : {maximumFractionDigits: 1}).format(Math.abs(margin));
+                const signed = `${margin > 0 ? '+' : margin < 0 ? '−' : ''}${amount} м`;
+                if (state === 'passes' && margin >= 0) label = `Хватает · запас ${signed}`;
+                else if (state === 'insufficient' && margin < 0) label = `Не хватает ${amount} м`;
+                else if (state === 'uncertain') label = `Уточнить · разница ${signed}`;
+                else if (state === 'excess' && margin >= 0) label = `Большой запас ${signed}`;
+                else if (state === 'boundary' && margin >= 0) label = `Край графика · запас ${signed}`;
+            }
+            return {point, state, label, speed: typeof speed === 'string' ? speed : null};
         },
         clear(id) {
             if (!validId(id)) return;
