@@ -201,7 +201,31 @@ class Product extends Model
             return 'Поставка до '.$days.' рабочих дней';
         }
 
+        // The supplier's own «под заказ» (e.g. the BANIA stock workbook) is said as it is.
+        if ($status === self::AVAILABILITY_CHECK && $this->isSupplierPreorderOnly()) {
+            return 'Под заказ';
+        }
+
         return $status === self::AVAILABILITY_CHECK ? 'Доступно к заказу' : 'Нет в наличии';
+    }
+
+    /**
+     * BANIA's stock workbook says «Под заказ» for this card, freshly (a retail-only row has no stock check),
+     * and no price hold or manual stock is on. Other suppliers' «preorder» keeps its own wording.
+     */
+    private function isSupplierPreorderOnly(): bool
+    {
+        if ($this->requires_price_confirmation || $this->manual_stock_management) {
+            return false;
+        }
+        $links = $this->relationLoaded('supplierProducts')
+            ? $this->supplierProducts
+            : $this->supplierProducts()->with('supplier:id,code,is_active')->get();
+
+        return $links->contains(fn (SupplierProduct $link): bool => $link->supplier?->is_active === true
+            && $link->supplier?->code === 'bania'
+            && $link->stock_status === 'preorder'
+            && $link->last_stock_synced_at?->gte(now()->subHours(SupplierProduct::STALE_AFTER_HOURS)) === true);
     }
 
     private function supplierDeliveryDays(): ?int

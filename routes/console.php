@@ -194,6 +194,16 @@ Schedule::command('supplier:sync-bania-pricelist --apply --sync-retail-prices --
     ->runInBackground()
     ->appendOutputTo(storage_path('logs/bania-pricelist-sync.log'));
 
+// BANIA: «Наличие товара (без фото)» в папке обновляется каждые ~15 минут. Здесь — только закупка и наличие
+// («Под заказ» → «Под заказ» на сайте), без розничного файла; ничего не пишет, если строки прайса не менялись.
+// Розничные цены остаются за суточным запуском выше; одновременно BANIA пишет только один запуск (общая блокировка).
+Schedule::command('supplier:sync-bania-pricelist --apply --stock-only --if-changed --folder-url=https://drive.google.com/drive/folders/108zmF6VlM-AWiRgXaMK9BFFqgz2iAdNG')
+    ->cron('5,20,35,50 * * * *')
+    ->timezone($supplierSyncTimezone)
+    ->withoutOverlapping(60)
+    ->runInBackground()
+    ->appendOutputTo(storage_path('logs/bania-stock-sync.log'));
+
 // RN-Profi: обновляем цены и наличие кусками по вкладкам Google Sheet.
 // Только уже связанные товары; создание карточек и обогащение источников запускаем отдельно.
 Schedule::command('supplier:sync-rn-profi-chunks --apply --sync-retail-prices --only-linked')

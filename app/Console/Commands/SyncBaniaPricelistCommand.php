@@ -7,6 +7,7 @@ use App\Models\SupplierProduct;
 use App\Models\SupplierReviewDecision;
 use App\Services\Integrations\BaniaOfferFreshness;
 use Illuminate\Console\Command;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 use PhpOffice\PhpSpreadsheet\IOFactory;
@@ -31,7 +32,9 @@ class SyncBaniaPricelistCommand extends Command
         {--unlink-mismatched=* : Card ids: take BANIA rows of another model off them (with --apply), revoking their approvals}
         {--relink-own-model=* : Card ids: link the free BANIA row of the very model of each card (with --apply)}
         {--attach-retail-only=* : CARD_ID:BANIA_ARTICLE — a retail-only BANIA row for a card the price lists miss (with --apply)}
-        {--suggest-retail=* : Card ids: list the BANIA retail row of the own model of each card}';
+        {--suggest-retail=* : Card ids: list the BANIA retail row of the own model of each card}
+        {--stock-only : Only the stock workbook: supplier cost and presence, no retail file and no products.price changes (the 15-minute run)}
+        {--if-changed : With --apply: skip when the stock rows equal the last applied ones and that application is recent}';
 
     protected $description = 'Sync BANIA supplier cost/stock and optionally catalogue RRP from the named Drive workbooks.';
 
@@ -50,6 +53,15 @@ class SyncBaniaPricelistCommand extends Command
     private const CACHE_PATH = 'supplier-cache/bania-pricelist.xlsx';
 
     private const RETAIL_CACHE_PATH = 'supplier-cache/bania-retail-pricelist.xlsx';
+
+    /** Only one run writes BANIA offers at a time: the 15-minute stock run and the daily full run share it. */
+    private const APPLY_LOCK = 'supplier:sync-bania-pricelist:apply';
+
+    /** Fingerprint of the last applied stock rows: {hash, at}. */
+    private const APPLIED_STOCK_KEY = 'supplier:sync-bania-pricelist:applied-stock';
+
+    /** An unchanged row is re-confirmed at least this often, well inside the 24 h presence and 48 h hold windows. */
+    private const RECONFIRM_AFTER_HOURS = 6;
 
     private const PRODUCTION_BRANDS = [
         'Везувий',
@@ -170,6 +182,39 @@ class SyncBaniaPricelistCommand extends Command
             return $this->unlinkMismatched((int) $supplier->id, array_map('intval', (array) $this->option('unlink-mismatched')), ! $dryRun);
         }
 
+        $stockOnly = (bool) $this->option('stock-only');
+        if ($stockOnly) {
+            // Retail prices come only from the daily run with the retail workbook.
+            $syncRetailPrices = false;
+        }
+
+        $lock = $dryRun ? null : Cache::lock(self::APPLY_LOCK, 2 * 3600);
+        // The frequent stock run yields to a run in progress; the daily full run waits for it, so its retail step is never lost.
+        if ($lock && ! ($stockOnly ? $lock->get() : $this->blockForLock($lock))) {
+            $this->warn('Another BANIA price-list run is applying; skipped.');
+            $this->line('metric.bania_sync.skipped_locked=1');
+
+            return $stockOnly ? self::SUCCESS : self::FAILURE;
+        }
+
+        try {
+            return $this->syncFromPriceLists($supplier, $dryRun, $stockOnly, $syncRetailPrices, $repairSupplierArticles, $createMissingProducts, $limit);
+        } finally {
+            $lock?->release();
+        }
+    }
+
+    private function blockForLock($lock): bool
+    {
+        try {
+            return (bool) $lock->block(15 * 60);
+        } catch (\Illuminate\Contracts\Cache\LockTimeoutException) {
+            return false;
+        }
+    }
+
+    private function syncFromPriceLists(object $supplier, bool $dryRun, bool $stockOnly, bool $syncRetailPrices, bool $repairSupplierArticles, bool $createMissingProducts, ?int $limit): int
+    {
         if (! $dryRun && ! $limit && ! $this->option('relink-own-model') && ! $this->option('suggest-retail')) {
             $held = app(BaniaOfferFreshness::class)->quarantine((int) $supplier->id);
             $this->line('BANIA stale offers requiring confirmation: '.$held);
@@ -200,9 +245,17 @@ class SyncBaniaPricelistCommand extends Command
             return self::FAILURE;
         }
 
+        $stockFingerprint = $this->stockFingerprint($rows);
+        if ($this->option('if-changed') && ! $dryRun && ($reason = $this->unchangedStockReason($stockFingerprint)) !== null) {
+            $this->line('metric.bania_sync.unchanged_file=1');
+            $this->info('Skipped: '.$reason);
+
+            return self::SUCCESS;
+        }
+
         $retailIndexes = ['article' => [], 'rows' => []];
         try {
-            $retailFile = $this->resolveRetailPriceFile();
+            $retailFile = $stockOnly ? null : $this->resolveRetailPriceFile();
             if ($retailFile && file_exists($retailFile)) {
                 $retailRows = $this->readRetailRows($retailFile);
                 $retailIndexes = $this->buildRetailIndexes($retailRows);
@@ -212,6 +265,8 @@ class SyncBaniaPricelistCommand extends Command
                 }
             } elseif ($syncRetailPrices) {
                 throw new \RuntimeException('Retail price file is missing.');
+            } elseif ($stockOnly) {
+                $this->line('Stock-only run: the retail workbook is not read and products.price is not changed.');
             }
         } catch (\Throwable $e) {
             $this->warn('Retail price list was not loaded: '.$e->getMessage());
@@ -249,6 +304,8 @@ class SyncBaniaPricelistCommand extends Command
             'unchanged' => 0,
             'manual_review' => 0,
             'cost_above_retail' => 0,
+            'cost_above_retail_stock_closed' => 0,
+            'recently_confirmed_skipped' => 0,
             'skipped_unrelated' => 0,
             'skipped_empty_price' => 0,
             'errors' => 0,
@@ -376,6 +433,17 @@ class SyncBaniaPricelistCommand extends Command
                     ]);
                     $this->addManualRow($row, $reviewMatch);
                     $this->addReportRow($row, $reviewMatch, 'cost_above_retail');
+                    // The price needs a person, but «под заказ»/«нет» is safe to show at once; «в наличии» is not.
+                    if (! $this->isAvailableStock($row['stock_status'])
+                        && ((bool) $supplierProduct->in_stock || (string) $supplierProduct->stock_status !== $row['stock_status'])) {
+                        $stats['cost_above_retail_stock_closed']++;
+                        if (! $dryRun) {
+                            $this->closeSupplierStock($supplierProduct, $row, $now);
+                            if ($supplierProduct->product_id) {
+                                $this->refreshProductAvailability((int) $supplierProduct->product_id, $now);
+                            }
+                        }
+                    }
 
                     continue;
                 }
@@ -401,6 +469,14 @@ class SyncBaniaPricelistCommand extends Command
                 }
                 if (! $changed) {
                     if (! $syncRetailPrices || ! $retailChanged) {
+                        if ($stockOnly && $this->recentlyConfirmed($supplierProduct, $now)) {
+                            // Same cost and presence, checked a short while ago: no write every 15 minutes.
+                            $stats['recently_confirmed_skipped']++;
+                            $stats['unchanged']++;
+                            $this->addReportRow($row, $match, 'unchanged');
+
+                            continue;
+                        }
                         if (! $dryRun) {
                             $this->updateSupplierProduct($supplierProduct, $row, $newInStock, $now, $repairArticle);
                             if ($syncRetailPrices && $retailMatch && ! $suspiciousRetailJump && $this->retailRowFitsCard($supplierProduct, $retailMatch)) {
@@ -572,7 +648,58 @@ class SyncBaniaPricelistCommand extends Command
             ? 'products.price may be updated only from the BANIA retail price list. The wholesale price-list column "OPT with VAT" remains supplier purchase cost.'
             : 'products.price was not updated. Use --sync-retail-prices to apply confirmed BANIA retail price-list values.');
 
+        foreach (['price_rows', 'matched', 'updated', 'unchanged', 'cost_above_retail_stock_closed', 'recently_confirmed_skipped', 'errors'] as $key) {
+            $this->line("metric.bania_sync.{$key}={$stats[$key]}");
+        }
+
+        if (! $dryRun && ! $limit && $stats['errors'] === 0) {
+            Cache::forever(self::APPLIED_STOCK_KEY, ['hash' => $stockFingerprint, 'at' => now()->toIso8601String()]);
+        }
+
         return $stats['errors'] > 0 ? self::FAILURE : self::SUCCESS;
+    }
+
+    /** What the stock run applies — not the export bytes, which Google may rebuild for the same data. */
+    private function stockFingerprint(array $rows): string
+    {
+        return hash('sha256', json_encode(array_map(
+            fn (array $row): array => [$row['name'], $row['article'], $row['price'], $row['stock_text']],
+            $rows
+        ), JSON_UNESCAPED_UNICODE));
+    }
+
+    private function unchangedStockReason(string $fingerprint): ?string
+    {
+        $applied = Cache::get(self::APPLIED_STOCK_KEY);
+        if (! is_array($applied) || ($applied['hash'] ?? null) !== $fingerprint || empty($applied['at'])) {
+            return null;
+        }
+        $at = \Illuminate\Support\Carbon::parse($applied['at']);
+        if ($at->lt(now()->subHours(self::RECONFIRM_AFTER_HOURS))) {
+            return null;
+        }
+
+        return 'the stock rows are the same as applied at '.$at->timezone('Europe/Minsk')->format('d.m.Y H:i');
+    }
+
+    private function recentlyConfirmed(object $supplierProduct, $now): bool
+    {
+        $at = $supplierProduct->last_stock_synced_at ?? null;
+
+        return $at !== null && \Illuminate\Support\Carbon::parse($at)->gte($now->copy()->subHours(self::RECONFIRM_AFTER_HOURS));
+    }
+
+    /** Presence only: the supplier cost and the cost observation date stay as they were. */
+    private function closeSupplierStock(object $supplierProduct, array $row, $now): void
+    {
+        DB::table('supplier_products')->where('id', $supplierProduct->id)->update([
+            'in_stock' => false,
+            'stock_quantity' => 0,
+            'stock_status' => $row['stock_status'],
+            'stock_text' => $row['stock_text'] !== '' ? $row['stock_text'] : null,
+            'last_stock_synced_at' => $now,
+            'updated_at' => $now,
+        ]);
     }
 
     private function resolvePriceFile(): ?string
@@ -941,6 +1068,7 @@ class SyncBaniaPricelistCommand extends Command
                 'sp.stock_quantity',
                 'sp.stock_status',
                 'sp.stock_text',
+                'sp.last_stock_synced_at',
                 'sp.raw',
                 'p.sku as catalog_product_sku',
                 'p.name as product_name',
