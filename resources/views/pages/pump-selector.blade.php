@@ -18,8 +18,11 @@
         <div class="duty-pair duty-quantities"><label>Расход Q<span class="duty-inline-unit"><input name="q" type="number" step="any" min="0.000001" required value="{{ old('q',$input['q']) }}" placeholder="18"><select name="qunit" aria-label="Единицы расхода"><option value="m3h" @selected($input['qunit']==='m3h')>м³/ч</option><option value="lmin" @selected($input['qunit']==='lmin')>л/мин</option></select></span></label><label>Напор H<span class="duty-inline-unit"><input name="h" type="number" step="any" min="0.000001" required value="{{ old('h',$input['h']) }}" placeholder="62"><select name="hunit" aria-label="Единицы напора"><option value="m" @selected($input['hunit']==='m')>м</option><option value="bar" @selected($input['hunit']==='bar')>бар</option></select></span></label></div>
         <p class="duty-hint">1 бар ≈ 10,197 м воды · ρ = 1000 кг/м³. Для другой жидкости нужен отдельный расчёт.</p>
         <details class="duty-filter-panel" data-duty-filter-panel open><summary>Фильтры и исполнение</summary><div class="duty-filter-grid">
-            @foreach(\App\Services\PumpSelectorFilters::LABELS as $field=>$label)
+            @foreach(\App\Services\PumpSelectorFilters::fields($input['tip']) as $field=>$label)
             <label>{{ $label }}<select name="{{ $field }}"><option value="">Любое</option>@foreach($facets[$field] as $value=>$name)<option value="{{ $value }}" @selected((string)$input[$field]===(string)$value)>{{ $name }}</option>@endforeach @if(!empty($input[$field]) && !array_key_exists($input[$field],$facets[$field]))<option value="{{ $input[$field] }}" selected>{{ $input[$field] }} · нет данных</option>@endif</select></label>
+            @endforeach
+            @foreach(\App\Services\PumpSelectorFilters::numericFields($input['tip']) as $field=>[$label])
+            <label>{{ $label }}<input name="{{ $field }}" type="number" min="0.000001" step="any" value="{{ $input[$field] }}" placeholder="Без ограничения"></label>
             @endforeach
             <label>Питание<select name="voltage"><option value="">Любое</option>@foreach(['220'=>'1~ 220 В','380'=>'3~ 380 В','three220'=>'3~ 220 В'] as $value=>$label)<option value="{{ $value }}" @selected($input['voltage']===$value)>{{ $label }}</option>@endforeach</select></label>
             <label>Бренд<select name="brand"><option value="">Все бренды</option>@foreach($brands as $brand)<option @selected($input['brand']===$brand)>{{ $brand }}</option>@endforeach @if($input['brand'] && !in_array($input['brand'],$brands,true))<option selected>{{ $input['brand'] }}</option>@endif</select></label>
@@ -30,10 +33,10 @@
             <label>Сортировка<select name="sort"><option value="duty" @selected($input['sort']==='duty')>По рабочей точке</option><option value="price" @selected($input['sort']==='price')>По цене</option><option value="stock" @selected($input['sort']==='stock')>Сначала в наличии</option></select></label>
         </div></details>
         <input type="hidden" name="hydraulic" value="{{ $input['hydraulic']==='verified'?'verified':'passes' }}"><label class="duty-brand-toggle"><input type="checkbox" name="hydraulic" value="all" data-duty-show-all @checked($input['hydraulic']==='all')> Показать все</label>
-        <input type="hidden" name="include_imp" value="0"><label class="duty-brand-toggle"><input type="checkbox" name="include_imp" value="1" @checked($input['include_imp'])> Показывать IMP PUMPS</label>
+        @if(in_array('IMP PUMPS',$brands,true))<input type="hidden" name="include_imp" value="0"><label class="duty-brand-toggle"><input type="checkbox" name="include_imp" value="1" @checked($input['include_imp'])> Показывать IMP PUMPS</label>@endif
         <details @if(collect(['orientation','inlet','outlet'])->contains(fn($key)=>!empty($input[$key]))) open @endif><summary>Дополнительные присоединения</summary>
-            <label>Ориентация<select name="orientation"><option value="">Любая</option><option value="horizontal" @selected($input['orientation']==='horizontal')>Горизонтальная</option><option value="vertical" @selected($input['orientation']==='vertical')>Вертикальная</option></select></label>
-            <div class="duty-pair"><label>Вход (например DN50)<input name="inlet" value="{{ $input['inlet'] }}"></label><label>Выход (DN32)<input name="outlet" value="{{ $input['outlet'] }}"></label></div>
+            @if(in_array($input['tip'],['circulation','monoblock','multistage'],true))<label>Ориентация<select name="orientation"><option value="">Любая</option><option value="horizontal" @selected($input['orientation']==='horizontal')>Горизонтальная</option><option value="vertical" @selected($input['orientation']==='vertical')>Вертикальная</option></select></label>@endif
+            <div class="duty-pair"><label>Вход по паспорту<input name="inlet" value="{{ $input['inlet'] }}" placeholder="Например DN50"></label><label>Выход по паспорту<input name="outlet" value="{{ $input['outlet'] }}" placeholder="Например DN32"></label></div>
             <p class="duty-hint">При заданном фильтре неизвестные параметры исключаются. Это ещё не подтверждение монтажной совместимости.</p>
         </details>
         <button class="duty-primary" type="submit">Подобрать насос</button><a class="duty-reset" href="{{ route('pump-selector',['tip'=>$input['tip']]) }}">Сбросить параметры</a>

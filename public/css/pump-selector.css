@@ -18,3 +18,13 @@
 .duty-fit.is-muted{background:#f0f2f4;color:#69737c}
 
 .duty-input .duty-brand-toggle{display:flex;align-items:center;gap:7px;font-size:12px;margin:6px 0 12px}.duty-input .duty-brand-toggle input[type=checkbox]{display:inline-block;width:15px;height:15px;padding:0;margin:0;accent-color:var(--accent);flex:none}
+
+/* One type scale for the form, including browser/global placeholder styles. */
+.duty-input{font-family:inherit;font-size:13px;font-weight:400;line-height:1.45}
+.duty-input label,.duty-input .duty-modes label,.duty-input .duty-brand-toggle,.duty-input summary{font-family:inherit;font-size:inherit;font-weight:500;line-height:inherit}
+.duty-input input:not([type=radio]),.duty-input input[type=radio],.duty-input select,.duty-input button,.duty-input .duty-reset,.duty-input .duty-method,.duty-input .duty-hint{font-family:inherit;font-size:inherit;font-weight:400;line-height:inherit}
+.duty-input input::placeholder{font-family:inherit;font-size:13px!important;font-weight:inherit;line-height:inherit;opacity:1}
+.duty-input .duty-filter-grid label{display:flex;flex-direction:column;justify-content:flex-end}
+.duty-input .duty-primary{font-weight:600}
+/* Match the site's mobile input size and avoid iOS focus zoom. */
+@media(max-width:700px){.duty-input input::placeholder{font-size:16px!important}}
