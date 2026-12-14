@@ -4,6 +4,7 @@ namespace App\Services;
 
 use App\Models\Attribute;
 use App\Models\Product;
+use App\Support\Catalog\HouseholdPumpFacts;
 use App\Support\Catalog\PumpCatalog;
 use Illuminate\Support\Facades\DB;
 
@@ -188,7 +189,7 @@ final class PumpSelectorFilters
             }
         }
         // Exact manufacturer registry remains authoritative when available.
-        if ($record = \App\Support\Catalog\HouseholdPumpFacts::verified($product, $product->category->slug)) {
+        if ($record = HouseholdPumpFacts::verified($product, $product->category->slug)) {
             $numbers = array_diff_key(array_replace($numbers, $catalogFacts['numbers']), $record['conflicts'] ?? []);
         }
         if (count($catalogFacts['options']['voltage'] ?? []) === 1) {
