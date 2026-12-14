@@ -25,7 +25,13 @@ class PumpSelectorTypeFiltersTest extends TestCase
                 $this->assertSame('', $response['input']['length']);
             }
             if (in_array($type, ['borehole', 'drainage', 'stations', 'surface', 'sewage'], true)) {
-                $response->assertDontSee('name="orientation"', false)->assertDontSee('name="dn"', false);
+                $response->assertDontSee('name="orientation"', false);
+            }
+            if (in_array($type, ['borehole', 'drainage', 'stations', 'surface'], true)) {
+                $response->assertDontSee('name="dn"', false);
+            }
+            if ($type === 'sewage') {
+                $response->assertDontSee('name="immersion_min"', false)->assertDontSee('name="cable_min"', false);
             }
         }
     }

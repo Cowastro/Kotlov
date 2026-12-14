@@ -31,7 +31,8 @@ final class PumpSelectorFilters
             'circulation' => ['purpose', 'execution', 'length', 'dn', 'connection', 'material', 'control'],
             'borehole' => ['construction', 'outlet_size', 'material'],
             'stations', 'surface' => ['purpose', 'construction', 'outlet_size', 'material', 'impeller_material', 'winding', 'control'],
-            'drainage', 'sewage' => ['purpose', 'construction', 'outlet_size', 'material', 'control'],
+            'drainage' => ['purpose', 'construction', 'outlet_size', 'material', 'control'],
+            'sewage' => ['purpose', 'construction', 'dn', 'connection', 'material', 'control'],
             default => ['purpose', 'execution', 'dn', 'connection', 'material', 'control'],
         };
 
@@ -44,7 +45,8 @@ final class PumpSelectorFilters
             'borehole' => ['diameter_max', 'cable_min', 'immersion_min'],
             'stations' => ['suction_min', 'tank_min'],
             'surface' => ['suction_min'],
-            'drainage', 'sewage' => ['solids_min', 'cable_min', 'immersion_min'],
+            'drainage' => ['solids_min', 'cable_min', 'immersion_min'],
+            'sewage' => ['solids_min'],
             default => [],
         };
 
