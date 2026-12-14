@@ -9,6 +9,13 @@
     root.querySelector('[name=brand]').addEventListener('change', event => {
         if (event.target.value === 'IMP PUMPS') root.querySelector('[type=checkbox][name=include_imp]').checked = true;
     });
+    root.querySelector('[data-duty-show-all]').addEventListener('change', event => {
+        const form = event.target.form;
+        const params = new URLSearchParams(new FormData(form));
+        params.set('hydraulic', event.target.checked ? 'all' : form.querySelector('[type=hidden][name=hydraulic]').value);
+        if (!form.querySelector('[name=q]').value || !form.querySelector('[name=h]').value) params.set('run', '0');
+        location.assign(`${form.action}?${params}#duty-results`);
+    });
     const find = name => root.querySelector(`[data-duty-${name}]`);
     const node = (tag, text, parent, attrs = {}) => {
         const el = document.createElement(tag); el.textContent = text;

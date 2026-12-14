@@ -78,7 +78,7 @@ class PumpCatalogGraphsTest extends TestCase
             $this->assertTrue($candidate['source']['catalogue']);
             $this->assertCount(2, $candidate['points']);
             $this->assertSame('Exact test document', $candidate['catalog_materials']['documents'][0]['title']);
-            $this->get('/tools/pump-selector/report?selected='.$candidate['id'].'&q=2&h=7&hz=50')->assertOk()->assertHeader('Content-Type', 'application/pdf');
+            $this->get('/tools/pump-selector/report?selected='.$candidate['id'].'&q=2&h=7&hz=50&hydraulic=all')->assertOk()->assertHeader('Content-Type', 'application/pdf');
         }
     }
 
@@ -86,24 +86,24 @@ class PumpCatalogGraphsTest extends TestCase
     {
         [$product, $row, $path] = $this->fixture('circulation', 60);
         $this->import([$row]);
-        $response = $this->get('/tools/pump-selector?tip=circulation&brand=TEST-GRAPHS&q=2&h=7&hz=50')->assertOk();
+        $response = $this->get('/tools/pump-selector?tip=circulation&brand=TEST-GRAPHS&q=2&h=7&hz=50&hydraulic=all')->assertOk();
         $this->assertSame([], $response['selected']['points']);
         $this->assertNull($response['selected']['head']);
-        $candidate = $this->get('/tools/pump-selector?tip=circulation&brand=TEST-GRAPHS&q=2&h=7&hz=60')->assertOk()['selected'];
+        $candidate = $this->get('/tools/pump-selector?tip=circulation&brand=TEST-GRAPHS&q=2&h=7&hz=60&hydraulic=all')->assertOk()['selected'];
         $this->assertCount(2, $candidate['points']);
-        $this->get('/tools/pump-selector/report?selected='.$candidate['id'].'&q=2&h=7&hz=50')->assertNotFound();
+        $this->get('/tools/pump-selector/report?selected='.$candidate['id'].'&q=2&h=7&hz=50&hydraulic=all')->assertNotFound();
         file_put_contents($path, 'changed', FILE_APPEND);
         clearstatcache(true, $path);
-        $this->assertSame([], $this->get('/tools/pump-selector?tip=circulation&brand=TEST-GRAPHS&q=2&h=7&hz=60')->assertOk()['selected']['points']);
-        $this->get('/tools/pump-selector/report?selected='.$candidate['id'].'&q=2&h=7&hz=60')->assertNotFound();
+        $this->assertSame([], $this->get('/tools/pump-selector?tip=circulation&brand=TEST-GRAPHS&q=2&h=7&hz=60&hydraulic=all')->assertOk()['selected']['points']);
+        $this->get('/tools/pump-selector/report?selected='.$candidate['id'].'&q=2&h=7&hz=60&hydraulic=all')->assertNotFound();
     }
 
     public function test_outside_and_low_head_are_not_hidden_by_catalogue_image_provenance(): void
     {
         [$product, $row] = $this->fixture();
         $this->import([$row]);
-        $this->assertSame('insufficient', $this->get('/tools/pump-selector?tip=circulation&brand=TEST-GRAPHS&q=2&h=9')->assertOk()['selected']['status']);
-        $outside = $this->get('/tools/pump-selector?tip=circulation&brand=TEST-GRAPHS&q=4&h=7')->assertOk()['selected'];
+        $this->assertSame('insufficient', $this->get('/tools/pump-selector?tip=circulation&brand=TEST-GRAPHS&q=2&h=9&hydraulic=all')->assertOk()['selected']['status']);
+        $outside = $this->get('/tools/pump-selector?tip=circulation&brand=TEST-GRAPHS&q=4&h=7&hydraulic=all')->assertOk()['selected'];
         $this->assertSame('outside', $outside['status']);
         $this->assertNull($outside['head']);
     }

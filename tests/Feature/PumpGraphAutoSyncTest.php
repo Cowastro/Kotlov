@@ -140,7 +140,7 @@ class PumpGraphAutoSyncTest extends TestCase
         $snapshot = $this->export()[0];
         $this->apply([$this->workerResult($snapshot, 'review')]);
         $this->assertSame([], $this->export());
-        $selected = $this->get('/tools/pump-selector?tip=circulation&q=2&h=7')->assertOk()['selected'];
+        $selected = $this->get('/tools/pump-selector?tip=circulation&q=2&h=7&hydraulic=all')->assertOk()['selected'];
         $this->assertSame([], $selected['points']);
         $this->assertSame('review', $selected['graph_sync_status']);
         $this->assertStringContainsString('Требуется проверка', app(PumpGraphSync::class)->adminStatus($product));

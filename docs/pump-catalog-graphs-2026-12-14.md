@@ -83,6 +83,8 @@ Visible filters use only stated product specs, relevant structured attribute val
 
 An explicit “Показывать IMP PUMPS” toggle is available. It defaults off for circulation and on for other pump types. Choosing the IMP brand or opening an old exact IMP variant URL keeps that model visible; a saved link to another brand does not enable IMP. All retail prices and public availability continue to come from the same product resolvers.
 
+The hydraulic default is `passes`: only products with at least one adequate curve at the requested Q/H are counted, sorted and paginated. Catalogue-image mathematical passes retain their frequency/execution caveat; uncertain readings, insufficient head, outside-domain points and missing curves are excluded. “Показать все” explicitly sets `hydraulic=all`, preserving other filters, sorting and units; toggling it refreshes the GET results immediately. Explicit old `hydraulic=all`, `passes` and `verified` links remain supported. Without Q/H, the default prompts for inputs instead of implying a match; the all mode can still browse the catalogue. Speed comparison remains available for an eligible product.
+
 ## Validation
 
 - Synthetic image tests exclude both dashed extensions and reject wrong units, inconsistent OCR ticks and wrong SHA.
