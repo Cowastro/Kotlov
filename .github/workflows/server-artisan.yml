@@ -1359,6 +1359,11 @@ jobs:
             grep -E '^metric\.[a-z_]+=[a-z_0-9-]+$' "$detail_log" || true
             echo "safe_kotlov_sbg_alignment_metrics_end"
           fi
+          if [[ "${ARTISAN_ARGV[0]:-}" == "pumps:selector-release" ]]; then
+            echo "safe_pump_selector_release_begin"
+            grep -E '^revision=[a-f0-9]{40}$|^(selector|knowledge)=ready$|^news=(draft|published)$|^news_url=/blog/novyy-podbor-nasosov-qh-kotlov$' "$detail_log" || true
+            echo "safe_pump_selector_release_end"
+          fi
           if [[ "${ARTISAN_ARGV[0]:-}" == "supplier:repair-euroterm-routing" ]]; then
             echo "safe_euroterm_routing_metrics_begin"
             grep '^metric\.euroterm_routing\.' "$detail_log" || true

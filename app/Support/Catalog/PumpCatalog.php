@@ -13,7 +13,17 @@ class PumpCatalog extends SpecificationCatalog
 
     public const MANUFACTURER_CATEGORIES = ['skvajinnye-nasosy', 'poverhnostnyie', 'drenajnyie', 'nasosnyie-stantsii'];
 
-    public const PICKER_CATEGORIES = ['tsirkulyatsionnyie', 'mnogostupenchatye-nasosy', ...self::MANUFACTURER_CATEGORIES];
+    public const PICKER_CATEGORIES = ['tsirkulyatsionnyie', 'mnogostupenchatye-nasosy', 'konsolnye-i-monoblochnye-nasosy', 'in-lain-nasosy', ...self::MANUFACTURER_CATEGORIES];
+
+    public const SELECTOR_TYPES = [
+        'multistage' => ['Многоступенчатые', ['mnogostupenchatye-nasosy']],
+        'monoblock' => ['Консольно-моноблочные / inline', ['konsolnye-i-monoblochnye-nasosy', 'in-lain-nasosy']],
+        'circulation' => ['Циркуляционные', ['tsirkulyatsionnyie']],
+        'borehole' => ['Скважинные', ['skvajinnye-nasosy']],
+        'drainage' => ['Дренажные', ['drenajnyie']],
+        'stations' => ['Насосные станции', ['nasosnyie-stantsii']],
+        'surface' => ['Поверхностные', ['poverhnostnyie']],
+    ];
 
     public const NAMES = [
         self::ROOT => 'Насосы и водоснабжение',
