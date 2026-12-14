@@ -84,7 +84,7 @@ def digitize(path):
  text=recognize(crops);hc=calibration(ys,crops[:len(ys)],text[:len(ys)]);qc=calibration(xs,crops[len(ys):-2],text[len(ys):-2])
  if hc['slope']>=0 or qc['slope']<=0:raise ValueError('axis_direction')
  qunit=re.sub(r'\s','',text[-2][0]).lower();hunit=re.sub(r'\s','',text[-1][0]).lower()
- if not re.search(r'q.*[mм][3³].*[/].*[yуhч4]',qunit) or not re.search(r'h.*[mм]',hunit):raise ValueError('units_unconfirmed:'+qunit+':'+hunit)
+ if not re.fullmatch(r'q[,.;:]?[mм][3³]/[yуhч4]\.?',qunit) or not re.fullmatch(r'h[,.;:]?[mм]\.?',hunit):raise ValueError('units_unconfirmed:'+qunit+':'+hunit)
  plot=rgb[top+3:bottom-2,left+3:right-2];lines=[]
  for color,label,ink in PALETTE:
   mask=(np.max(np.abs(plot-np.array(ink)),axis=2)<14).astype(np.uint8)

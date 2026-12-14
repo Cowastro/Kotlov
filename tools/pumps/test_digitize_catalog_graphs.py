@@ -56,6 +56,13 @@ class GraphDigitizationTest(unittest.TestCase):
             with patch.object(parser, 'recognize', wrong_unit):
                 with self.assertRaisesRegex(ValueError, 'units_unconfirmed'):
                     parser.digitize(path)
+            def wrong_head_unit(crops):
+                result = self.ticks(crops)
+                result[-1] = ['H, MPa', .999]
+                return result
+            with patch.object(parser, 'recognize', wrong_head_unit):
+                with self.assertRaisesRegex(ValueError, 'units_unconfirmed'):
+                    parser.digitize(path)
             def wrong_tick(crops):
                 result = self.ticks(crops)
                 result[1] = ['200', .999]
