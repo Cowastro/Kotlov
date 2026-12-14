@@ -19,6 +19,7 @@ on:
           - ps-artisan
           - stop-varmega-image-repair
           - stop-product-image-repair
+          - audit-pump-graphs
           - audit-teplodar
           - audit-unlinked-products
           - audit-price-integrity
@@ -59,7 +60,7 @@ jobs:
           set -euo pipefail
 
           case "$TASK" in
-            optimize-clear|artisan-dry-run|artisan-apply|artisan-background|tail-log|diagnose-error-kinds|diagnose-deal-currencies|recover-deal-price-lock|ps-artisan|stop-varmega-image-repair|stop-product-image-repair|audit-teplodar|audit-unlinked-products|audit-price-integrity|audit-svah-group|audit-belomo|audit-gas-meter-demand|verify-commercial-pdf|research-price-batch|upload-svah-pricelist|configure-openai|configure-deal-by|enable-deal-by-orders|deploy-safe|deploy-recover) ;;
+            optimize-clear|artisan-dry-run|artisan-apply|artisan-background|tail-log|diagnose-error-kinds|diagnose-deal-currencies|recover-deal-price-lock|ps-artisan|stop-varmega-image-repair|stop-product-image-repair|audit-pump-graphs|audit-teplodar|audit-unlinked-products|audit-price-integrity|audit-svah-group|audit-belomo|audit-gas-meter-demand|verify-commercial-pdf|research-price-batch|upload-svah-pricelist|configure-openai|configure-deal-by|enable-deal-by-orders|deploy-safe|deploy-recover) ;;
             *) echo "::error::Unsupported task: $TASK"; exit 1 ;;
           esac
 
@@ -109,8 +110,21 @@ jobs:
           ssh-keyscan -p "${SERVER_PORT:-22}" "$SERVER_HOST" >> ~/.ssh/known_hosts
 
       - name: Checkout code for market research
-        if: inputs.task == 'research-price-batch'
+        if: inputs.task == 'research-price-batch' || inputs.task == 'audit-pump-graphs'
         uses: actions/checkout@v6
+
+      - name: Upload public pump graph auditor
+        if: inputs.task == 'audit-pump-graphs'
+        env:
+          SERVER_HOST: ${{ secrets.SERVER_HOST }}
+          SERVER_PORT: ${{ secrets.SERVER_PORT }}
+          SERVER_USER: ${{ secrets.SERVER_USER }}
+          SERVER_PATH: ${{ secrets.SERVER_PATH }}
+        run: |
+          set -euo pipefail
+          port="${SERVER_PORT:-22}"
+          server_path="${SERVER_PATH:-/var/www/h209767/data/www/new.kotlov.by}"
+          scp -q -i ~/.ssh/server_key -P "$port" tools/export-pump-graphs.php "$SERVER_USER@$SERVER_HOST:$server_path/storage/app/pump-public-graph-auditor.php"
 
       - name: Run remote task
         if: inputs.task != 'configure-openai' && inputs.task != 'configure-deal-by' && inputs.task != 'upload-svah-pricelist'
@@ -186,6 +200,9 @@ jobs:
                 trap - EXIT
                 "$PHP_BIN" artisan optimize:clear >/dev/null
                 echo 'deal_by_orders_enabled=1'
+                ;;
+              audit-pump-graphs)
+                "$PHP_BIN" storage/app/pump-public-graph-auditor.php
                 ;;
               artisan-dry-run|artisan-apply)
                 "$PHP_BIN" artisan "${ARTISAN_ARGV[@]}"
@@ -1384,6 +1401,9 @@ jobs:
             grep -E '^metric\.[a-z_]+=[a-z_0-9-]+$' "$detail_log" || true
             echo "safe_kotlov_sbg_alignment_metrics_end"
           fi
+          if [[ "$TASK" == "audit-pump-graphs" ]]; then
+            grep -E '^pump_graph_(products|images)=[0-9]+$' "$detail_log" || true
+          fi
           if [[ "${ARTISAN_ARGV[0]:-}" == "pumps:import-curves" ]]; then
             grep -E '^curves_(validated|applied)=[0-9]+$' "$detail_log" || true
           fi
@@ -1812,5 +1832,35 @@ jobs:
         with:
           name: price-research-queue
           path: audit-artifacts/price-research-queue.csv
+          if-no-files-found: error
+          retention-days: 7
+
+      - name: Download public pump graph catalogue
+        if: inputs.task == 'audit-pump-graphs'
+        env:
+          SERVER_HOST: ${{ secrets.SERVER_HOST }}
+          SERVER_PORT: ${{ secrets.SERVER_PORT }}
+          SERVER_USER: ${{ secrets.SERVER_USER }}
+          SERVER_PATH: ${{ secrets.SERVER_PATH }}
+        run: |
+          set -euo pipefail
+          port="${SERVER_PORT:-22}"
+          server_path="${SERVER_PATH:-/var/www/h209767/data/www/new.kotlov.by}"
+          mkdir -p artifacts
+          scp -q -i ~/.ssh/server_key -P "$port" "$SERVER_USER@$SERVER_HOST:$server_path/storage/app/reports/pumps/public-graph-catalog.json" artifacts/public-graph-catalog.json
+          python3 - <<'PY'
+          import json
+          rows=json.load(open('artifacts/public-graph-catalog.json'))
+          assert isinstance(rows,list)
+          allowed={'product_id','sku','name','brand','identity_hash','category','product_url','graphs','facts','documents'}
+          assert all(set(r)==allowed for r in rows)
+          PY
+
+      - name: Upload public pump graph catalogue
+        if: inputs.task == 'audit-pump-graphs'
+        uses: actions/upload-artifact@v6
+        with:
+          name: public-pump-graph-catalogue
+          path: artifacts/public-graph-catalog.json
           if-no-files-found: error
           retention-days: 7
