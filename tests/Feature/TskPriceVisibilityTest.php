@@ -6,6 +6,8 @@ use App\Models\ActivityLog;
 use App\Models\Brand;
 use App\Models\Category;
 use App\Models\Product;
+use App\Models\Supplier;
+use App\Models\SupplierProduct;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Tests\TestCase;
 
@@ -101,5 +103,45 @@ class TskPriceVisibilityTest extends TestCase
         $this->assertFalse($product->fresh()->requires_price_confirmation);
         $this->assertSame(250.19, (float) $product->fresh()->price);
         $this->assertNotSame(Product::AVAILABILITY_IN_STOCK, $product->fresh()->publicAvailabilityStatus());
+    }
+
+    public function test_a_stale_380v_link_cannot_overwrite_220v_price_or_lend_its_stock(): void
+    {
+        $product = $this->product();
+        $product->update(['specs' => ['Напряжение питания' => '220 В']]);
+        $supplier = Supplier::create(['code' => 'tsk_nasosy', 'name' => 'ТСК', 'is_active' => true]);
+        foreach (['77870', 'TEST-380'] as $article) {
+            SupplierProduct::create(['supplier_id' => $supplier->id, 'product_id' => $product->id,
+                'supplier_article' => $article, 'match_status' => 'matched']);
+        }
+        $canonical = $this->item(retail: 300, cost: 200, stock: 0);
+        $canonical['name'] .= ' 220V';
+        $canonical['lead_time'] = '1-2 нед.';
+        $other = $this->item(retail: 450, cost: 300, stock: 5);
+        $other['article'] = 'TEST-380';
+        $other['name'] .= ' 380V';
+        for ($i = 0; $i < 2; $i++) {
+            $this->sync([$canonical, $other]);
+            $this->assertSame(300.0, (float) $product->fresh()->price);
+            $this->assertNotSame(Product::AVAILABILITY_IN_STOCK, $product->fresh()->publicAvailabilityStatus());
+            $offer = SupplierProduct::where('supplier_article', 'TEST-380')->sole();
+            $this->assertNull($offer->product_id);
+            $this->assertSame('unmatched', $offer->match_status);
+            $this->assertTrue($offer->in_stock, 'The separate 380 V offer is retained, not deleted or disabled.');
+        }
+    }
+
+    public function test_equivalent_supply_ratings_are_not_treated_as_another_execution(): void
+    {
+        $product = $this->product();
+        $product->update(['specs' => ['Питание' => '400 В']]);
+        $supplier = Supplier::create(['code' => 'tsk_nasosy', 'name' => 'ТСК', 'is_active' => true]);
+        SupplierProduct::create(['supplier_id' => $supplier->id, 'product_id' => $product->id,
+            'supplier_article' => '77870', 'match_status' => 'matched']);
+        $row = $this->item();
+        $row['name'] .= ' 380V';
+        $this->sync([$row]);
+        $this->assertSame($product->id, SupplierProduct::where('supplier_article', '77870')->sole()->product_id);
+        $this->assertSame(250.19, (float) $product->fresh()->price);
     }
 }

@@ -113,6 +113,8 @@ class SyncTskNasosyCommand extends Command
     /** @var array<int, string> product id => name, for checking old article links */
     private array $nameById = [];
 
+    private array $supplyById = [];
+
     private int $supplierId = 0;
 
     /** @var array<string, int|null>|null supplier article => linked product id (null: unlinked offer) */
@@ -660,6 +662,7 @@ class SyncTskNasosyCommand extends Command
         // A command object can run twice in one process (tests, Artisan::call): start clean.
         $this->brandById = $this->brandByName = $this->indexBySupplierArticle = $this->indexBySku = [];
         $this->indexByBrandModel = $this->modelCollisions = $this->nameById = $this->staleArticles = [];
+        $this->supplyById = [];
         $this->supplierId = 0;
         $this->offerLinks = null;
         DB::table('brands')->get(['id', 'name'])->each(function ($b) {
@@ -679,22 +682,25 @@ class SyncTskNasosyCommand extends Command
             }
         }
 
-        DB::table('products')->where('is_archived', false)->get(['id', 'sku', 'name', 'brand_id'])
-            ->each(function ($p) {
-                $this->nameById[(int) $p->id] = (string) $p->name;
-                $this->indexBySku[mb_strtoupper(trim((string) $p->sku))] = (int) $p->id;
-                // Cards without a brand still name it in the title («Насосная станция UNIPUMP AUTO QB 80»).
-                // A brand_id pointing at a deleted brand counts as no brand.
-                $bid = isset($this->brandById[(int) $p->brand_id]) ? (int) $p->brand_id : (int) $this->brandInName((string) $p->name);
-                if ($bid > 0) {
-                    $model = $this->model((string) $p->name, $this->brandById[$bid] ?? '');
-                    if ($model !== '') {
-                        $current = $this->indexByBrandModel[$bid][$model] ?? null;
-                        // Two cards with the same model key: link neither rather than a wrong one.
-                        $this->indexByBrandModel[$bid][$model] = $current === null || $current === (int) $p->id ? (int) $p->id : 0;
-                        $this->modelCollisions[$bid][$model][] = (int) $p->id;
+        DB::table('products')->where('is_archived', false)->select(['id', 'sku', 'name', 'brand_id', 'specs'])
+            ->chunkById(500, function ($products) {
+                $products->each(function ($p) {
+                    $this->nameById[(int) $p->id] = (string) $p->name;
+                    $this->supplyById[(int) $p->id] = $this->supplyClasses($p->name.' '.json_encode(json_decode($p->specs ?? '[]', true), JSON_UNESCAPED_UNICODE));
+                    $this->indexBySku[mb_strtoupper(trim((string) $p->sku))] = (int) $p->id;
+                    // Cards without a brand still name it in the title («Насосная станция UNIPUMP AUTO QB 80»).
+                    // A brand_id pointing at a deleted brand counts as no brand.
+                    $bid = isset($this->brandById[(int) $p->brand_id]) ? (int) $p->brand_id : (int) $this->brandInName((string) $p->name);
+                    if ($bid > 0) {
+                        $model = $this->model((string) $p->name, $this->brandById[$bid] ?? '');
+                        if ($model !== '') {
+                            $current = $this->indexByBrandModel[$bid][$model] ?? null;
+                            // Two cards with the same model key: link neither rather than a wrong one.
+                            $this->indexByBrandModel[$bid][$model] = $current === null || $current === (int) $p->id ? (int) $p->id : 0;
+                            $this->modelCollisions[$bid][$model][] = (int) $p->id;
+                        }
                     }
-                }
+                });
             });
     }
 
@@ -758,7 +764,7 @@ class SyncTskNasosyCommand extends Command
     {
         if (isset($this->indexBySupplierArticle[$row['norm_article']])) {
             $pid = $this->indexBySupplierArticle[$row['norm_article']];
-            if ($this->namesAnotherModel($row['name'], $this->nameById[$pid] ?? '')) {
+            if ($this->namesAnotherModel($row['name'], $this->nameById[$pid] ?? '') || $this->voltageConflict($row['name'], $pid)) {
                 // An old link points at the neighbouring model (RV-80N row on the RV-100N card): match afresh.
                 $this->staleArticles[$row['norm_article']] = $pid;
                 $this->line("audit.tsk_sync.conflict={$pid}:{$row['norm_article']}");
@@ -770,12 +776,19 @@ class SyncTskNasosyCommand extends Command
         }
         $up = mb_strtoupper($row['norm_article']);
         if (isset($this->indexBySku[$up])) {
+            if ($this->voltageConflict($row['name'], $this->indexBySku[$up])) {
+                return null;
+            }
+
             return ['product_id' => $this->indexBySku[$up], 'sku' => $up, 'confidence' => 'exact_sku'];
         }
         if ($brandId !== null && ! empty($this->indexByBrandModel[$brandId])) {
             $model = $this->model($row['name'], $this->brandById[$brandId] ?? '');
             if ($model !== '' && ! empty($this->indexByBrandModel[$brandId][$model])) {
                 $pid = $this->indexByBrandModel[$brandId][$model];
+                if ($this->voltageConflict($row['name'], $pid)) {
+                    return null;
+                }
 
                 return ['product_id' => $pid, 'sku' => $this->sku($pid), 'confidence' => 'brand_model'];
             }
@@ -785,6 +798,22 @@ class SyncTskNasosyCommand extends Command
         }
 
         return null;
+    }
+
+    /** Explicitly different supply ranges are different executions, even with the same model numbers. */
+    private function voltageConflict(string $name, int $productId): bool
+    {
+        $row = $this->supplyClasses($name);
+        $card = $this->supplyById[$productId] ?? [];
+
+        return $row !== [] && $card !== [] && array_intersect($row, $card) === [];
+    }
+
+    private function supplyClasses(string $text): array
+    {
+        preg_match_all('/(?<!\d)(220|230|240|380|400|415)\s*(?:V|В)(?![\p{L}])/iu', $text, $matches);
+
+        return array_unique(array_map(fn ($value) => (int) $value < 300 ? '220-240' : '380-415', $matches[1]));
     }
 
     /**
@@ -976,7 +1005,8 @@ class SyncTskNasosyCommand extends Command
 
                 continue;
             }
-            if ($r['action'] === 'skipped_out_of_stock' || $r['action'] === 'skipped_not_in_stock') {
+            if (($r['action'] === 'skipped_out_of_stock' || $r['action'] === 'skipped_not_in_stock')
+                && ! isset($this->staleArticles[$r['norm_article']])) {
                 $stats['skipped']++;
 
                 continue;
@@ -1003,11 +1033,16 @@ class SyncTskNasosyCommand extends Command
                 } else {
                     if (isset($this->staleArticles[$r['norm_article']])) {
                         // No card for this model: drop the wrong link instead of keeping the neighbour's price.
-                        DB::table('supplier_products')->where('supplier_id', $sid)->where('supplier_article_normalized', $r['norm_article'])
+                        DB::table('supplier_products')->where('supplier_id', $sid)
+                            ->where('product_id', $this->staleArticles[$r['norm_article']])
+                            ->where(fn ($query) => $query->where('supplier_article_normalized', $r['norm_article'])
+                                ->orWhere('supplier_article', $r['norm_article']))
                             ->update(['product_id' => null, 'product_sku' => null, 'match_status' => 'unmatched', 'updated_at' => $now]);
                         $touchedProductIds[] = $this->staleArticles[$r['norm_article']];
                         $stats['stale_links_detached']++;
-                    } elseif ($this->storeOffer($r, $sid, $syncId, $now)) {
+                        $this->offerLinks = null;
+                    }
+                    if ($this->storeOffer($r, $sid, $syncId, $now)) {
                         $stats['offers_stored']++;
                     }
                     $stats['skipped']++;
