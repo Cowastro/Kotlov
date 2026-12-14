@@ -226,8 +226,9 @@ jobs:
               diagnose-error-kinds)
                 application_log="$(ls -t storage/logs/laravel*.log 2>/dev/null | awk 'NR == 1 {print}')"
                 test -f "$application_log"
-                # Last 200 log lines, kept in a variable: only counts and a line number are printed.
-                recent_log="$(awk '{line[NR % 200] = $0} END {for (i = NR - 199; i <= NR; i++) if (i > 0) print line[i % 200]}' "$application_log")"
+                # Large framework traces exceed 200 lines. Keep the latest full exception,
+                # but print only code locations, symbol names and aggregate counts.
+                recent_log="$(awk '{line[NR % 2000] = $0} END {for (i = NR - 1999; i <= NR; i++) if (i > 0) print line[i % 2000]}' "$application_log" | awk '/^\[[0-9-]+ [0-9:]+\].*\.(ERROR|CRITICAL):/ {block=""} {block=block $0 ORS} END {printf "%s", block}')"
                 normalized_log="$(tr -d '\\' <<< "$recent_log")"
                 error_source="$(grep -oE '/app/[A-Za-z0-9_/]+\.php[:(][0-9]+' <<< "$normalized_log" | tr '(' ':' | awk 'NR == 1 {print}' || true)"
                 echo "error_source=${error_source:-none}"
