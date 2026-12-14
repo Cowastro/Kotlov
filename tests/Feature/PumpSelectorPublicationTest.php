@@ -35,4 +35,17 @@ class PumpSelectorPublicationTest extends TestCase
             ->assertSee('/tools/pump-selector')->assertSee('/tools/circulation-pump-calculator')
             ->assertSee('Вне диапазона кривой')->assertSee('Нет достоверной кривой');
     }
+
+    public function test_release_check_is_read_only_until_explicit_publication_and_keeps_publication_date(): void
+    {
+        $this->artisan('pumps:selector-release')->assertSuccessful();
+        $post = BlogPost::where('slug', 'novyy-podbor-nasosov-qh-kotlov')->firstOrFail();
+        $this->assertFalse($post->is_published);
+        $this->artisan('pumps:selector-release', ['--publish-news' => true])->assertSuccessful();
+        $post->refresh();
+        $this->assertTrue($post->is_published);
+        $date = $post->published_at->toAtomString();
+        $this->artisan('pumps:selector-release', ['--publish-news' => true])->assertSuccessful();
+        $this->assertSame($date, $post->fresh()->published_at->toAtomString());
+    }
 }

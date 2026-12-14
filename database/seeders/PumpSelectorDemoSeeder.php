@@ -15,8 +15,13 @@ class PumpSelectorDemoSeeder extends Seeder
     public function run(): void
     {
         $database = (string) config('database.connections.sqlite.database');
-        if (! app()->environment('local', 'testing') || DB::getDriverName() !== 'sqlite'
-            || (! app()->environment('testing') && realpath($database) !== realpath(storage_path('app/pump-selector-demo.sqlite')))) {
+        $testingDatabase = app()->environment('testing') && (
+            (DB::getDriverName() === 'sqlite' && $database === ':memory:')
+            || (DB::getDriverName() === 'mysql' && str_ends_with(DB::connection()->getDatabaseName(), '_test'))
+        );
+        $localDemo = app()->environment('local') && DB::getDriverName() === 'sqlite'
+            && realpath($database) !== false && realpath($database) === realpath(storage_path('app/pump-selector-demo.sqlite'));
+        if (! $testingDatabase && ! $localDemo) {
             throw new \RuntimeException('Demo seeder requires the isolated local pump-selector-demo.sqlite database.');
         }
         $brand = Brand::firstOrCreate(['slug' => 'pump-selector-demo'], ['name' => 'DEMO']);

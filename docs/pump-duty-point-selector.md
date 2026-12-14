@@ -67,7 +67,7 @@ php artisan db:seed --class=PumpSelectorDemoSeeder
 php artisan serve --host=127.0.0.1 --port=8137
 ```
 
-Seeder refuses nonlocal/nontesting environments, non-SQLite connections and other local DB paths. Demo curves are never trusted in production. Every synthetic candidate is labelled. No real manufacturer images are invented: thumbnails use the catalogue accessor, with the existing placeholder when no image is assigned.
+Seeder allows only the exact local SQLite demo file, SQLite :memory: tests, or isolated testing-environment MySQL databases whose names end in _test. It refuses production and other database paths. Demo curves are never trusted in production. Every synthetic candidate is labelled. No real manufacturer images are invented: thumbnails use the catalogue accessor, with the existing placeholder when no image is assigned.
 
 In this Windows worktree shared read-only vendor dependencies need a worktree-first App/Tests/Database autoloader (local ignored bootstrap in `storage/app/pump-bootstrap.php`), used by `pump-artisan.php`, `pump-router.php`, `pump-run-tests.php`. The separate preview is `http://127.0.0.1:8137/tools/pump-selector?tip=monoblock&q=18&h=62&run=1`. All demo data and environment/bootstrap files are ignored, not committed.
 
@@ -90,3 +90,5 @@ No deployment or merge is part of this task.
 The companion migration prepares an unpublished, undated announcement `novyy-podbor-nasosov-qh-kotlov` in the existing “Новости KOTLOV” category. It does not publish on migration, overwrite an existing article or delete editorial history on rollback. At release, open “Контент → Новости и статьи”, review the draft, enable “Опубликовано” and set the actual publication date after the selector is available.
 
 The knowledge guide `/baza-znaniy/podbor-nasosa-po-rabochey-tochke` follows the existing static knowledge-base architecture. Its card is included in knowledge-base search and tags, and it ships together with the selector code. Both materials link to the new tool and existing heating calculator and explicitly explain missing curves and mounting checks. No announcements are sent and no production posts are changed by this branch.
+
+Authorized release: merge only after checks, run the standard deploy-safe workflow, verify the live selector and guide, then run `php artisan pumps:selector-release --publish-news` to publish only the prepared announcement. Without the flag this command is read-only and reports deployed Git revision/readiness. Repeating publication preserves the existing publication date.
