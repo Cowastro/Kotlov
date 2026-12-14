@@ -25,13 +25,16 @@ use RuntimeException;
  *
  *   php artisan supplier:sync-kiper --audit               # dry run: every row and its card
  *   php artisan supplier:sync-kiper --audit --unlinked    # + our batteries, UPS and stabilizers with no supplier
- *   php artisan supplier:sync-kiper --apply
+ *   php artisan supplier:sync-kiper --apply --sync-retail-prices
+ *
+ * Rows of the battery and UPS sections without a card are kept as offers (no product) for supplier:kiper-create.
  */
 class SyncKiperCommand extends Command
 {
     protected $signature = 'supplier:sync-kiper
         {--file= : Local .xlsx instead of the price on kiper.by}
         {--apply : Save supplier links, costs and stock}
+        {--sync-retail-prices : Put the Kiper retail price on linked cards that have no other operational supplier}
         {--audit : Print one public line per price row: section, article, product id/slug and match reason}
         {--unlinked : Print catalogue batteries, UPS and stabilizers that have no supplier at all}';
 
@@ -54,6 +57,12 @@ class SyncKiperCommand extends Command
         'robiton' => ['robiton'],
         'daly' => ['daly'],
     ];
+
+    /**
+     * Sections whose rows without a card are kept as offers for supplier:kiper-create: batteries and UPS
+     * (not household AA cells, Tesla batteries, Li-Ion cells, racks, BMS boards, filters).
+     */
+    public const CARD_SECTIONS = '/^(Аккумуляторные батареи (промышленные|тяговые)|Источники бесперебойного питания)/u';
 
     /** Words naming what the card is: «Аккумуляторная батарея», «ИБП», «Стабилизатор». */
     private const KINDS = '/аккумулятор|акб|ибп|бесперебойн|ups|стабилизатор|avr|сетевой фильтр|удлинител|элемент питания|батарейк/iu';
@@ -265,21 +274,29 @@ class SyncKiperCommand extends Command
             'last_status' => 'running',
         ]);
 
-        $stats = ['offers' => 0, 'in_stock' => 0, 'skipped' => 0, 'errors' => 0, 'stale_closed' => 0];
+        $stats = ['offers' => 0, 'offers_without_card' => 0, 'in_stock' => 0, 'retail_updated' => 0, 'retail_kept_other_supplier' => 0,
+            'skipped' => 0, 'errors' => 0, 'stale_closed' => 0];
         $touched = [];
         $seen = [];
         foreach ($rows as $row) {
-            if (! $row['product_id'] || ! $row['dealer']) {
+            $offerOnly = ! $row['product_id'] && $row['dealer'] && $row['retail'] && preg_match(self::CARD_SECTIONS, $row['section']) === 1;
+            if ((! $row['product_id'] && ! $offerOnly) || ! $row['dealer']) {
                 $stats['skipped']++;
 
                 continue;
             }
             try {
-                $product = Product::query()->find($row['product_id']);
-                if (! $product) {
+                $product = $row['product_id'] ? Product::query()->find($row['product_id']) : null;
+                if ($row['product_id'] && ! $product) {
                     $stats['skipped']++;
 
                     continue;
+                }
+                $existing = SupplierProduct::query()->where('supplier_id', $supplier->id)->where('supplier_article_normalized', $row['article'])->first();
+                if ($offerOnly && $existing?->product_id) {
+                    // A card was made from this offer (supplier:kiper-create): the link stays.
+                    $product = Product::query()->find($existing->product_id);
+                    $offerOnly = $product === null;
                 }
                 $inStock = $row['stars'] > 0;
                 SupplierProduct::query()->updateOrCreate([
@@ -287,8 +304,8 @@ class SyncKiperCommand extends Command
                     'supplier_article_normalized' => $row['article'],
                 ], [
                     'supplier_sync_id' => $sync->id,
-                    'product_id' => $product->id,
-                    'product_sku' => $product->sku,
+                    'product_id' => $product?->id,
+                    'product_sku' => $product?->sku,
                     'supplier_article' => $row['article'],
                     'supplier_article_compact' => $row['article'],
                     'supplier_name' => $row['name'],
@@ -303,15 +320,30 @@ class SyncKiperCommand extends Command
                     'stock_text' => $inStock ? $this->stockText($row['stars']) : 'Под заказ',
                     'warehouse_name' => 'Кипер Трэйд, Минск',
                     'last_stock_synced_at' => now(),
-                    'match_status' => 'matched',
-                    'match_confidence' => $row['match_reason'],
+                    'match_status' => $product ? 'matched' : 'unmatched',
+                    'match_confidence' => $product ? ($existing?->match_confidence === 'created_from_price' ? 'created_from_price' : $row['match_reason']) : null,
                     'raw' => $row,
                     'last_synced_at' => now(),
                 ]);
+                $seen[] = $row['article'];
+                if (! $product) {
+                    $stats['offers_without_card']++;
+
+                    continue;
+                }
                 if ($product->brand_id) {
                     $supplier->brands()->syncWithoutDetaching([$product->brand_id]);
                 }
-                $seen[] = $row['article'];
+                if ($this->option('sync-retail-prices') && $row['retail']) {
+                    $other = $product->operationalSupplierProducts()->contains(fn (SupplierProduct $item): bool => (int) $item->supplier_id !== (int) $supplier->id);
+                    if ($other) {
+                        $stats['retail_kept_other_supplier']++;
+                    } elseif (abs((float) $product->price - $row['retail']) > 0.005 || $product->requires_price_confirmation) {
+                        // The supplier retail is the confirmed price: «Цену уточняйте» goes away.
+                        $product->forceFill(['price' => $row['retail'], 'requires_price_confirmation' => false])->save();
+                        $stats['retail_updated']++;
+                    }
+                }
                 $stats['offers']++;
                 $stats['in_stock'] += $inStock ? 1 : 0;
                 $touched[] = (int) $product->id;
