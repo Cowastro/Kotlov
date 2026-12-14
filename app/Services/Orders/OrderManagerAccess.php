@@ -13,7 +13,7 @@ use Illuminate\Validation\ValidationException;
 
 final class OrderManagerAccess
 {
-    public function allows(User $actor, Order $order): bool
+    public function allows(User $actor, Order $order, ?\Closure $legacyOwner = null): bool
     {
         if (! $actor->is_active || ! $actor->isManager()) {
             return false;
@@ -21,7 +21,7 @@ final class OrderManagerAccess
         if ($actor->isAdmin()) {
             return true;
         }
-        $owner = $order->manager_id ?: Order::managerIdFor($order->assigned_to) ?: $order->availability_confirmed_by;
+        $owner = $order->manager_id ?: ($legacyOwner ? $legacyOwner($order->assigned_to) : Order::managerIdFor($order->assigned_to)) ?: $order->availability_confirmed_by;
 
         return $owner ? (int) $owner === (int) $actor->id : blank($order->assigned_to);
     }
