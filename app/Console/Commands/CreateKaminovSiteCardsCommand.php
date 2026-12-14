@@ -378,7 +378,8 @@ class CreateKaminovSiteCardsCommand extends Command
             // Photos, specs and text come from supplier:enrich-100kaminov, which publishes the card.
             'is_active' => false,
             'is_archived' => false,
-            'in_stock' => $item['in_stock'],
+            // The storefront marks almost everything «В наличии»; only Ligmet's price list may say so.
+            'in_stock' => false,
             'is_new' => true,
             'meta_title' => $name.' купить в %city%',
             'meta_description' => $name.' — купить по выгодной цене в Беларуси.',
@@ -386,6 +387,10 @@ class CreateKaminovSiteCardsCommand extends Command
             'updated_at' => $now,
         ]);
     }
+
+    public const SHOWCASE_STOCK_STATUS = 'unknown';
+
+    public const SHOWCASE_STOCK_TEXT = 'Наличие уточняйте (витрина 100kaminov.by)';
 
     private function upsertOffer(array $item, int $pid, int $sid, string $confidence): void
     {
@@ -400,13 +405,16 @@ class CreateKaminovSiteCardsCommand extends Command
             'source_url' => self::BASE.$item['url'],
             'currency' => 'BYN',
             'currency_rate' => 1.0,
-            'in_stock' => $item['in_stock'],
-            'stock_status' => $item['in_stock'] ? 'in_stock' : 'out_of_stock',
-            'stock_text' => $item['in_stock'] ? 'В наличии (100kaminov.by)' : 'Нет в наличии (100kaminov.by)',
-            'delivery_days' => $item['in_stock'] ? 0 : null,
+            // The storefront is not a stock source (nearly every item says InStock, models dropped from
+            // the price list included). Stock and purchase price come only from supplier:sync-ligmet.
+            'in_stock' => false,
+            'stock_quantity' => null,
+            'stock_status' => self::SHOWCASE_STOCK_STATUS,
+            'stock_text' => self::SHOWCASE_STOCK_TEXT,
+            'delivery_days' => null,
             'match_status' => 'matched',
             'match_confidence' => $confidence,
-            'raw' => json_encode(['source' => '100kaminov.by', 'retail' => $item['price']], JSON_UNESCAPED_UNICODE),
+            'raw' => json_encode(['source' => '100kaminov.by', 'retail' => $item['price'], 'showcase_in_stock' => $item['in_stock']], JSON_UNESCAPED_UNICODE),
             'last_synced_at' => $now,
             'last_stock_synced_at' => $now,
             'updated_at' => $now,
