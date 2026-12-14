@@ -27,30 +27,69 @@
             || !new RegExp(`^${id}-(?:none|\\d+|g\\d+-\\d+)$`).test(params.selected)) return null;
         return params;
     }
+    function outcome(id, result) {
+        if (!result || !new RegExp(`^${id}-(?:none|\\d+|g\\d+-\\d+)$`).test(result.id)) return null;
+        const evidence = /^[a-f0-9]{64}$/.test(result.evidence_key || '') ? result.evidence_key : null;
+        const passes = result.status === 'passes' || result.graph_status === 'passes';
+        const state = !evidence ? 'unknown' : result.uncertain === true ? 'uncertain'
+            : passes ? (result.excess === true ? 'excess' : result.boundary === true ? 'boundary' : 'passes')
+                : result.status === 'insufficient' ? 'insufficient' : result.status === 'outside' ? 'outside' : 'unknown';
+        return {selection: result.id, evidence, state};
+    }
+    const pointKey = params => JSON.stringify([params.q, params.h, params.qunit, params.hunit, params.hz]);
+    function read(id, href) {
+        if (!validId(id)) return null;
+        try {
+            const record = JSON.parse(storage.getItem(prefix + id));
+            if (record?.version !== 1 || record.productId !== String(id)) return null;
+            const params = normalize(id, record.params);
+            const url = new URL(href, origin);
+            if (!params || url.origin !== origin || url.pathname !== '/tools/pump-selector'
+                || url.searchParams.get('tip') !== params.tip) return null;
+            return {record, params, url};
+        } catch (_) { return null; }
+    }
     return {
-        save(id, input) {
+        save(id, input, result = null) {
             const params = normalize(id, input);
             if (!params) return false;
+            const last = outcome(id, result);
+            if (last) last.point = pointKey(params);
             try {
-                storage.setItem(prefix + id, JSON.stringify({version: 1, productId: String(id), params}));
+                storage.setItem(prefix + id, JSON.stringify({version: 1, productId: String(id), params, outcome: last}));
                 return true;
             } catch (_) { return false; }
         },
         restore(id, href) {
-            if (!validId(id)) return null;
-            try {
-                const record = JSON.parse(storage.getItem(prefix + id));
-                if (record?.version !== 1 || record.productId !== String(id)) return null;
-                const params = normalize(id, record.params);
-                const url = new URL(href, origin);
-                if (!params || url.origin !== origin || url.pathname !== '/tools/pump-selector'
-                    || url.searchParams.get('tip') !== params.tip) return null;
+            const saved = read(id, href);
+            if (saved) {
+                const {params, url} = saved;
                 Object.entries(params).forEach(([name, value]) => url.searchParams.set(name, value));
                 url.searchParams.set('hydraulic', 'all');
                 url.searchParams.set('run', '1');
                 url.hash = 'duty-chart';
                 return url.href;
-            } catch (_) { return null; }
+            }
+            return null;
+        },
+        summary(id, href, evidence = {}) {
+            const saved = read(id, href);
+            if (!saved) return null;
+            const {params, record} = saved;
+            evidence = evidence && typeof evidence === 'object' ? evidence : {};
+            const labels = {passes: 'Напора хватает', insufficient: 'Не хватает напора', outside: 'Точка вне графика',
+                uncertain: 'Нужно уточнить', excess: 'Хватает · большой запас', boundary: 'Хватает · край графика',
+                unknown: 'Не подтверждено', stale: 'Проверить заново'};
+            const result = record.outcome;
+            let state = 'stale';
+            if (result && result.point === pointKey(params) && Object.hasOwn(labels, result.state)
+                && (params.selected === `${id}-none` || params.selected === result.selection)) {
+                if (!result.evidence && result.state === 'unknown') state = 'unknown';
+                else if (/^[a-f0-9]{64}$/.test(result.evidence || '') && evidence[`${result.selection}:${params.hz}`] === result.evidence) state = result.state;
+            }
+            const format = value => new Intl.NumberFormat('ru', {maximumSignificantDigits: 10}).format(Number(value));
+            const point = `${format(params.q)} ${params.qunit === 'lmin' ? 'л/мин' : 'м³/ч'} · ${format(params.h)} ${params.hunit === 'bar' ? 'бар' : 'м'}`;
+            return {point, state, label: labels[state]};
         },
         clear(id) {
             if (!validId(id)) return;

@@ -54,6 +54,8 @@ class PumpProductCheckTest extends TestCase
         $result = $this->get('/tools/pump-selector?'.http_build_query($params))->assertOk();
         $this->assertSame($product->id.'-'.$curve->id, $result['selected']['id']);
         $this->assertSame('insufficient', $result['selected']['status']);
+        $this->assertSame($block['evidence'][$product->id.'-'.$curve->id.':50'], $result['selected']['evidence_key']);
+        $this->assertSame($result['selected']['evidence_key'], $result['selected']['variants'][0]['evidence_key']);
         $staleParams = array_replace($params, ['selected' => $product->id.'-g999999-2']);
         $stale = $this->get('/tools/pump-selector?'.http_build_query($staleParams))->assertOk();
         $this->assertSame($product->id, $stale['selected']['product_id']);
@@ -91,7 +93,24 @@ class PumpProductCheckTest extends TestCase
         $this->curve($product);
         $product->update(['name' => 'Repurposed synthetic model']);
         $this->assertFalse($service->forProduct($product)['ready']);
+        $this->assertSame([], $service->forProduct($product)['evidence']);
         $product->update(['is_archived' => true]);
         $this->assertNull($service->forProduct($product));
+    }
+
+    public function test_card_evidence_changes_with_curve_revision_and_never_substitutes_frequency(): void
+    {
+        $product = $this->product();
+        $curve = $this->curve($product);
+        $service = app(PumpProductCheck::class);
+        $key = $product->id.'-'.$curve->id;
+        $old = $service->forProduct($product)['evidence'][$key.':50'];
+        $curve->update(['points' => [[0, 9], [10, 4]]]);
+        $this->assertNotSame($old, $service->forProduct($product)['evidence'][$key.':50']);
+        $curve->update(['frequency_hz' => 60]);
+        $card = $service->forProduct($product);
+        $this->assertFalse($card['ready']);
+        $this->assertArrayNotHasKey($key.':50', $card['evidence']);
+        $this->assertArrayHasKey($key.':60', $card['evidence']);
     }
 }

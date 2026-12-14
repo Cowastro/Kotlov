@@ -79,7 +79,7 @@ test('a card already open picks up the latest check on click and after reset', (
     const {memory} = fixture();
     const events = {}, pageEvents = {};
     const link = {href: href(42), addEventListener: (event, handler) => { events[event] = handler; }};
-    const panel = {dataset: {productId: '42'}, querySelector: () => link};
+    const panel = {dataset: {productId: '42'}, querySelector: selector => selector === '.pump-check__action' ? link : null};
     vm.runInNewContext(readFileSync(join(__dirname, '../../public/js/pump-product-memory.js'), 'utf8'), {
         window: {PumpCheckMemory: memory, addEventListener: (event, handler) => { pageEvents[event] = handler; }},
         document: {querySelector: () => panel}
@@ -94,4 +94,87 @@ test('a card already open picks up the latest check on click and after reset', (
     memory.clear(42);
     events.click();
     assert.equal(link.href, href(42));
+});
+
+const evidenceKey = 'a'.repeat(64);
+const currentEvidence = {'42-g89-1:60': evidenceKey};
+const result = {id: '42-g89-1', evidence_key: evidenceKey, status: 'unknown', graph_status: 'passes'};
+
+test('compact summary uses original units and a current graph verdict', () => {
+    const {memory} = fixture();
+    memory.save(42, params, result);
+    const summary = memory.summary(42, href(42), currentEvidence);
+    assert.equal(summary.point, '100 л/мин · 0,3 бар');
+    assert.equal(summary.state, 'passes');
+    assert.equal(summary.label, 'Напора хватает');
+    assert.equal(memory.summary(43, href(43), currentEvidence), null);
+});
+
+test('insufficient, outside, uncertain and excessive head remain distinct', () => {
+    const {memory} = fixture();
+    for (const [changes, state] of [
+        [{status: 'insufficient', graph_status: 'insufficient'}, 'insufficient'],
+        [{status: 'outside', graph_status: 'outside'}, 'outside'],
+        [{uncertain: true}, 'uncertain'],
+        [{excess: true}, 'excess'],
+        [{boundary: true}, 'boundary'],
+        [{evidence_key: null}, 'unknown']
+    ]) {
+        memory.save(42, params, {...result, ...changes});
+        assert.equal(memory.summary(42, href(42), currentEvidence).state, state);
+    }
+});
+
+test('changed curves, missing evidence and a different frequency cannot show old success', () => {
+    const {memory} = fixture();
+    memory.save(42, params, result);
+    for (const evidence of [{}, null, {'42-g89-1:60': 'b'.repeat(64)}, {'42-g89-1:50': evidenceKey}]) {
+        assert.equal(memory.summary(42, href(42), evidence).state, 'stale');
+    }
+    memory.save(42, params, {...result, evidence_key: 'b'.repeat(64)});
+    assert.equal(memory.summary(42, href(42), {'42-g89-1:60': 'b'.repeat(64)}).state, 'passes');
+});
+
+test('legacy saved points keep their parameters without inventing a verdict', () => {
+    const {memory} = fixture();
+    memory.save(42, params);
+    assert.equal(memory.summary(42, href(42), currentEvidence).state, 'stale');
+    assert.equal(new URL(memory.restore(42, href(42))).searchParams.get('q'), '100');
+    memory.save(42, params, {...result, id: '43-g89-1'});
+    assert.equal(memory.summary(42, href(42), currentEvidence).state, 'stale');
+});
+
+test('a different point or speed cannot inherit the previous positive verdict', () => {
+    const {memory, records} = fixture();
+    memory.save(42, params, result);
+    const key = 'kotlov:pump-check:v1:42';
+    const original = JSON.parse(records.get(key));
+    for (const change of [{h: '10'}, {hunit: 'm'}, {selected: '42-g89-2'}]) {
+        records.set(key, JSON.stringify({...original, params: {...original.params, ...change}}));
+        assert.equal(memory.summary(42, href(42), currentEvidence).state, 'stale');
+    }
+});
+
+test('the card displays the compact verdict and removes it after reset', () => {
+    const {memory} = fixture();
+    memory.save(42, params, result);
+    const events = {}, point = {}, status = {dataset: {}};
+    const box = {hidden: true, querySelector: selector => selector === '[data-pump-last-point]' ? point : status};
+    const link = {href: href(42), addEventListener() {}};
+    const panel = {dataset: {productId: '42'}, querySelector: selector => ({
+        '.pump-check__action': link, '[data-pump-last-result]': box,
+        '[data-pump-evidence]': {textContent: JSON.stringify(currentEvidence)}
+    })[selector] || null};
+    vm.runInNewContext(readFileSync(join(__dirname, '../../public/js/pump-product-memory.js'), 'utf8'), {
+        window: {PumpCheckMemory: memory, addEventListener: (event, handler) => { events[event] = handler; }},
+        document: {querySelector: () => panel}
+    });
+    assert.equal(box.hidden, false);
+    assert.equal(point.textContent, '100 л/мин · 0,3 бар');
+    assert.equal(status.textContent, 'Напора хватает');
+    assert.equal(status.dataset.state, 'passes');
+    memory.clear(42);
+    events.pageshow();
+    assert.equal(box.hidden, true);
+    assert.equal(panel.dataset.hasLastResult, undefined);
 });

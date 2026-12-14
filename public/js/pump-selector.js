@@ -90,7 +90,7 @@
                 rememberedSelection = `${c.product_id}-none`;
             }
             memory?.save(c.product_id, {...checkedInput, hz: c.hz || checkedInput.hz,
-                selected: rememberedSelection});
+                selected: rememberedSelection}, c);
         }
         choices.set(c.product_id, id);
         root.querySelectorAll('[data-duty-select]').forEach(button => button.setAttribute('aria-pressed', String(Number(button.closest('[data-product-id]').dataset.productId) === c.product_id)));
