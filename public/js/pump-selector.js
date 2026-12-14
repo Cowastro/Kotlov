@@ -6,6 +6,12 @@
     const mobile = matchMedia('(max-width: 700px)');
     if (mobile.matches) filterPanel.open = false;
     mobile.addEventListener('change', event => { filterPanel.open = !event.matches; });
+    root.querySelector('.duty-input [name=q]').addEventListener('keydown', event => {
+        if (event.key === 'Enter') {
+            event.preventDefault();
+            root.querySelector('.duty-input [name=h]').focus();
+        }
+    });
     root.querySelector('[name=tip]').addEventListener('change', event => {
         const form = event.target.form;
         const current = new FormData(form);
@@ -46,6 +52,7 @@
     const compactNum = n => new Intl.NumberFormat('ru', { maximumFractionDigits: 2 }).format(n);
     const colors = {blue:'#1f77b4',orange:'#ff7f0e',green:'#2ca02c',red:'#d62728',purple:'#9467bd',brown:'#8c564b',pink:'#e377c2',olive:'#bcbd22',cyan:'#17becf'};
     const choices = new Map();
+    let activeId = null, renderedPlotWidth = 0;
     const variantName = c => {
         const speed = /скорость\s*(\d+)/iu.exec(c.version || '');
         return speed ? `Скорость ${speed[1]}` : (c.version || 'Кривая').slice(0, 50);
@@ -58,6 +65,14 @@
         const card = data.candidates.find(row => row.id === id || row.variants?.some(variant => variant.id === id)); if (!card) return;
         const variant = card.variants?.find(row => row.id === id);
         const c = variant ? {...card, ...variant} : card;
+        activeId = id;
+        const returnLink = root.querySelector('[data-duty-return]');
+        if (returnLink) {
+            returnLink.href = `${c.url}#product-purchase`;
+            returnLink.hidden = false;
+            returnLink.title = c.name;
+        }
+        if (updateUrl) root.dataset.dutyContext = 'model';
         const selectedInput = root.querySelector('[data-duty-selected]');
         if (selectedInput && updateUrl) {
             selectedInput.name = 'selected';
@@ -76,32 +91,36 @@
             });
         }
         const plot = find('plot'); plot.replaceChildren();
+        renderedPlotWidth = Math.round(plot.clientWidth);
         if (c.points.length > 1) {
-            const svg = svgNode('svg', { viewBox: '0 0 660 350', role: 'img', 'aria-label': `Кривая ${c.name}. Q — м³/ч, H — метры` }, plot);
+            const width = mobile.matches ? Math.max(240, renderedPlotWidth) : 660;
+            const height = mobile.matches ? 300 : 350;
+            const left = mobile.matches ? 48 : 58, right = width - (mobile.matches ? 12 : 32), bottom = height - 56;
+            const svg = svgNode('svg', { viewBox: `0 0 ${width} ${height}`, role: 'img', 'aria-label': `Кривая ${c.name}. Q — м³/ч, H — метры` }, plot);
             const family = (card.variants || [c]).flatMap(row => row.points);
             const maxQ = axisMax(Math.max(...family.map(p => p[0]), data.q || 0) * 1.04);
             const maxH = axisMax(Math.max(...family.map(p => p[1]), data.h || 0) * 1.08);
-            const x = v => 58 + v / maxQ * 570, y = v => 294 - v / maxH * 260;
+            const x = v => left + v / maxQ * (right - left), y = v => bottom - v / maxH * (bottom - 34);
             for (let i = 0; i <= 5; i++) {
                 const xx = x(maxQ * i / 5), yy = y(maxH * i / 5);
-                svgNode('line', { x1: xx, x2: xx, y1: 34, y2: 294, stroke: '#e5e9ec' }, svg);
-                svgNode('line', { x1: 58, x2: 628, y1: yy, y2: yy, stroke: '#e5e9ec' }, svg);
-                svgNode('text', { x: xx, y: 316, 'text-anchor': 'middle', 'font-size': 12, fill: '#69737c' }, svg, num(maxQ * i / 5));
-                svgNode('text', { x: 49, y: yy + 4, 'text-anchor': 'end', 'font-size': 12, fill: '#69737c' }, svg, num(maxH * i / 5));
+                svgNode('line', { x1: xx, x2: xx, y1: 34, y2: bottom, stroke: '#e5e9ec' }, svg);
+                svgNode('line', { x1: left, x2: right, y1: yy, y2: yy, stroke: '#e5e9ec' }, svg);
+                svgNode('text', { x: xx, y: bottom + 22, 'text-anchor': 'middle', 'font-size': 12, fill: '#69737c' }, svg, num(maxQ * i / 5));
+                svgNode('text', { x: left - 9, y: yy + 4, 'text-anchor': 'end', 'font-size': 12, fill: '#69737c' }, svg, num(maxH * i / 5));
             }
-            svgNode('text', { x: 58, y: 18, 'font-size': 13 }, svg, 'H, м');
-            svgNode('text', { x: 628, y: 343, 'text-anchor': 'end', 'font-size': 13 }, svg, 'Q, м³/ч');
+            svgNode('text', { x: left, y: 18, 'font-size': 13 }, svg, 'H, м');
+            svgNode('text', { x: right, y: height - 7, 'text-anchor': 'end', 'font-size': 13 }, svg, 'Q, м³/ч');
             (card.variants || []).filter(row => row.id !== c.id && row.points.length > 1).forEach(row => {
                 const background = svgNode('polyline', {points:row.points.map(p => `${x(p[0])},${y(p[1])}`).join(' '), stroke:colors[row.curve_color] || '#243c4e', 'stroke-width':1.5, opacity:.22, fill:'none'},svg);
                 svgNode('title',{},background,variantName(row));
             });
             svgNode('polyline', { points: c.points.map(p => `${x(p[0])},${y(p[1])}`).join(' '), stroke: colors[c.curve_color] || '#243c4e', 'stroke-width': 3, fill: 'none' }, svg);
             if (data.q !== null && data.h !== null) {
-                svgNode('path', { d: `M58 ${y(data.h)}H${x(data.q)}V294`, stroke: '#fa414b', 'stroke-dasharray': '4 4', fill: 'none' }, svg);
+                svgNode('path', { d: `M${left} ${y(data.h)}H${x(data.q)}V${bottom}`, stroke: '#fa414b', 'stroke-dasharray': '4 4', fill: 'none' }, svg);
                 const dot = svgNode('circle', { cx: x(data.q), cy: y(data.h), r: 6, 'data-duty-point': '', fill: '#fa414b', stroke: 'white', 'stroke-width': 2 }, svg);
                 svgNode('title', {}, dot, `Рабочая точка: ${num(data.q)} м³/ч; ${num(data.h)} м`);
-                svgNode('text', { x: 62, y: y(data.h) - 8, fill: '#fa414b', 'font-size': 13, 'font-weight': 600 }, svg, num(data.h));
-                svgNode('text', { x: x(data.q) + 7, y: 287, fill: '#fa414b', 'font-size': 13, 'font-weight': 600 }, svg, num(data.q));
+                svgNode('text', { x: left + 4, y: y(data.h) - 8, fill: '#fa414b', 'font-size': 13, 'font-weight': 600 }, svg, num(data.h));
+                svgNode('text', { x: x(data.q) + 7, y: bottom - 7, fill: '#fa414b', 'font-size': 13, 'font-weight': 600 }, svg, num(data.q));
             }
             node('p', '━ Кривая выбранного насоса · 🔴 Заданная рабочая точка', plot, { class: 'duty-hint' });
         } else if (c.catalog_materials?.graph) {
@@ -173,4 +192,12 @@
     root.querySelectorAll('[data-duty-select]').forEach(button => button.addEventListener('click', () => select(choices.get(Number(button.closest('[data-product-id]').dataset.productId)) || button.dataset.dutySelect, true)));
     root.querySelectorAll('[name=mode]').forEach(radio => radio.addEventListener('change', () => { find('method').hidden = radio.value !== 'calculate'; }));
     select(data.selected);
+    if (typeof ResizeObserver !== 'undefined') {
+        new ResizeObserver(() => {
+            if (activeId && Math.round(find('plot').clientWidth) !== renderedPlotWidth) select(activeId);
+        }).observe(find('plot'));
+    }
+    if (mobile.matches && location.hash === '#duty-chart') {
+        (root.querySelector('[role=alert]') || root.querySelector(data.selected ? '#duty-chart' : '#duty-results')).scrollIntoView({block: 'start'});
+    }
 })();

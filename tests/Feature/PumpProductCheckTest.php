@@ -54,6 +54,12 @@ class PumpProductCheckTest extends TestCase
         $result = $this->get('/tools/pump-selector?'.http_build_query($params))->assertOk();
         $this->assertSame($product->id.'-'.$curve->id, $result['selected']['id']);
         $this->assertSame('insufficient', $result['selected']['status']);
+        $result->assertSee('data-duty-context="model"', false)
+            ->assertSee($result['selected']['url'].'#product-purchase', false)
+            ->assertSee('Вернуться к покупке')
+            ->assertSee('inputmode="decimal"', false)
+            ->assertSee('formaction="'.route('pump-selector').'#duty-chart"', false);
+        $response->assertSee('id="product-purchase"', false);
     }
 
     public function test_missing_and_image_only_curves_do_not_promise_numeric_verification(): void

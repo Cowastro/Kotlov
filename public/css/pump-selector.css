@@ -28,3 +28,6 @@
 .duty-input .duty-primary{font-weight:600}
 /* Match the site's mobile input size and avoid iOS focus zoom. */
 @media(max-width:700px){.duty-input input::placeholder{font-size:16px!important}}
+.duty-chart{scroll-margin-top:100px}.duty-return{display:flex;align-items:center;justify-content:space-between;gap:12px;min-height:44px;padding:12px 14px;margin:12px 0;border-radius:8px;background:#172027;color:#fff!important;font-size:14px;font-weight:600;text-decoration:none}.duty-return[hidden]{display:none}
+@media(max-width:700px){.duty[data-duty-context=model] .duty-layout{grid-template-areas:'input' 'chart' 'results' 'docs'}.duty-input .duty-quantities input,.duty-input .duty-quantities select{height:44px;font-size:16px!important}.duty-input .duty-primary{min-height:44px}.duty-chart{scroll-margin-top:90px}}
+@media(max-width:380px){.duty-input .duty-quantities{grid-template-columns:minmax(0,1fr)}}
