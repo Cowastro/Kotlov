@@ -126,6 +126,53 @@ final class ContactRequestContext
         return $phone && preg_match('/^\d{10,15}$/D', $phone) && $this->samePhone($value, $phone) ? $phone : null;
     }
 
+    public function canReadOrder(Order $order, ?User $actor): bool
+    {
+        if (! $actor?->is_active || (int) auth()->id() !== (int) $actor->id || ! $actor->isManager()) {
+            return false;
+        }
+        $resource = $order->dealByInbox ? DealByOrderResource::class : OrderResource::class;
+
+        return $resource::canView($order) && app(OrderManagerAccess::class)->allows($actor, $order);
+    }
+
+    /** Reverse lookup: explicit order_id and saved contact candidates, without writing links. */
+    public function requestsForOrder(Order $order, ?User $actor): array
+    {
+        $empty = ['entries' => [], 'more' => false];
+        if (! $this->canReadOrder($order, $actor) || ! ContactRequestResource::canViewAny()) {
+            return $empty;
+        }
+        $phone = $this->phone($order->customer_phone);
+        $email = filter_var(trim((string) $order->customer_email), FILTER_VALIDATE_EMAIL)
+            ? mb_strtolower(trim($order->customer_email)) : null;
+        $leads = ContactRequestResource::getEloquentQuery()
+            ->where(function (Builder $q) use ($order, $phone, $email): void {
+                $q->where('order_id', $order->id);
+                if ($phone) {
+                    $q->orWhere(fn (Builder $q) => $this->matching($q, 'phone', $phone));
+                }
+                if ($email) {
+                    $q->orWhereRaw('LOWER(TRIM(email)) = ?', [$email]);
+                }
+            })
+            ->orderByRaw('CASE WHEN order_id = ? THEN 0 ELSE 1 END', [$order->id])
+            ->latest('updated_at')->latest('id')->cursor()
+            ->filter(fn ($lead) => ContactRequestResource::canView($lead) && $this->visibleLead($lead, $actor))
+            ->take(21)->values();
+
+        return ['more' => $leads->count() > 20, 'entries' => $leads->take(20)->map(fn ($lead) => [
+            'id' => $lead->id, 'label' => 'Обращение №'.$lead->id.' · '.$lead->channelLabel(),
+            'date' => $lead->updated_at?->timezone('Europe/Minsk')->format('d.m.Y H:i'),
+            'status' => ContactRequest::$statuses[$lead->status] ?? $lead->status,
+            'explicit' => (int) $lead->order_id === (int) $order->id,
+            'other_order' => filled($lead->order_id) && (int) $lead->order_id !== (int) $order->id,
+            'basis' => (int) $lead->order_id === (int) $order->id ? 'Привязано к заказу'
+                : (($phone && $this->samePhone($lead->phone, $phone)) ? 'Совпадение по телефону' : 'Совпадение по email'),
+            'url' => ContactRequestResource::getUrl('view', ['record' => $lead], panel: 'admin'),
+        ])->all()];
+    }
+
     public function linkedOrderUrl(ContactRequest $lead, ?User $actor): ?string
     {
         $order = $lead->order;
