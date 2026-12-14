@@ -1008,6 +1008,7 @@ class ViewOrder extends ViewRecord
 
                     Notification::make()->success()->title('Комментарий добавлен')->send();
                 }),
+            \App\Filament\Resources\Orders\Actions\CancellationReasonSmsAction::make(),
             Action::make('closeAsIrrelevant')
                 ->label('Отметить причину')
                 ->icon('heroicon-o-no-symbol')

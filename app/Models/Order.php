@@ -171,6 +171,8 @@ class Order extends Model
 
     private ?int $pendingStatusHistoryId = null;
 
+    private ?string $pendingCancellationReasonCode = null;
+
     /** A status move the customer is not told of (no SMS): an old order 1C moves, never confirmed on the site. */
     public bool $quietStatus = false;
 
@@ -336,7 +338,7 @@ class Order extends Model
             $historyId = $order->pendingStatusHistoryId;
             $order->pendingStatusHistoryId = null;
             if ($historyId !== null && $order->wasChanged('status') && ! $order->quietStatus) {
-                app(OrderStatusSmsNotifier::class)->record($order, $order->status, 'status:'.$historyId);
+                app(OrderStatusSmsNotifier::class)->record($order, $order->status, 'status:'.$historyId, $order->pendingCancellationReasonCode);
             }
             if ($order->wasChanged('customer_phone')) {
                 app(OrderCallHistory::class)->attachUnassigned($order);
@@ -430,10 +432,11 @@ class Order extends Model
         return $this->hasMany(OrderAccountingRequest::class)->latest('id');
     }
 
-    public function transitionTo(string $status, ?string $historyComment = null, array $attributes = []): bool
+    public function transitionTo(string $status, ?string $historyComment = null, array $attributes = [], ?string $cancellationReasonCode = null): bool
     {
         $previousStatus = $this->status;
         $this->pendingStatusHistoryComment = $historyComment;
+        $this->pendingCancellationReasonCode = $status === 'cancelled' ? $cancellationReasonCode : null;
 
         try {
             $updated = $this->update([...$attributes, 'status' => $status]);
@@ -445,6 +448,7 @@ class Order extends Model
             return $updated;
         } finally {
             $this->pendingStatusHistoryComment = null;
+            $this->pendingCancellationReasonCode = null;
         }
     }
 
@@ -805,7 +809,7 @@ class Order extends Model
             'archived_at' => now(),
             'archived_by' => Auth::id(),
             'archive_reason' => $reason,
-        ]);
+        ], cancellationReasonCode: $reasonType);
     }
 
     public function scopeArchived(Builder $query): Builder

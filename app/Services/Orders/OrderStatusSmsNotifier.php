@@ -8,10 +8,13 @@ use App\Models\OrderStatusSms;
 use App\Services\SmsByClient;
 use App\Services\Telephony\PhoneNumber;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Validation\ValidationException;
 use RuntimeException;
 
 final class OrderStatusSmsNotifier
 {
+    public const CANCELLATION_REASON_EVENT = 'cancellation-reason';
+
     private const REVIEW_EVENT = 'customer-review';
 
     public function __construct(private readonly SmsByClient $sms) {}
@@ -29,7 +32,7 @@ final class OrderStatusSmsNotifier
         return $message.' Дату отправки и детали уточнит менеджер.';
     }
 
-    public function record(Order $order, string $status, string $eventKey): void
+    public function record(Order $order, string $status, string $eventKey, ?string $cancellationReasonCode = null): void
     {
         if ($order->is_internal || ! $this->sms->configuredForSms() || ! app(DealByStatusSmsPolicy::class)->allows($order, $status, $eventKey)) {
             return;
@@ -44,14 +47,16 @@ final class OrderStatusSmsNotifier
             'shipped' => $order->isOneCOrderShipped() ? 'отгружен.' : ($order->delivery_type === 'pickup' ? 'готов к самовывозу.' : 'передан в доставку.'),
             'delivered' => 'доставлен.',
             'completed' => 'завершён.',
-            'cancelled' => 'отменён.',
+            'cancelled' => $this->cancellationTemplate($cancellationReasonCode),
             default => null,
         };
         if ($text === null) {
             return;
         }
 
-        $message = 'KOTLOV: '.$order->number.' '.$text;
+        $message = $status === 'cancelled'
+            ? $this->cancellationMessage($order, $cancellationReasonCode)
+            : 'KOTLOV: '.$order->number.' '.$text;
         if (in_array($status, ['confirmed', 'processing'], true)) {
             $message = $this->confirmationMessage($order);
             // Acceptance remains relevant while the manager transfers the order into execution.
@@ -89,6 +94,53 @@ final class OrderStatusSmsNotifier
                 'updated_at' => now(),
             ]);
         }
+    }
+
+    public function cancellationMessage(Order $order, ?string $reasonCode = null): string
+    {
+        return 'KOTLOV: Заказ '.$order->number.' '.$this->cancellationTemplate($reasonCode);
+    }
+
+    public function canClarifyCancellation(Order $order): bool
+    {
+        return $order->status === 'cancelled' && ! $order->is_internal
+            && $this->sms->configuredForSms()
+            && app(DealByStatusSmsPolicy::class)->allows($order, 'cancelled', self::CANCELLATION_REASON_EVENT)
+            && ! $order->statusSms()->where('event_key', self::CANCELLATION_REASON_EVENT)->exists()
+            && $order->statusSms()->where('order_status', 'cancelled')
+                ->whereIn('state', ['accepted', 'delivered', 'unconfirmed'])
+                ->whereIn('message', [$this->cancellationMessage($order), 'KOTLOV: '.$order->number.' отменён.'])->exists();
+    }
+
+    /** Explicit manager action only. Never called by import, scheduler or a status change. */
+    public function queueCancellationReason(Order $order, string $reasonCode): bool
+    {
+        abort_unless(auth()->user() && app(OrderManagerAccess::class)->allows(auth()->user(), $order) && OrderResource::canEdit($order), 403);
+        if (! array_key_exists($reasonCode, Order::CLOSURE_REASONS)) {
+            throw ValidationException::withMessages(['reason_type' => 'Выберите причину отмены из списка.']);
+        }
+
+        return DB::transaction(function () use ($order, $reasonCode): bool {
+            $current = Order::query()->lockForUpdate()->findOrFail($order->id);
+            app(OrderManagerAccess::class)->assertCanManage($current, auth()->user());
+            if ($current->statusSms()->where('event_key', self::CANCELLATION_REASON_EVENT)->exists()) {
+                return false;
+            }
+            if (! $this->canClarifyCancellation($current)) {
+                throw ValidationException::withMessages(['reason_type' => 'Уточнение недоступно: заказ должен быть отменён, общее СМС уже отправлено, а отправка уведомлений разрешена.']);
+            }
+            $this->record($current, 'cancelled', self::CANCELLATION_REASON_EVENT, $reasonCode);
+
+            return $current->statusSms()->where('event_key', self::CANCELLATION_REASON_EVENT)->exists();
+        });
+    }
+
+    private function cancellationTemplate(?string $reasonCode): string
+    {
+        return match ($reasonCode) {
+            'out_of_stock' => 'отменён: товара нет в наличии.',
+            default => 'отменён.',
+        };
     }
 
     /** Provider read only: never queues or resends a message. */
