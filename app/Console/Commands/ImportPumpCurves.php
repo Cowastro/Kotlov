@@ -33,7 +33,7 @@ class ImportPumpCurves extends Command
                     'source_revision' => 'required|string|max:255', 'source_page' => 'required|string|max:255',
                     'source_kind' => ['required', Rule::in(['manufacturer'])],
                     'expected_product_name' => 'required_with:digitization|string|max:500',
-                    'pump_type' => ['sometimes', Rule::in(['monoblock', 'multistage'])],
+                    'pump_type' => ['sometimes', Rule::in(array_keys(\App\Support\Catalog\PumpCatalog::SELECTOR_TYPES))],
                     'head_uncertainty_m' => 'required_with:digitization|numeric|gt:0|max:20',
                     'digitization' => 'sometimes|array:manufacturer_article,source_sha256,method,note',
                     'digitization.manufacturer_article' => 'required_with:digitization|string|max:100',

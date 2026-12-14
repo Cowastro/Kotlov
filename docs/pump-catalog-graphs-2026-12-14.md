@@ -1,0 +1,72 @@
+# Whole-catalogue pump graph import · 2026-12-14
+
+The public catalogue audit found 3,779 active, non-archived pump cards with graph images. All are covered by `database/data/pump-catalog-graphs-2026-12-14.jsonl`: 2,369 unique source-image SHA256 values and 4,071 solid curves. No graph was rejected in this snapshot. Source images remain on the existing product cards; no additional partner API, catalogue or assets were fetched.
+
+## Inventory
+
+| Brand | Cards |
+| --- | ---: |
+| UNIPUMP | 509 |
+| WELLMIX | 1173 |
+| IMP PUMPS | 1330 |
+| PURITY | 748 |
+| KOSHIN | 19 |
+
+| Selector type | Cards |
+| --- | ---: |
+| circulation | 1137 |
+| surface | 255 |
+| stations | 107 |
+| borehole | 185 |
+| drainage | 279 |
+| multistage | 929 |
+| monoblock | 844 |
+| sewage | 43 |
+
+## Source meaning and validation
+
+These images do not state a verified electrical frequency. No 50 Hz default was inferred from rotational speed, model name or the selector input. A catalogue-image result is visibly preliminary: `По графику есть запас · исполнение сверить`. Its H/margin describe the image; source frequency/speed/execution still require the passport. The three previously reviewed manufacturer/PURITY exact-article curves remain preferred and retain their attested frequency, source and uncertainty.
+
+Catalogue pictures can differ from manufacturer sheets. For TG32, the image reads approximately H(8)=17.179 m, while its reviewed manufacturer sheet gives 18 m. TG65's image reads H(18)=63.727 m versus approximately 62.7 m in its manufacturer sheet. The preferred manufacturer records were preserved. Independent maximum Q/H values never generate a curve.
+
+Each import checks the exact product ID, SKU, brand, full name/identity hash, graph URL already attached to that card and current file SHA256. A changed identity/file blocks the atomic import. Runtime checks the same binding and imported file size/mtime; a replaced source stops participating until re-imported. Known frequency mismatches never receive a numeric curve. Byte-identical image geometry can share memory only after each independent SKU/image binding passes, and only when its exact stored line payload hash also matches.
+
+## Reading the graph
+
+The offline tool recognizes at least three consistent numeric ticks on each axis and the Q/H units. Numeric ticks must fit the axis within 0.15% of their span; axis direction and coverage are checked. Only long, continuous saturated-colour components are read. Dashed extensions stay disconnected and are excluded. Five pixels are trimmed from each solid endpoint. Multiple long components of one colour are rejected as ambiguous.
+
+Curve-centre samples are reduced from at most 81 to 41 paired points. The additional interpolation residual is conservatively added to the reading uncertainty, alongside pixel thickness, axis fitting and rounding. That uncertainty is a reading precision, never a manufacturer tolerance. There is no percentage match, +8% allowance, artificial parabola or extrapolation. Speed labels are taken from the image legend only when recognized; otherwise the curve is identified by its original colour.
+
+## Catalogue performance and links
+
+The entire selected section participates in ranking. Products are read in chunks of 150; only 60 result cards are rendered per page. Heavy photo/document/attribute/stock relations are hydrated for the visible page. Sorting by confirmed stock uses the existing public resolver over the whole selected section. Public retail prices are read fresh, without a new price cache or partner/purchase-price exposure.
+
+Existing product URLs, selector query parameters, circulation calculator and B2B saves remain intact. Old `selected=PRODUCT-none` links continue selecting that product after its curve is imported. Source images, article documents, red duty point, axis guides, curve colour and PDF change together with selection. The knowledge-base guide now explains full-catalogue coverage and the two source levels. Existing news publication dates are unchanged.
+
+## Reproduction and release
+
+Run workflow `Server Artisan`, task `audit-pump-graphs`. Its downloadable report contains only public card identities, graph URLs/SHA, technical facts and document URLs; no prices, customers or credentials. Install the offline tool dependencies from `tools/pumps/requirements.txt` in an isolated environment, then:
+
+```
+python tools/pumps/download_catalog_graphs.py public-graph-catalog.json images
+python tools/pumps/digitize_catalog_graphs.py public-graph-catalog.json images readings --workers 2
+python tools/pumps/label_catalog_graphs.py readings images labels
+python tools/pumps/build_graph_manifest.py public-graph-catalog.json readings labels reviewed.jsonl
+```
+
+After deployment/migration:
+
+```
+php artisan pumps:import-catalog-graphs database/data/pump-catalog-graphs-2026-12-14.jsonl
+php artisan pumps:import-catalog-graphs database/data/pump-catalog-graphs-2026-12-14.jsonl --apply
+```
+
+JSONL is read twice in bounded memory; writes are one transaction. Repeating the import updates the same graph rows. It changes only `pump_catalog_graphs`; prices, stocks, products, existing manufacturer curves, orders and messages are untouched. New or replaced images need another audited batch; unsupported layouts remain unconfirmed.
+
+## Validation
+
+- Synthetic image tests exclude both dashed extensions and reject wrong units, inconsistent OCR ticks and wrong SHA.
+- PHP tests cover every pump type, exact image identity, known frequency mismatch, replaced files, outside/insufficient head, matching documents/PDF, JSONL rollback/idempotence, the entire 3,779-card manifest and original article goldens.
+- Regression checks retain the circulation calculation, catalogue filters and B2B selection behavior.
+- Browser: 1440 px desktop and 390 px mobile, UNIPUMP circulation/speed variants, borehole selection, full-section pagination preserving inputs, matching source/documents and zero horizontal mobile overflow. Old three manufacturer records still win over their catalogue-image counterparts.
+- Isolated full-catalogue SQLite preview uses public identities/images and omits retail prices. Local ranking measured approximately 1.3 seconds / 38 SQL queries; this is a development measurement, not a production latency promise.
