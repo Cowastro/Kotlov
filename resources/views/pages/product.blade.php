@@ -287,7 +287,7 @@
                                 @endphp
 
                                 {{-- Цена --}}
-                                <div class="product-infor-price mb-12">
+                                <div id="product-purchase" class="product-infor-price mb-12">
                                     @if ($product->is_archived)
                                         <h4 class="price-on-sale text-muted">Снят с продажи</h4>
                                     @elseif ($b2bOffer)
