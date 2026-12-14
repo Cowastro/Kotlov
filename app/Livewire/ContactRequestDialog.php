@@ -197,7 +197,7 @@ class ContactRequestDialog extends Component
                 $chat->aiIsPaused() => 'paused',
                 default => 'on',
             }
-            : null;
+        : null;
 
         return view('livewire.contact-request-dialog', [
             'lead' => $lead,

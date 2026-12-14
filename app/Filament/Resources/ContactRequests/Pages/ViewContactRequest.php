@@ -4,9 +4,9 @@ namespace App\Filament\Resources\ContactRequests\Pages;
 
 use App\Filament\Resources\ContactRequests\ContactRequestResource;
 use App\Filament\Resources\Orders\Actions\QuickOrderAction;
-use App\Filament\Resources\Orders\OrderResource;
 use App\Models\ContactRequest;
 use App\Models\User;
+use App\Services\Crm\ContactRequestContext;
 use Filament\Actions\Action;
 use Filament\Actions\ActionGroup;
 use Filament\Actions\EditAction;
@@ -36,6 +36,11 @@ class ViewContactRequest extends ViewRecord
         return Width::Full;
     }
 
+    public function linkedOrderUrl(): ?string
+    {
+        return app(ContactRequestContext::class)->linkedOrderUrl($this->record, auth()->user());
+    }
+
     protected function getHeaderActions(): array
     {
         return [
@@ -43,8 +48,8 @@ class ViewContactRequest extends ViewRecord
                 ->visible(fn (): bool => auth()->user()?->isManager() && ! $this->record->order_id
                     && ! $this->record->archived_at && $this->record->status !== 'cancelled'),
             Action::make('openOrder')->label('Открыть заказ')->icon('heroicon-o-shopping-cart')
-                ->visible(fn (): bool => auth()->user()?->isManager() && filled($this->record->order_id))
-                ->url(fn (): string => OrderResource::getUrl('view', ['record' => $this->record->order_id])),
+                ->visible(fn (): bool => $this->linkedOrderUrl() !== null)
+                ->url(fn (): ?string => $this->linkedOrderUrl()),
             Action::make('restore')
                 ->label('Вернуть в активные')
                 ->icon('heroicon-o-arrow-uturn-left')
