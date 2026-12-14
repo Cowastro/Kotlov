@@ -663,6 +663,11 @@ Route::get('/{landing}', HeatPumpLandingController::class)
     ->name('heat-pumps.landing');
 Route::get('/montazh-kaminov', FireplaceInstallationController::class)->name('fireplaces.installation');
 Route::get('/installers/{slug}', [InstallerController::class, 'show'])->name('installers.show');
+// «Монтаж под ключ» on product cards: impressions of the installer list and profile visits per placement.
+Route::post('/installer-placements/impressions', [\App\Http\Controllers\InstallerPlacementController::class, 'impressions'])
+    ->middleware('throttle:30,1')->name('installer-placements.impressions');
+Route::get('/installer-placements/{placement}/profile', [\App\Http\Controllers\InstallerPlacementController::class, 'profile'])
+    ->middleware('throttle:60,1')->name('installer-placements.profile');
 Route::get('/install-request', [InstallRequestController::class, 'create'])->name('install-requests.create');
 Route::post('/install-request', [InstallRequestController::class, 'store'])->middleware('public.form.protect:install-request')->name('install-requests.store');
 Route::get('/reviews', [ReviewController::class, 'index'])->name('reviews.index');

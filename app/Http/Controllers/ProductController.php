@@ -133,6 +133,9 @@ class ProductController extends Controller
             $fireplaceSpecs = $pumpSupplierSpecs;
         }
         $heaterEquipment = HeaterEquipment::details($product);
+        $installerPlacementsService = app(\App\Services\Installers\ProductInstallerPlacements::class);
+        $installerCity = $installerPlacementsService->currentCity(request());
+        $installerPlacements = $installerPlacementsService->forProduct($product, $installerCity);
         if ($manufacturerPump && ! $pumpDetailDocument && $pumpSupplierSpecs === []) {
             $fireplaceSpecs = [];
         }
@@ -502,6 +505,7 @@ class ProductController extends Controller
             'fireplaceSpecs', 'productCardSpecs', 'pumpDetailDocument', 'pumpSupplierSpecs', 'pumpCopy', 'manufacturerPump',
             'compatibleElectricProducts',
             'heaterEquipment', 'heaterEquipmentGroups',
+            'installerPlacements', 'installerCity',
             'showCompatibleInserts',
             'relatedProducts', 'productAccessoryLinks', 'compatibleModelLinks',
             'showsChimneyOffer',

@@ -71,6 +71,41 @@ class InstallerLeadDispatcher
         return ['matched' => $profiles->count(), 'sent' => $sent, 'failed' => $failed];
     }
 
+    /**
+     * A request where the client chose the installer (product card): offered to that installer alone, never to
+     * the general queue. Respects the mailing switch and the installer's own consent to get requests.
+     *
+     * @return array{matched:int, sent:int, failed:int}
+     */
+    public function dispatchToChosen(InstallRequest $request): array
+    {
+        $profile = $request->installerProfile()->with('user:id,email')->first();
+        if (! $profile || ! config('installer_leads.enabled') || ! $profile->lead_notifications || $this->matcher->email($profile) === null) {
+            return ['matched' => $profile ? 1 : 0, 'sent' => 0, 'failed' => 0];
+        }
+
+        $claimed = InstallRequest::query()->whereKey($request->id)->whereNull('leads_sent_at')->update(['leads_sent_at' => now()]);
+        if ($claimed === 0) {
+            return ['matched' => 1, 'sent' => 0, 'failed' => 0];
+        }
+
+        $lead = InstallRequestLead::query()->firstOrCreate([
+            'install_request_id' => $request->id,
+            'installer_profile_id' => $profile->id,
+        ]);
+        try {
+            Mail::mailer('transactional')->to($this->matcher->email($profile))
+                ->send(new InstallerLeadMail($lead->setRelations(['installRequest' => $request, 'installerProfile' => $profile]), $this->url($lead)));
+            $lead->forceFill(['notified_at' => now()])->save();
+
+            return ['matched' => 1, 'sent' => 1, 'failed' => 0];
+        } catch (\Throwable $e) {
+            Log::warning('Installer lead e-mail failed.', ['lead_id' => $lead->id, 'error' => $e->getMessage()]);
+
+            return ['matched' => 1, 'sent' => 0, 'failed' => 1];
+        }
+    }
+
     public function url(InstallRequestLead $lead): string
     {
         return url(URL::temporarySignedRoute('install-leads.show', now()->addDays((int) config('installer_leads.link_days', 7)),
