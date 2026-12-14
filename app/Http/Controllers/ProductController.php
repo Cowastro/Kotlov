@@ -8,8 +8,10 @@ use App\Models\Product;
 use App\Models\ProductAttributeValue;
 use App\Services\ChimneyBundlePromotion;
 use App\Services\HeatPumpProductPresenter;
+use App\Services\Installers\ProductInstallerPlacements;
 use App\Services\ProductPopularityService;
 use App\Services\ProductVariantSelector;
+use App\Services\PumpProductCheck;
 use App\Services\SaunaStoveFilterNormalizer;
 use App\Services\SeoMetadataBuilder;
 use App\Support\Catalog\BelomoOfficialMeterSpecs;
@@ -133,7 +135,7 @@ class ProductController extends Controller
             $fireplaceSpecs = $pumpSupplierSpecs;
         }
         $heaterEquipment = HeaterEquipment::details($product);
-        $installerPlacementsService = app(\App\Services\Installers\ProductInstallerPlacements::class);
+        $installerPlacementsService = app(ProductInstallerPlacements::class);
         $installerCity = $installerPlacementsService->currentCity(request());
         $installerPlacements = $installerPlacementsService->forProduct($product, $installerCity);
         if ($manufacturerPump && ! $pumpDetailDocument && $pumpSupplierSpecs === []) {
@@ -499,8 +501,11 @@ class ProductController extends Controller
                 ->values();
         }
 
+        $pumpProductCheck = app(PumpProductCheck::class)->forProduct($product);
+
         return view('pages.product', compact(
             'product',
+            'pumpProductCheck',
             'attributeValues',
             'fireplaceSpecs', 'productCardSpecs', 'pumpDetailDocument', 'pumpSupplierSpecs', 'pumpCopy', 'manufacturerPump',
             'compatibleElectricProducts',

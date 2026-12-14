@@ -418,6 +418,10 @@
                                     </p>
                                 @endif
 
+                                @if ($pumpProductCheck ?? null)
+                                    @include('partials.pump-product-check')
+                                @endif
+
                                 @if ($verifiedGasMeter)
                                     <aside class="gas-meter-fit mb-16" aria-label="Паспортные характеристики">
                                         <p class="gas-meter-fit__eyebrow">По паспорту производителя</p>
@@ -1590,6 +1594,7 @@
 </main>
 
 @push('styles')
+@if($pumpProductCheck ?? null)<link rel="stylesheet" href="{{ asset('css/pump-product-check.css').'?v='.filemtime(public_path('css/pump-product-check.css')) }}">@endif
 @if (str_contains((string) $product->content, 'product-description-faq'))
 <link rel="stylesheet" href="{{ asset('css/product-description-faq.css') }}">
 @endif
