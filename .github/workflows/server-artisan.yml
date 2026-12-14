@@ -228,8 +228,11 @@ jobs:
                 test -f "$application_log"
                 # Last 200 log lines, kept in a variable: only counts and a line number are printed.
                 recent_log="$(awk '{line[NR % 200] = $0} END {for (i = NR - 199; i <= NR; i++) if (i > 0) print line[i % 200]}' "$application_log")"
-                error_source="$(grep -oE '/app/[A-Za-z0-9_/]+\.php:[0-9]+' <<< "$recent_log" | awk 'NR == 1 {print}' || true)"
+                normalized_log="$(tr -d '\\' <<< "$recent_log")"
+                error_source="$(grep -oE '/app/[A-Za-z0-9_/]+\.php[:(][0-9]+' <<< "$normalized_log" | tr '(' ':' | awk 'NR == 1 {print}' || true)"
                 echo "error_source=${error_source:-none}"
+                error_key="$(grep -oE 'Undefined array key ["\x27]?[0-9A-Za-z_]+' <<< "$normalized_log" | awk 'END {print $NF}' | tr -cd '0-9A-Za-z_' || true)"
+                echo "error_key=${error_key:-none}"
                 echo "parse_errors=$(grep -Eic 'ParseError|syntax error|unexpected token' <<< "$recent_log" || true)"
                 echo "view_errors=$(grep -Eic 'ViewException|chimney-selector' <<< "$recent_log" || true)"
                 echo "type_errors=$(grep -Eic 'TypeError|ArgumentCountError' <<< "$recent_log" || true)"
@@ -365,6 +368,7 @@ jobs:
           echo "detail_log=$detail_log"
           if [[ "$TASK" == "diagnose-error-kinds" ]]; then
             grep -E '^error_source=(none|/app/[A-Za-z0-9_/]+\.php:[0-9]+)$' "$detail_log" || true
+            grep -E '^error_key=[0-9A-Za-z_]+$' "$detail_log" || true
             grep -E '^(parse_errors|view_errors|type_errors|memory_errors|undefined_errors|database_errors|parse_line|unexpected_end|unclosed_delimiter|unexpected_identifier|unexpected_closer|unexpected_separator|unexpected_blade_end)=[0-9]*$' "$detail_log" || true
           fi
           if [[ "$TASK" == "deploy-safe" && "$status" -ne 0 ]]; then
