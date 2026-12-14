@@ -240,6 +240,8 @@ jobs:
                 echo "error_template=${error_template:-none}"
                 error_method="$(grep -oE 'Call to undefined (method|function) [A-Za-z0-9_:]+\(' <<< "$normalized_log" | awk 'END {print $NF}' | tr -cd '0-9A-Za-z_:' || true)"
                 echo "error_method=${error_method:-none}"
+                error_relation="$(grep -oE 'undefined relationship \[[A-Za-z0-9_]+\]' <<< "$normalized_log" | awk 'END {print $NF}' | tr -cd '0-9A-Za-z_' || true)"
+                echo "error_relation=${error_relation:-none}"
                 echo "parse_errors=$(grep -Eic 'ParseError|syntax error|unexpected token' <<< "$recent_log" || true)"
                 echo "view_errors=$(grep -Eic 'ViewException|chimney-selector' <<< "$recent_log" || true)"
                 echo "type_errors=$(grep -Eic 'TypeError|ArgumentCountError' <<< "$recent_log" || true)"
@@ -378,6 +380,7 @@ jobs:
             grep -E '^error_key=[0-9A-Za-z_]+$' "$detail_log" || true
             grep -E '^error_variable=[0-9A-Za-z_]+$|^error_template=(none|/resources/views/[A-Za-z0-9_/-]+\.blade\.php)$' "$detail_log" || true
             grep -E '^error_method=[0-9A-Za-z_:]+$' "$detail_log" || true
+            grep -E '^error_relation=[0-9A-Za-z_]+$' "$detail_log" || true
             grep -E '^(parse_errors|view_errors|type_errors|memory_errors|undefined_errors|database_errors|parse_line|unexpected_end|unclosed_delimiter|unexpected_identifier|unexpected_closer|unexpected_separator|unexpected_blade_end)=[0-9]*$' "$detail_log" || true
           fi
           if [[ "$TASK" == "deploy-safe" && "$status" -ne 0 ]]; then
