@@ -2,8 +2,8 @@
 
 namespace App\Filament\Resources\ContactRequests\Schemas;
 
-use App\Filament\Resources\Orders\OrderResource;
 use App\Models\ContactRequest;
+use App\Services\Crm\ContactRequestContext;
 use App\Support\AdminPhoneLinks;
 use Filament\Infolists\Components\TextEntry;
 use Filament\Schemas\Components\Section;
@@ -18,6 +18,12 @@ class ContactRequestInfolist
         return $schema
             ->columns(3)
             ->components([
+                Section::make('Связь с клиентом')
+                    ->columnSpanFull()
+                    ->compact()
+                    ->visible(fn (ContactRequest $record): bool => blank($record->external_source))
+                    ->schema([View::make('filament.contact-requests.phone-context')]),
+
                 Section::make('Товар и источник')
                     ->icon('heroicon-o-shopping-bag')
                     ->columnSpanFull()
@@ -37,8 +43,8 @@ class ContactRequestInfolist
                     ->columns(4)
                     ->schema([
                         TextEntry::make('order.number')->label('Созданный заказ')
-                            ->visible(fn (ContactRequest $record): bool => filled($record->order_id))
-                            ->url(fn (ContactRequest $record): string => OrderResource::getUrl('view', ['record' => $record->order_id]))
+                            ->visible(fn (ContactRequest $record): bool => app(ContactRequestContext::class)->linkedOrderUrl($record, auth()->user()) !== null)
+                            ->url(fn (ContactRequest $record): ?string => app(ContactRequestContext::class)->linkedOrderUrl($record, auth()->user()))
                             ->color('primary'),
                         TextEntry::make('status')
                             ->label('Статус')

@@ -449,6 +449,15 @@ Schedule::command('supplier:sync-teploshop --apply --sync-retail-prices --retail
     ->runInBackground()
     ->appendOutputTo(storage_path('logs/teploshop-price-sync.log'));
 
+// ООО «Кипер Трэйд» (kiper.by): dealer cost and stock for batteries and UPS; the Kiper retail goes on cards
+// with no other supplier. Rows without a card stay as offers for supplier:kiper-create.
+Schedule::command('supplier:sync-kiper --apply --sync-retail-prices')
+    ->dailyAt('07:35')
+    ->timezone($supplierSyncTimezone)
+    ->withoutOverlapping(30)
+    ->runInBackground()
+    ->appendOutputTo(storage_path('logs/kiper-price-sync.log'));
+
 // TENKO: enrich only manually verified exact modifications from the official
 // manufacturer catalogue. Small batches avoid accidental broad replacements.
 Schedule::command('supplier:enrich-thermokraft-official --apply --limit=3')
