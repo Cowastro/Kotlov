@@ -161,6 +161,8 @@ final class PumpSelectorCatalog
             $candidate['stock'] = $product->publicAvailabilityLabel();
             $candidate['available'] = $product->publicAvailabilityStatus() === Product::AVAILABILITY_IN_STOCK;
             $candidate['catalog_materials'] = $materials->forProduct($product);
+            $candidate['graph_sync_status'] = $candidate['catalog_materials']['graph'] && ! $curve && ! $graph
+                ? (($graphs->get($product->id)?->status === 'review') ? 'review' : 'pending') : null;
             $candidate['points'] = $curve?->points ?? $line['points'] ?? [];
             $candidate['documents'] = $curve?->publicDocuments() ?? [];
             $candidate['curve_color'] = $line['color'] ?? 'blue';

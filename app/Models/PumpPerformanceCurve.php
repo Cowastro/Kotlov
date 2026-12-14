@@ -19,6 +19,12 @@ class PumpPerformanceCurve extends Model
 
     public function trustedFor(Product $product, int $hz): bool
     {
+        // An explicitly replaced catalogue graph must not silently fall back to an older attestation.
+        $catalogue = PumpCatalogGraph::where('product_id', $product->id)->first();
+        if ($catalogue && (($catalogue->calibration['supersedes_manufacturer'] ?? false) || ! $catalogue->applicableTo($product, $hz))) {
+            return false;
+        }
+
         return (int) $this->product_id === (int) $product->id && hash_equals($this->identity_hash, self::identity($product))
             && $this->article === $product->sku && $this->brand === $product->brand?->name
             && (int) $this->frequency_hz === $hz && $this->speed_rpm > 0 && trim($this->version) !== ''

@@ -21,8 +21,8 @@ class PumpCatalogGraph extends Model
             || ($this->frequency_hz !== null && $this->frequency_hz !== $hz)) {
             return false;
         }
-        $graphs = app(PumpCatalogMaterials::class)->forProduct($product)['drawings'];
-        if (! collect($graphs)->contains(fn ($image) => $image['is_graph'] && $image['url'] === $this->source_url)) {
+        $graph = app(PumpCatalogMaterials::class)->forProduct($product)['graph'];
+        if (($graph['url'] ?? null) !== $this->source_url) {
             return false;
         }
         $path = self::localPath($this->source_url);
@@ -40,11 +40,19 @@ class PumpCatalogGraph extends Model
         if ($parts === false || isset($parts['user']) || isset($parts['pass']) || preg_match('/[\x00-\x20\\\\]/', $url)
             || str_contains(rawurldecode(rawurldecode($path)), '..')
             || (isset($parts['host']) && strtolower($parts['host']) !== 'kotlov.by')
-            || ! preg_match('~^/(?:img|images|storage)/.+\.png$~i', $path)) {
+            || ! preg_match('~^/(?:img|images|storage)/.+\.(?:png|jpe?g|webp)$~i', $path)) {
             return null;
         }
 
-        return public_path(ltrim($path, '/'));
+        $local = public_path(ltrim($path, '/'));
+        $resolved = realpath($local);
+        // Public storage is a normal symlink; no other outside-public targets are accepted.
+        $roots = [realpath(public_path()), realpath(storage_path('app/public'))];
+        if ($resolved && ! collect($roots)->filter()->contains(fn ($root) => str_starts_with(str_replace('\\', '/', $resolved), rtrim(str_replace('\\', '/', $root), '/').'/'))) {
+            return null;
+        }
+
+        return $local;
     }
 
     public function evaluation(array $line, ?float $q, ?float $h): array

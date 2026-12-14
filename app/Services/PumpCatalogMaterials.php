@@ -28,7 +28,8 @@ final class PumpCatalogMaterials
             $documents[] = ['title' => mb_substr($label, 0, 200), 'url' => $url];
         }
 
-        return ['graph' => collect($drawings)->firstWhere('is_graph', true), 'drawings' => $drawings, 'documents' => $documents];
+        // A newly appended Q–H graph supersedes the older one. Dimension drawings do not.
+        return ['graph' => collect($drawings)->last(fn ($drawing) => $drawing['is_graph']), 'drawings' => $drawings, 'documents' => $documents];
     }
 
     private function allowedUrl(mixed $url, bool $image = false): bool

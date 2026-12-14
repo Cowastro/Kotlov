@@ -27,7 +27,7 @@ def build(catalog,results,labels,output,allow_incomplete=False):
     if nums and all(n in [50,60] for n in nums):hz.update(int(n) for n in nums)
    if re.search('вращ|оборот|rpm',key) and (re.search('об.?/мин|rpm',key+' '+unit) or 'вращения' in key):
     if len(nums)==1 and nums[0]>0:rpm.add(int(nums[0]))
-  kind=TYPES.get(row['category'])
+  kind=row.get('pump_type') or TYPES.get(row['category'])
   if not kind:raise ValueError('Unmapped pump category '+row['category'])
   if kind=='circulation' and re.search(r'\bin[- ]?line\b|ин[- ]?лайн',row['name'],re.I):kind='monoblock'
   installation={};power=re.findall(r'(?<!\d)(\d+(?:[.,]\d+)?)\s*(?:кВт|kW)(?![a-zа-я])',row['name'],re.I)

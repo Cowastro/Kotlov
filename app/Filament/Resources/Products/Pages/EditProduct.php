@@ -150,6 +150,7 @@ class EditProduct extends EditRecord
      */
     protected function mutateFormDataBeforeSave(array $data): array
     {
+        $data = \App\Services\PumpGraphSync::mergeUploads($data);
         $existingImagesWereSubmitted = array_key_exists('existing_images', $data);
 
         $existing = $existingImagesWereSubmitted
@@ -213,6 +214,8 @@ class EditProduct extends EditRecord
                     ->update($update);
             }
         }
+        $this->refreshFormData(['drawings']);
+        $this->data['new_pump_graphs'] = [];
     }
 
     /**
