@@ -2,6 +2,8 @@
 
 namespace App\Console\Commands;
 
+use App\Models\ActivityLog;
+use App\Models\Product;
 use App\Services\SupplierProductAvailabilityService;
 use App\Services\Suppliers\TskExportLink;
 use App\Support\Catalog\TskPumpClassifier;
@@ -210,6 +212,7 @@ class SyncTskNasosyCommand extends Command
         }
 
         $this->trace($classified);
+        $this->auditPriceVisibility($classified);
 
         return $apply
             ? $this->applyChanges($classified, $createNew, $categoryId)
@@ -1040,33 +1043,96 @@ class SyncTskNasosyCommand extends Command
 
     private function updateProductRetailAndStock(array $row, int $productId, $now): bool
     {
-        $product = DB::table('products')->where('id', $productId)->first([
-            'price',
-            'in_stock',
-            'availability_status',
-        ]);
-        if (! $product) {
-            return false;
+        return DB::transaction(function () use ($row, $productId, $now): bool {
+            $product = DB::table('products')->where('id', $productId)->lockForUpdate()->first([
+                'price',
+                'in_stock',
+                'availability_status',
+                'requires_price_confirmation', 'manual_stock_management', 'onec_retail_byn', 'is_sale', 'currency',
+            ]);
+            if (! $product) {
+                return false;
+            }
+
+            $update = [
+                'in_stock' => $row['stock']['in_stock'],
+                'availability_status' => $this->productAvailability($row['stock']['status']),
+                'updated_at' => $now,
+            ];
+            if ($row['retail_price'] !== null) {
+                $update['price'] = $row['retail_price'];
+            }
+            $hold = $this->exportPriceHold($row, $product);
+            $holdChanged = $hold !== null && $hold !== (bool) $product->requires_price_confirmation;
+            if ($hold !== null) {
+                $update['requires_price_confirmation'] = $hold;
+            }
+
+            $changed = (bool) $product->in_stock !== (bool) $update['in_stock']
+                || (string) $product->availability_status !== (string) $update['availability_status']
+                || (isset($update['price']) && abs((float) $product->price - (float) $update['price']) > 0.001)
+                || $holdChanged;
+
+            if ($changed) {
+                DB::table('products')->where('id', $productId)->update($update);
+            }
+            if ($holdChanged) {
+                ActivityLog::create([
+                    'action' => $hold ? 'tsk_export_price_hold_applied' : 'tsk_export_price_hold_released',
+                    'model_type' => Product::class, 'model_id' => $productId,
+                    'old_values' => ['requires_price_confirmation' => (bool) $product->requires_price_confirmation],
+                    'new_values' => ['requires_price_confirmation' => $hold, 'public_retail' => $row['retail_price'],
+                        'supplier_article' => $row['norm_article']],
+                    'user_agent' => 'supplier:sync-tsk-nasosy',
+                ]);
+            }
+
+            return $changed;
+        });
+    }
+
+    /** A validated cabinet export owns retail; never publish its purchase price as retail. */
+    private function exportPriceHold(array $row, object $product): ?bool
+    {
+        if (($row['source'] ?? null) !== 'tsk_export' || ($row['retail_price'] ?? 0) <= 0 || ($row['price'] ?? 0) <= 0
+            || $product->manual_stock_management || (float) $product->onec_retail_byn > 0 || $product->is_sale
+            || ! in_array($product->currency, [null, '', 'BYN'], true)) {
+            return null;
         }
 
-        $update = [
-            'in_stock' => $row['stock']['in_stock'],
-            'availability_status' => $this->productAvailability($row['stock']['status']),
-            'updated_at' => $now,
-        ];
-        if ($row['retail_price'] !== null) {
-            $update['price'] = $row['retail_price'];
+        return (($row['retail_price'] - $row['price']) / $row['retail_price'] * 100)
+            < (float) config('shop.order_management.minimum_margin_percent', 10);
+    }
+
+    /** Full matched catalogue audit, including unchanged prices hidden by an old hold. */
+    private function auditPriceVisibility(array $rows): void
+    {
+        $byProduct = collect($rows)->filter(fn ($row) => $row['action'] === 'matched')->keyBy('matched_product_id');
+        $metrics = ['visibility_checked' => 0, 'visibility_retail_changed' => 0, 'visibility_releases' => 0,
+            'visibility_holds' => 0, 'visibility_protected' => 0];
+        foreach ($byProduct->keys()->chunk(500) as $ids) {
+            foreach (DB::table('products')->whereIn('id', $ids)->get(['id', 'price', 'requires_price_confirmation',
+                'manual_stock_management', 'onec_retail_byn', 'is_sale', 'currency']) as $product) {
+                $row = $byProduct[$product->id];
+                $metrics['visibility_checked']++;
+                $metrics['visibility_retail_changed'] += (int) ($row['retail_price'] !== null && abs((float) $product->price - $row['retail_price']) > 0.005);
+                $hold = $this->exportPriceHold($row, $product);
+                $reason = match (true) {
+                    $hold === false && (bool) $product->requires_price_confirmation => 'release',
+                    $hold === true && ! $product->requires_price_confirmation => 'hold',
+                    $hold === null && (bool) $product->requires_price_confirmation => 'protected',
+                    default => null,
+                };
+                if ($reason !== null) {
+                    $key = ['release' => 'visibility_releases', 'hold' => 'visibility_holds', 'protected' => 'visibility_protected'][$reason];
+                    $metrics[$key]++;
+                    $this->line('audit.tsk_sync.price_visibility='.$product->id.':'.$reason);
+                }
+            }
         }
-
-        $changed = (bool) $product->in_stock !== (bool) $update['in_stock']
-            || (string) $product->availability_status !== (string) $update['availability_status']
-            || (isset($update['price']) && abs((float) $product->price - (float) $update['price']) > 0.001);
-
-        if ($changed) {
-            DB::table('products')->where('id', $productId)->update($update);
+        foreach ($metrics as $key => $value) {
+            $this->line("metric.tsk_sync.{$key}={$value}");
         }
-
-        return $changed;
     }
 
     private function productAvailability(string $stockStatus): string
