@@ -92,3 +92,9 @@ The companion migration prepares an unpublished, undated announcement `novyy-pod
 The knowledge guide `/baza-znaniy/podbor-nasosa-po-rabochey-tochke` follows the existing static knowledge-base architecture. Its card is included in knowledge-base search and tags, and it ships together with the selector code. Both materials link to the new tool and existing heating calculator and explicitly explain missing curves and mounting checks. No announcements are sent and no production posts are changed by this branch.
 
 Authorized release: merge only after checks, run the standard deploy-safe workflow, verify the live selector and guide, then run `php artisan pumps:selector-release --publish-news` to publish only the prepared announcement. Without the flag this command is read-only and reports deployed Git revision/readiness. Repeating publication preserves the existing publication date.
+
+## Existing product graphs and drawings
+
+The selector also reads the selected product’s already-public `drawings` and `documents`. A labelled graph image is displayed in the main panel when no verified numerical curve is available; dimensions and document links appear alongside it. The status then says “График есть · расчёт не подключён”, never that the image is missing. Raw images do not generate Q/H points, margins, a point overlay or a calculation PDF. Their execution/frequency must be checked separately. Numerical curves remain exact-SKU/variant/frequency bound. Images use existing local/public catalogue assets, without copying additional partner assets or calling partner curve endpoints. Unsafe image/document URLs are excluded, and a dimension drawing is not labelled a hydraulic graph.
+
+Verified locally with the public WELLMIX TG 32-18/2T card: the existing graph and four drawings load, full-size graph link is present, and the 390px mobile layout has no horizontal overflow. Focused selector/hydraulics/publication suite: 13 tests / 101 assertions.
