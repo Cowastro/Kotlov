@@ -5,19 +5,21 @@
     const original = link.href;
     const box = panel.querySelector('[data-pump-last-result]');
     let evidence = {};
+    let speeds = {};
     try { evidence = JSON.parse(panel.querySelector('[data-pump-evidence]')?.textContent || '{}'); } catch (_) { /* Keep history unconfirmed. */ }
+    try { speeds = JSON.parse(panel.querySelector('[data-pump-speeds]')?.textContent || '{}'); } catch (_) { /* Do not guess the speed. */ }
     const restore = () => {
         link.href = window.PumpCheckMemory.restore(panel.dataset.productId, original) || original;
         if (box) {
-            const summary = window.PumpCheckMemory.summary(panel.dataset.productId, original, evidence);
+            const summary = window.PumpCheckMemory.summary(panel.dataset.productId, original, evidence, speeds);
             box.hidden = !summary;
             if (summary) {
                 panel.dataset.hasLastResult = 'true';
-                box.querySelector('[data-pump-last-point]').textContent = summary.point;
+                box.querySelector('[data-pump-last-point]').textContent = [summary.point, summary.speed?.replace(/^Скорость /u, 'ск. ')].filter(Boolean).join(' · ');
                 const status = box.querySelector('[data-pump-last-status]');
                 status.textContent = summary.label;
                 status.dataset.state = summary.state;
-                box.title = `Последняя проверка: ${summary.point}. ${summary.label}. Проверка напора не подтверждает монтажную совместимость.`;
+                box.title = `Последняя проверка: ${[summary.point, summary.speed].filter(Boolean).join(' · ')}. ${summary.label}. Проверка напора не подтверждает монтажную совместимость.`;
             } else {
                 delete panel.dataset.hasLastResult;
             }

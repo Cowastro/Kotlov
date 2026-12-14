@@ -144,6 +144,20 @@ test('legacy saved points keep their parameters without inventing a verdict', ()
     assert.equal(memory.summary(42, href(42), currentEvidence).state, 'stale');
 });
 
+test('the last check uses only the speed of its current matching curve', () => {
+    const {memory} = fixture();
+    const speeds = {'42-g89-1:60': 'Скорость 2', '42-g89-2:60': 'Скорость 3', '42-g89-1:50': 'Скорость 1'};
+    memory.save(42, params, result);
+    assert.equal(memory.summary(42, href(42), currentEvidence, speeds).speed, 'Скорость 2');
+    assert.equal(memory.summary(42, href(42), {}, speeds).speed, null);
+    assert.equal(memory.summary(42, href(42), currentEvidence, {}).speed, null);
+    assert.equal(memory.summary(42, href(42), currentEvidence, null).speed, null);
+    memory.save(42, {...params, selected: '42-none'}, result);
+    assert.equal(memory.summary(42, href(42), currentEvidence, speeds).speed, 'Скорость 2');
+    memory.save(42, {...params, selected: '42-g89-2'}, {...result, id: '42-g89-2'});
+    assert.equal(memory.summary(42, href(42), {'42-g89-2:60': evidenceKey}, speeds).speed, 'Скорость 3');
+});
+
 test('a different point or speed cannot inherit the previous positive verdict', () => {
     const {memory, records} = fixture();
     memory.save(42, params, result);
@@ -163,14 +177,16 @@ test('the card displays the compact verdict and removes it after reset', () => {
     const link = {href: href(42), addEventListener() {}};
     const panel = {dataset: {productId: '42'}, querySelector: selector => ({
         '.pump-check__action': link, '[data-pump-last-result]': box,
-        '[data-pump-evidence]': {textContent: JSON.stringify(currentEvidence)}
+        '[data-pump-evidence]': {textContent: JSON.stringify(currentEvidence)},
+        '[data-pump-speeds]': {textContent: JSON.stringify({'42-g89-1:60': 'Скорость 2'})}
     })[selector] || null};
     vm.runInNewContext(readFileSync(join(__dirname, '../../public/js/pump-product-memory.js'), 'utf8'), {
         window: {PumpCheckMemory: memory, addEventListener: (event, handler) => { events[event] = handler; }},
         document: {querySelector: () => panel}
     });
     assert.equal(box.hidden, false);
-    assert.equal(point.textContent, '100 л/мин · 0,3 бар');
+    assert.equal(point.textContent, '100 л/мин · 0,3 бар · ск. 2');
+    assert.match(box.title, /Скорость 2/);
     assert.equal(status.textContent, 'Напора хватает');
     assert.equal(status.dataset.state, 'passes');
     memory.clear(42);

@@ -12,6 +12,7 @@
         <p class="pump-check__description">Задайте нужные расход и напор и сравните насосы по рабочей точке. Для этой модели расчётной кривой пока нет.</p>
     @endif
     <script type="application/json" data-pump-evidence>@json($pumpProductCheck['evidence'] ?? [])</script>
+    <script type="application/json" data-pump-speeds>@json($pumpProductCheck['speeds'] ?? [])</script>
     <div class="pump-check__cta">
         <div class="pump-check__last" data-pump-last-result hidden aria-live="polite">
             <span class="pump-check__last-caption">Последняя проверка</span>

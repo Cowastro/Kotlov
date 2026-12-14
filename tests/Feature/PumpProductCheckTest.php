@@ -113,4 +113,22 @@ class PumpProductCheckTest extends TestCase
         $this->assertArrayNotHasKey($key.':50', $card['evidence']);
         $this->assertArrayHasKey($key.':60', $card['evidence']);
     }
+
+    public function test_speed_labels_belong_to_the_exact_curve_and_frequency(): void
+    {
+        $product = $this->product();
+        $first = $this->curve($product);
+        $first->update(['version' => 'Скорость 1 · зелёная линия']);
+        $second = $this->curve($product);
+        $second->update(['version' => 'Скорость 3 · коричневая линия', 'frequency_hz' => 60]);
+        $fixed = $this->curve($product);
+        $service = app(PumpProductCheck::class);
+        $speeds = $service->forProduct($product)['speeds'];
+        $this->assertSame('Скорость 1', $speeds[$product->id.'-'.$first->id.':50']);
+        $this->assertSame('Скорость 3', $speeds[$product->id.'-'.$second->id.':60']);
+        $this->assertSame('2900 об/мин', $speeds[$product->id.'-'.$fixed->id.':50']);
+        $this->assertArrayNotHasKey($product->id.'-'.$second->id.':50', $speeds);
+        $fixed->update(['identity_hash' => str_repeat('0', 64)]);
+        $this->assertArrayNotHasKey($product->id.'-'.$fixed->id.':50', $service->forProduct($product)['speeds']);
+    }
 }
