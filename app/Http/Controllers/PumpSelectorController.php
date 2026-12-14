@@ -4,6 +4,7 @@ namespace App\Http\Controllers;
 
 use App\Models\Product;
 use App\Models\PumpPerformanceCurve;
+use App\Services\PumpCatalogMaterials;
 use App\Services\PumpDutyPoint;
 use App\Support\Catalog\PumpCatalog;
 use Dompdf\Dompdf;
@@ -66,6 +67,7 @@ class PumpSelectorController extends Controller
             ? PumpPerformanceCurve::whereIn('product_id', $products->modelKeys())->orderBy('id')->get()->groupBy('product_id') : collect();
         $candidates = [];
         foreach ($products as $product) {
+            $materials = app(PumpCatalogMaterials::class)->forProduct($product);
             $catalog = app(PumpCatalog::class);
             $facts = $catalog->productFacts($product, $product->category->slug, $catalog->dimensions($product->category->slug));
             $rows = in_array($input['tip'], ['multistage', 'monoblock'], true)
@@ -86,6 +88,9 @@ class PumpSelectorController extends Controller
                     continue;
                 }
                 $evaluation = PumpDutyPoint::evaluate($q !== null && $h !== null ? $curve?->points : null, $q ?? 0, $h ?? 0);
+                $statusLabel = $evaluation['status'] === 'unknown'
+                    ? ($curve ? 'Введите расход и напор' : ($materials['graph'] ? 'График есть · расчёт не подключён' : 'Нет числовых данных Q–H'))
+                    : PumpDutyPoint::LABELS[$evaluation['status']];
                 $candidates[] = [
                     'id' => $product->id.'-'.($curve?->id ?? 'none'), 'product_id' => $product->id,
                     'name' => $product->name, 'sku' => $product->sku, 'brand' => $product->brand?->name,
@@ -100,6 +105,7 @@ class PumpSelectorController extends Controller
                     'impeller' => $curve?->impeller_mm, 'points' => $curve?->points ?? [],
                     'source' => $curve ? ['url' => $curve->source_url, 'revision' => $curve->source_revision, 'page' => $curve->source_page, 'synthetic' => $curve->source_kind === 'synthetic'] : null,
                     'documents' => $curve?->publicDocuments() ?? [], 'installation' => $installation,
+                    'catalog_materials' => $materials, 'status_label' => $statusLabel,
                     ...$evaluation,
                 ];
             }

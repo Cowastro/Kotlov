@@ -340,3 +340,10 @@
     .duty-mini-specs {
     font-size:12px}
 }
+
+.duty-catalog-graph { margin: 14px 0; }
+.duty-catalog-graph img { display: block; width: 100%; max-height: 440px; object-fit: contain; }
+.duty-catalog-graph figcaption { color: #69737c; font-size: 12px; margin-top: 10px; }
+.duty-docs h3 { font-size: 14px; margin: 20px 0 8px; }
+.duty-docs .duty-drawing-link { display: flex; align-items: center; gap: 10px; }
+.duty-drawing-link img { width: 48px; height: 48px; object-fit: contain; flex: none; background: #f7f8f9; border-radius: 6px; }

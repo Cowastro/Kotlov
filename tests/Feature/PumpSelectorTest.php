@@ -17,6 +17,49 @@ class PumpSelectorTest extends TestCase
         $this->seed(PumpSelectorDemoSeeder::class);
     }
 
+    public function test_existing_graphs_and_documents_are_shown_without_inventing_numeric_curve_data(): void
+    {
+        $this->seedPumps();
+        $product = Product::where('sku', 'DEMO-monoblock-UNKNOWN')->firstOrFail();
+        $product->update([
+            'drawings' => [
+                ['label' => 'График напора и расхода', 'url' => '/img/products/tsk-nasosy/razmery/grafik-12019998.png'],
+                ['label' => 'Габаритные размеры', 'url' => '/img/products/tsk-nasosy/razmery/dimensions.webp'],
+                ['label' => 'График', 'url' => 'https://other.example/img/graph.png'],
+                ['label' => 'График', 'url' => '/img/%2e%2e/private.png'],
+            ],
+            'documents' => [['label' => 'Паспорт серии', 'url' => '/docs/series.pdf'], 'https://manufacturer.example/manual.pdf', 'javascript:alert(123456)'],
+        ]);
+        $response = $this->get('/tools/pump-selector?tip=monoblock&q=18&h=50&selected='.$product->id.'-none')->assertOk();
+        $candidate = $response['selected'];
+        $this->assertSame($product->id.'-none', $candidate['id']);
+        $this->assertSame('unknown', $candidate['status']);
+        $this->assertSame('График есть · расчёт не подключён', $candidate['status_label']);
+        $this->assertSame([], $candidate['points']);
+        $this->assertNull($candidate['head']);
+        $this->assertNull($candidate['margin']);
+        $this->assertNull($candidate['source']);
+        $this->assertSame('/img/products/tsk-nasosy/razmery/grafik-12019998.png', $candidate['catalog_materials']['graph']['url']);
+        $this->assertCount(2, $candidate['catalog_materials']['drawings']);
+        $this->assertCount(2, $candidate['catalog_materials']['documents']);
+        $this->assertSame([], $candidate['documents']);
+        $neighbor = collect($response['candidates'])->first(fn ($row) => $row['product_id'] !== $product->id);
+        $this->assertNull($neighbor['catalog_materials']['graph']);
+    }
+
+    public function test_dimensions_only_are_not_mislabeled_as_a_graph_and_wrong_frequency_is_unconfirmed(): void
+    {
+        $this->seedPumps();
+        $product = Product::where('sku', 'DEMO-monoblock-63')->firstOrFail();
+        $product->update(['drawings' => [['label' => 'Габаритные размеры', 'url' => '/img/products/dimensions.png']]]);
+        $candidate = $this->get('/tools/pump-selector?tip=monoblock&q=18&h=62&hz=60&selected='.$product->id.'-none')->assertOk()['selected'];
+        $this->assertNull($candidate['catalog_materials']['graph']);
+        $this->assertCount(1, $candidate['catalog_materials']['drawings']);
+        $this->assertSame('Нет числовых данных Q–H', $candidate['status_label']);
+        $this->assertSame('unknown', $candidate['status']);
+        $this->assertSame([], $candidate['points']);
+    }
+
     public function test_selector_uses_exact_curve_and_units_and_ranks_margin_instead_of_independent_maxima(): void
     {
         $this->seedPumps();
