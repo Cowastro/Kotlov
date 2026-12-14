@@ -131,7 +131,14 @@
             catalogDocuments.forEach(doc => node('a', `${doc.title} ↗`, docs, { href: doc.url, target: '_blank', rel: 'noopener noreferrer' }));
             materials.drawings.forEach(drawing => {
                 const link = node('a', '', docs, { href: drawing.url, target: '_blank', rel: 'noopener noreferrer', class: 'duty-drawing-link' });
-                node('img', '', link, { src: drawing.url, alt: drawing.title, loading: 'lazy', width: '48', height: '48' });
+                const icon = svgNode('svg', { viewBox: '0 0 24 24', width: '24', height: '24', fill: 'none', stroke: 'currentColor', 'stroke-width': '1.6', 'stroke-linecap': 'round', 'stroke-linejoin': 'round', 'aria-hidden': 'true', class: 'duty-drawing-icon' }, link);
+                if (drawing.is_graph) {
+                    svgNode('path', { d: 'M4 3v17h17M7 6c5 0 8 3 12 10' }, icon);
+                    svgNode('path', { d: 'M8 18v2m6-2v2M4 8h2m-2 6h2' }, icon);
+                } else {
+                    svgNode('rect', { x: '7', y: '7', width: '10', height: '10', rx: '1' }, icon);
+                    svgNode('path', { d: 'M7 3h10M7 2v2m10-2v2M3 7v10M2 7h2m-2 10h2M10 10h4v4h-4z' }, icon);
+                }
                 node('span', `${drawing.title} ↗`, link);
             });
             node('a', 'Открыть карточку товара ↗', docs, { href: c.url, target: '_blank', rel: 'noopener noreferrer' });
