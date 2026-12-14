@@ -12,6 +12,15 @@ class PumpSelectorTest extends TestCase
 {
     use RefreshDatabase;
 
+    public function test_circulation_with_legacy_supplier_account_does_not_load_supplier_channel_relation_on_user(): void
+    {
+        $supplierAccount = \App\Models\User::factory()->create();
+        $category = \App\Models\Category::firstOrCreate(['slug' => 'tsirkulyatsionnyie'], ['name' => 'Циркуляционные', 'is_active' => true]);
+        $product = Product::create(['name' => 'WILO test circulation', 'sku' => 'TEST-WILO-SUPPLIER', 'slug' => 'test-wilo-supplier', 'category_id' => $category->id, 'supplier_id' => $supplierAccount->id, 'is_active' => true, 'is_archived' => false, 'price' => 100]);
+        $this->get('/tools/pump-selector?run=1&tip=circulation&mode=direct&q=2&qunit=m3h&h=8&hunit=m&hz=50&voltage=&brand=&orientation=&power_min=&power_max=&inlet=&outlet=&connection=&sort=duty')
+            ->assertOk()->assertSee($product->sku)->assertSee('Расчёт циркуляции и сохранение подбора');
+    }
+
     private function seedPumps(): void
     {
         $this->seed(PumpSelectorDemoSeeder::class);

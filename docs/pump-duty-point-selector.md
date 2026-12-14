@@ -98,3 +98,33 @@ Authorized release: merge only after checks, run the standard deploy-safe workfl
 The selector also reads the selected product’s already-public `drawings` and `documents`. A labelled graph image is displayed in the main panel when no verified numerical curve is available; dimensions and document links appear alongside it. The status then says “График есть · расчёт не подключён”, never that the image is missing. Raw images do not generate Q/H points, margins, a point overlay or a calculation PDF. Their execution/frequency must be checked separately. Numerical curves remain exact-SKU/variant/frequency bound. Images use existing local/public catalogue assets, without copying additional partner assets or calling partner curve endpoints. Unsafe image/document URLs are excluded, and a dimension drawing is not labelled a hydraulic graph.
 
 Verified locally with the public WELLMIX TG 32-18/2T card: the existing graph and four drawings load, full-size graph link is present, and the 390px mobile layout has no horizontal overflow. Focused selector/hydraulics/publication suite: 13 tests / 101 assertions.
+
+
+## Reviewed numerical curves · 2026-12-14
+
+The checked-in manifest `database/data/pump-reviewed-curves-2026-12-14.json` contains three exact articles, not a bulk conversion of catalogue pictures:
+
+| SKU | Manufacturer article / execution | Source | Digitized Q range | Head reading uncertainty |
+| --- | --- | --- | --- | --- |
+| KOTLOV-004011 | WELLMIX 12019998 · TG32-18/2T BQQE, 50 Hz, 2900 rpm | wellmix-pump.ru exact datasheet, p. 1 | 0–12.4 m³/h | ±0.3 m |
+| KOTLOV-024598 | WELLMIX 12019959 · TG65-61/2T BQQE, 50 Hz, 2900 rpm | wellmix-pump.ru exact datasheet, p. 1 | 0–69.5 m³/h | ±0.6 m |
+| KOTLOV-026712 | PURITY 100590581 · PTD65-51G/2 (N), 400/690 V, 50 Hz; datasheet heading 3000 rpm | cnPurity.ru public exact-article leaflet, p. 3 | 0–99.5 m³/h | ±0.7 m |
+
+`docs/pump-curve-digitization-2026-12-14.json` records pixel calibration, sampled centres and pairs. Each manifest entry pins the PDF SHA256, exact catalogue name, own SKU and manufacturer article already present in its graph filename. Review used extracted original images for TG32 and PURITY, and a 2200 px Poppler render for TG65; axes were calibrated independently, curve centres sampled and the overlay visually checked. Sample endpoints stop inside the plotted domain. Uncertainty conservatively includes line thickness, pixel calibration, rounding and interpolation; it is **not** an ISO/manufacturer pump tolerance. A positive or negative margin within that reading uncertainty is unconfirmed. No +8% allowance, curve extension, adjacent article or old-family substitution is applied.
+
+PURITY's older general 50 Hz catalogue has a different PTD65-51G/2 curve and is **not** the source for article 100590581 (N). Its exact leaflet also gives an optimal flow band 30–62.5 m³/h. That is noted in the selector and PDF; the Q18/H62 example is preliminary and falls outside that optimal band. The source sheet's nominal table and plotted curve are not interchangeable. The manufacturer WELLMIX sheet gives approximately H62.7 at Q18 for TG65; the selector must not replace it with a partner screenshot's H63.7.
+
+No source PDFs or partner graphical assets were copied into the repository. Links refer to public manufacturer/distributor documents; existing shop drawings and article documents remain available. No guest receives purchase/partner prices. Source notes and checksums are retained in the calculation PDF.
+
+After deploying the migration, validate then explicitly apply:
+
+```
+php artisan pumps:import-curves database/data/pump-reviewed-curves-2026-12-14.json
+php artisan pumps:import-curves database/data/pump-reviewed-curves-2026-12-14.json --apply
+```
+
+Import is atomic and repeatable and changes only `pump_performance_curves`. An exact name/SKU/brand or matched graph article change blocks import for review. Reviewed `pump_type` allows the PURITY In-Line card to participate despite its legacy circulation category; product URLs/categories stay unchanged. Reviewed candidates are loaded before the 600-product cap.
+
+Regression: the selector previously eagerly loaded `supplier.latestChannelTransition`, but `Product::supplier()` returns a legacy `User`. With a non-null supplier account (e.g. WILO circulation cards), this raised `RelationNotFoundException`. Load the account itself; supplier channel transitions remain on the actual Supplier models loaded through `withSupplierChannels()`.
+
+Browser checks: 1440 px desktop and 390 px mobile, red duty point/dashed guides, exact source/documents changing with card selection, no horizontal overflow on mobile, TG32 outside range, PURITY's uncertain +0.6 m result. Synthetic demos remain separate. The remaining catalogue pictures require individual exact-article review/import; they do not automatically become numeric curves.

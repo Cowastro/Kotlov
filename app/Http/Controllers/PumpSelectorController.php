@@ -72,7 +72,9 @@ class PumpSelectorController extends Controller
             // Do not lose reviewed models behind the bounded catalogue's first 600 IDs.
             $query->orderByDesc(PumpPerformanceCurve::selectRaw('COUNT(*)')->whereColumn('product_id', 'products.id')->where('frequency_hz', $input['hz']));
         }
-        $products = $query->withSupplierChannels()->with(['category', 'brand', 'allAttributeValues.attribute', 'allAttributeValues.option', 'supplier.latestChannelTransition'])->orderBy('id')->limit(601)->get();
+        // Product::supplier is a legacy User account, not the Supplier channel model.
+        // Channel transitions are already loaded through withSupplierChannels().
+        $products = $query->withSupplierChannels()->with(['category', 'brand', 'allAttributeValues.attribute', 'allAttributeValues.option', 'supplier'])->orderBy('id')->limit(601)->get();
         $limited = $products->count() > 600;
         $products = $products->take(600);
         $curves = $hasCurves

@@ -63,7 +63,9 @@
             node('p', `${c.source.synthetic ? 'ДЕМО — синтетические данные' : 'Источник кривой'} · ${c.source.page}`, docs);
             if (c.source.digitization) {
                 node('p', `Оцифровано по графику · артикул производителя ${c.source.digitization.manufacturer_article} · точность чтения ±${num(c.uncertainty)} м. Это точность чтения, не допуск насоса.`, docs, { class: 'duty-hint' });
-                node('p', c.source.digitization.note, docs, { class: 'duty-hint' });
+                const method = node('details', '', docs);
+                node('summary', 'Как прочитан график', method);
+                node('p', c.source.digitization.note, method, { class: 'duty-hint' });
             }
             const revision = node('details', '', docs);
             node('summary', 'Ревизия источника', revision);

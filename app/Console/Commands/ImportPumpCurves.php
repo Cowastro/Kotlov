@@ -32,7 +32,7 @@ class ImportPumpCurves extends Command
                     'points' => 'required|array|min:2|max:500', 'source_url' => 'required|url:https|max:2048',
                     'source_revision' => 'required|string|max:255', 'source_page' => 'required|string|max:255',
                     'source_kind' => ['required', Rule::in(['manufacturer'])],
-                    'expected_product_name' => 'sometimes|required|string|max:500',
+                    'expected_product_name' => 'required_with:digitization|string|max:500',
                     'pump_type' => ['sometimes', Rule::in(['monoblock', 'multistage'])],
                     'head_uncertainty_m' => 'required_with:digitization|numeric|gt:0|max:20',
                     'digitization' => 'sometimes|array:manufacturer_article,source_sha256,method,note',
@@ -58,6 +58,9 @@ class ImportPumpCurves extends Command
                     throw new \RuntimeException('Product execution changed; review required for '.$product->sku);
                 }
                 if (isset($data['digitization'])) {
+                    if ($data['source_revision'] !== 'SHA256:'.$data['digitization']['source_sha256']) {
+                        throw new \RuntimeException('Digitized source revision must match the reviewed PDF checksum.');
+                    }
                     $article = preg_quote($data['digitization']['manufacturer_article'], '~');
                     $drawings = json_encode($product->drawings ?? [], JSON_UNESCAPED_SLASHES);
                     if (! preg_match('~grafik-'.$article.'[-.]~', $drawings)) {
