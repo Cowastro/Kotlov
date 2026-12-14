@@ -328,6 +328,9 @@ class EvropochtaCheckoutTest extends TestCase
         $this->get(route('evropochta.calculator'))
             ->assertOk()->assertSee('Калькулятор доставки Европочтой')
             ->assertSee('20 × 15 × 10 см')
+            ->assertSeeText('Отделение отправления')->assertSeeText(config('services.evropochta.checkout_origin_label'))
+            ->assertSeeText('Быстрый выбор')->assertSeeText('Счётчик газа или воды')
+            ->assertSee('data-size="24,24,20" data-weight="3"', false)
             ->assertSee('evropochta-branch-picker.js')
             ->assertSee('г. Лида, Красноармейская, 63, №23')
             ->assertDontSee('Монтажников, 2, №1');
@@ -411,6 +414,11 @@ class EvropochtaCheckoutTest extends TestCase
         $this->getJson($url)->assertOk()->assertJsonStructure(['branches' => ['40930010']]);
         $this->getJson($url.'?branch=40930010')->assertOk()->assertJsonPath('price', 8)
             ->assertJsonPath('address', 'г. Лида, Красноармейская, 63, №23');
+        $item = route('product.delivery-estimate.item', $product->id);
+        $this->getJson($item.'?branch=40930010')->assertOk()->assertJsonPath('price', 8);
+        $this->get('/parcel-test/parcel-part-test')->assertOk()
+            ->assertSee('data-product-delivery="'.$item.'"', false)
+            ->assertSeeText('Способы доставки')->assertSeeText('Рассрочка 0% до 6 месяцев');
         $product->update(['shipping_parcel' => null]);
         $this->getJson($url.'?branch=40930010')->assertUnprocessable()->assertJsonStructure(['message']);
         $this->assertDatabaseCount('orders', 0);

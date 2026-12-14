@@ -24,7 +24,11 @@
             if (current !== revision) return;
             if (!response.ok) throw new Error(data.message || 'Расчёт временно недоступен.');
             if (picker) {
-                rate.textContent = 'Доставка до отделения — ' + data.price + ' BYN. ' + data.address;
+                const price = document.createElement('strong');
+                price.textContent = data.price + ' BYN';
+                const where = document.createElement('span');
+                where.textContent = data.address;
+                rate.replaceChildren('Доставка до отделения — ', price, where);
                 return;
             }
             if (!Object.keys(data.branches).length) throw new Error('Список отделений временно недоступен.');

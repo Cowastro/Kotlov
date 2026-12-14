@@ -48,20 +48,21 @@
                     @foreach ($brands as $brand)
                         <div class="brand-grid-card">
                             <a href="/brands/{{ $brand->slug }}" class="brand-logo-frame">
+                                @php
+                                    $wordmarkLength = mb_strlen(trim((string) $brand->name));
+                                    $wordmarkSize = $wordmarkLength <= 6 ? 'lg' : ($wordmarkLength <= 12 ? 'md' : 'sm');
+                                @endphp
                                 @if ($brand->logo)
                                     <img loading="lazy" width="330" height="440"
                                         class="brand-logo-image"
                                         src="{{ $brand->image_url }}"
                                         alt="{{ $brand->name }}"
-                                        onerror="this.src='{{ asset('img/products/product-placeholder.jpg') }}'">
-                                @else
-                                    {{-- Плейсхолдер с инициалами --}}
-                                    <div class="brand-logo-placeholder">
-                                        <span>
-                                            {{ mb_strtoupper(mb_substr($brand->name, 0, 2)) }}
-                                        </span>
-                                    </div>
+                                        onerror="this.nextElementSibling.hidden = false; this.remove();">
                                 @endif
+                                {{-- Без логотипа — название бренда в фирменном стиле --}}
+                                <div class="brand-logo-placeholder brand-wordmark brand-wordmark--{{ $wordmarkSize }}" @if ($brand->logo) hidden @endif>
+                                    <span>{{ $brand->name }}</span>
+                                </div>
                             </a>
                             <div class="brand-card-content text-center">
                                 <a href="/brands/{{ $brand->slug }}" class="brand-card-name h5 fw-medium">

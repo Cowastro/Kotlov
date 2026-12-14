@@ -21,47 +21,47 @@
     @push('styles')
         <style>
             .wtb { position:relative; margin-top:28px; border:1px solid var(--line,#e8e8e8); border-radius:16px; background:var(--white,#fff); overflow:hidden; }
-            .wtb::before { content:""; position:absolute; left:0; top:0; bottom:0; width:3px; background:var(--primary,#e04747); }
+            .wtb::before { content:""; position:absolute; left:0; top:0; bottom:0; width:3px; background:var(--primary,#DC4646); }
             .wtb svg { fill:none; stroke:currentColor; stroke-width:1.8; stroke-linecap:round; stroke-linejoin:round; }
             .wtb__head { display:flex; align-items:center; justify-content:space-between; gap:16px; padding:16px 20px 14px; }
-            .wtb__kicker { display:block; margin-bottom:4px; color:var(--primary,#e04747); font-size:11px; font-weight:700; letter-spacing:.08em; text-transform:uppercase; }
+            .wtb__kicker { display:block; margin-bottom:4px; color:var(--primary,#DC4646); font-size:11px; font-weight:700; letter-spacing:.08em; text-transform:uppercase; }
             .wtb__head h2 { margin:0; font-size:20px; line-height:1.25; }
-            .wtb__count { color:var(--text-2,#6b7280); font-size:14px; font-weight:500; }
+            .wtb__count { color:var(--text-2,#696E73); font-size:14px; font-weight:500; }
             .wtb__city { flex:0 0 auto; display:inline-flex; align-items:center; gap:7px; padding:7px 11px; border:1px solid var(--line,#e8e8e8); border-radius:999px; background:var(--white,#fff); color:var(--text,#111)!important; font-size:13px; text-decoration:none!important; cursor:pointer; transition:border-color .2s ease,background .2s ease,box-shadow .2s ease; }
-            .wtb__city svg { width:15px; height:15px; color:var(--primary,#e04747); }
+            .wtb__city svg { width:15px; height:15px; color:var(--primary,#DC4646); }
             .wtb__city-name { font-weight:700; }
-            .wtb__city-action { padding-left:7px; border-left:1px solid var(--line,#e8e8e8); color:var(--primary,#e04747); font-size:12px; font-weight:700; }
-            .wtb__city-chevron { width:7px!important; height:12px!important; color:var(--text-2,#6b7280)!important; }
-            .wtb__city:hover { border-color:var(--primary,#e04747); background:#fff7f7; box-shadow:0 3px 12px rgba(224,71,71,.1); }
-            .wtb__city:focus-visible { outline:2px solid var(--primary,#e04747); outline-offset:2px; }
+            .wtb__city-action { padding-left:7px; border-left:1px solid var(--line,#e8e8e8); color:var(--primary,#DC4646); font-size:12px; font-weight:700; }
+            .wtb__city-chevron { width:7px!important; height:12px!important; color:var(--text-2,#696E73)!important; }
+            .wtb__city:hover { border-color:var(--primary,#DC4646); background:#fff7f7; box-shadow:0 3px 12px rgba(224,71,71,.1); }
+            .wtb__city:focus-visible { outline:2px solid var(--primary,#DC4646); outline-offset:2px; }
             .wtb__list { display:grid; margin:0; padding:0; border-top:1px solid var(--line,#e8e8e8); list-style:none; }
             .wtb__item { display:grid; grid-template-columns:38px minmax(210px,.9fr) minmax(240px,1.25fr) auto; align-items:center; gap:12px 16px; min-height:70px; padding:11px 20px; background:var(--white,#fff); transition:.2s ease; }
             .wtb__item + .wtb__item { border-top:1px solid var(--line,#e8e8e8); }
             .wtb__item:hover { background:var(--bg-2,#f6f5f2); }
-            .wtb__avatar { display:grid; place-items:center; width:38px; height:38px; border-radius:10px; background:var(--bg-2,#f6f5f2); color:var(--primary,#e04747); }
+            .wtb__avatar { display:grid; place-items:center; width:38px; height:38px; border-radius:10px; background:var(--bg-2,#f6f5f2); color:var(--primary,#DC4646); }
             .wtb__avatar svg { width:19px; height:19px; }
             .wtb__name { display:flex; flex-wrap:wrap; align-items:center; gap:5px 8px; }
             .wtb__name strong { font-size:15px; line-height:1.3; }
             .wtb__badge { display:inline-flex; align-items:center; gap:4px; padding:2px 8px; border-radius:999px; background:#e8f6ef; color:#0b8a5c; font-size:11px; font-weight:700; }
             .wtb__badge svg { width:12px; height:12px; stroke-width:2.2; }
             .wtb__details { display:grid; gap:3px; min-width:0; }
-            .wtb__meta { display:flex; align-items:flex-start; gap:6px; color:var(--text-2,#6b7280); font-size:13px; line-height:1.35; }
+            .wtb__meta { display:flex; align-items:flex-start; gap:6px; color:var(--text-2,#696E73); font-size:13px; line-height:1.35; }
             .wtb__meta svg { flex:0 0 14px; width:14px; height:14px; margin-top:2px; }
             .wtb__meta a { color:inherit!important; text-decoration:underline; text-underline-offset:2px; }
-            .wtb__phone { display:inline-flex; align-items:center; gap:7px; min-height:40px; padding:9px 15px; border:0; border-radius:999px; background:#1d252c; color:#fff; font-size:13px; font-weight:600; white-space:nowrap; cursor:pointer; transition:.2s ease; }
+            .wtb__phone { display:inline-flex; align-items:center; gap:7px; min-height:40px; padding:9px 15px; border:0; border-radius:999px; background:#101010; color:#fff; font-size:13px; font-weight:600; white-space:nowrap; cursor:pointer; transition:.2s ease; }
             .wtb__phone svg { width:15px; height:15px; }
-            .wtb__phone:hover { background:var(--primary,#e04747); }
+            .wtb__phone:hover { background:var(--primary,#DC4646); }
             .wtb__phone:disabled { opacity:.6; cursor:default; }
             .wtb__phones { display:grid; gap:2px; text-align:right; }
             .wtb__phones a { color:var(--text,#111)!important; font-size:15px; font-weight:700; white-space:nowrap; }
             .wtb__footer { display:flex; align-items:center; justify-content:space-between; gap:16px; padding:10px 20px 12px; border-top:1px solid var(--line,#e8e8e8); }
-            .wtb__note { display:flex; align-items:center; gap:7px; margin:0; color:var(--text-2,#6b7280); font-size:12px; }
+            .wtb__note { display:flex; align-items:center; gap:7px; margin:0; color:var(--text-2,#696E73); font-size:12px; }
             .wtb__note svg { flex:0 0 15px; width:15px; height:15px; color:#0b8a5c; }
-            .wtb__partner-cta { display:flex; align-items:center; gap:9px; color:var(--text-2,#6b7280); font-size:12px; white-space:nowrap; }
-            .wtb__partner-link { display:inline-flex; align-items:center; gap:5px; color:var(--primary,#e04747)!important; font-size:12px; font-weight:700; text-decoration:none!important; }
+            .wtb__partner-cta { display:flex; align-items:center; gap:9px; color:var(--text-2,#696E73); font-size:12px; white-space:nowrap; }
+            .wtb__partner-link { display:inline-flex; align-items:center; gap:5px; color:var(--primary,#DC4646)!important; font-size:12px; font-weight:700; text-decoration:none!important; }
             .wtb__partner-link::after { content:"→"; font-size:15px; line-height:1; transition:transform .2s ease; }
             .wtb__partner-link:hover::after { transform:translateX(3px); }
-            .wtb__partner-link:focus-visible { outline:2px solid var(--primary,#e04747); outline-offset:3px; border-radius:2px; }
+            .wtb__partner-link:focus-visible { outline:2px solid var(--primary,#DC4646); outline-offset:3px; border-radius:2px; }
             @media (max-width:991px) {
                 .wtb__item { grid-template-columns:38px minmax(170px,.9fr) minmax(180px,1fr) auto; }
             }

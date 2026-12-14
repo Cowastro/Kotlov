@@ -12,6 +12,7 @@
 </style>
 @endpush
 @include('partials.pump-selection-start')
+<p><a href="{{ route('pump-selector', ['tip' => collect(\App\Support\Catalog\PumpCatalog::SELECTOR_TYPES)->search(fn ($type) => in_array($category->slug, $type[1], true)) ?: 'multistage']) }}">Подбор по рабочей точке Q–H: график, запас напора и документы →</a></p>
 <section class="container pb-3 catalog-controls" id="pump-parameters" style="scroll-margin-top:100px" aria-label="Быстрый подбор насоса">
     <details class="pump-picker" @if ($category->slug !== 'vodosnabzhenie' || request()->hasAny(['pump', 'pump_head', 'pump_flow', 'pump_head_to', 'pump_flow_to'])) open @endif>
         <summary>Параметры для отбора</summary>

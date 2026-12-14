@@ -8,9 +8,20 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
 
 class CommercialDocumentPortalLink extends Model
 {
+    public const DEVICE = 'device';
+
+    public const LINK = 'link';
+
+    public const ACCESS_MODES = [self::DEVICE => 'Подтверждённое устройство', self::LINK => 'У кого есть ссылка'];
+
+    public function isLinkAccess(): bool
+    {
+        return $this->access_mode === self::LINK;
+    }
+
     protected $fillable = [
         'commercial_document_id', 'public_id', 'token_hash', 'token_encrypted', 'created_by',
-        'expires_at', 'first_activated_at', 'last_opened_at', 'revoked_at', 'open_count',
+        'access_mode', 'expires_at', 'first_activated_at', 'last_opened_at', 'revoked_at', 'open_count',
     ];
 
     protected $hidden = ['token_hash', 'token_encrypted'];

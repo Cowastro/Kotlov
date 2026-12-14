@@ -3,6 +3,7 @@
 namespace App\Services\CommercialDocuments;
 
 use App\Models\CommercialDocument;
+use App\Models\CommercialDocumentPortalLink;
 use App\Support\ProductCanonicalUrl;
 use chillerlan\QRCode\QRCode;
 use Dompdf\Dompdf;
@@ -15,7 +16,7 @@ class CommercialDocumentPdf
     public function render(CommercialDocument $document): string
     {
         $document->loadMissing(['items.product.category', 'manager', 'sourceDocument']);
-        $portalLink = $document->portalLinks()
+        $portalLink = $document->portalLinks()->where('access_mode', CommercialDocumentPortalLink::DEVICE)
             ->whereNull('revoked_at')
             ->where('expires_at', '>', now())
             ->latest('id')

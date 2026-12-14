@@ -25,7 +25,7 @@
 .b2b-portal.b2b-staff-workspace .b2b-product-name{font-size:13px;line-height:1.4;-webkit-line-clamp:2;overflow-wrap:anywhere}
 .b2b-staff-workspace .b2b-product-meta{font-size:10px;line-height:1.4;min-height:14px}
 .b2b-staff-workspace .b2b-price-cell{padding:8px 10px;border:1px solid #e3e7ed;border-radius:8px;background:#fff;font-variant-numeric:tabular-nums}
-.b2b-staff-workspace .b2b-price-cell>span{margin:0 0 5px;font-size:10px;line-height:1.4;color:#5d6875}
+.b2b-staff-workspace .b2b-price-cell>span{margin:0 0 5px;font-size:10px;line-height:1.4;color:#696E73}
 .b2b-staff-workspace .b2b-price-cell>strong{font-size:15px;line-height:1.4;overflow-wrap:anywhere}
 .b2b-workspace-cost{display:grid;gap:5px;min-width:0;padding:8px 10px;border:1px solid #dbe6f2;border-radius:8px;background:#f2f6fc;font-variant-numeric:tabular-nums}
 .b2b-workspace-cost>small{font-size:10px;line-height:1.4;color:#466384}
@@ -152,7 +152,7 @@
  /* Keep the native picker at 16px for iOS focus; its visible caption is compact. */
  .b2b-staff-workspace .b2b-workspace-supplier{position:relative;height:36px;margin-top:5px}
  .b2b-staff-workspace .b2b-workspace-supplier-caption{display:block;height:36px;box-sizing:border-box;padding:8px 28px 8px 9px;border:1px solid #dae1e8;border-radius:7px;background:#f7f9fb;color:#3c4d60;font-size:13px;line-height:18px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
- .b2b-staff-workspace .b2b-workspace-supplier::after{content:'';position:absolute;right:11px;top:13px;width:6px;height:6px;border-right:1.5px solid #62717d;border-bottom:1.5px solid #62717d;transform:rotate(45deg);pointer-events:none}
+ .b2b-staff-workspace .b2b-workspace-supplier::after{content:'';position:absolute;right:11px;top:13px;width:6px;height:6px;border-right:1.5px solid #696E73;border-bottom:1.5px solid #696E73;transform:rotate(45deg);pointer-events:none}
  .b2b-staff-workspace .b2b-workspace-supplier select{position:absolute;inset:0;z-index:1;opacity:0;font-size:16px;height:36px;cursor:pointer}
  .b2b-staff-workspace .b2b-workspace-supplier:focus-within{outline:2px solid var(--b2b-accent);outline-offset:2px;border-radius:7px}
  .b2b-staff-workspace .b2b-workspace-selected-stock{font-size:11px}
@@ -228,7 +228,7 @@
  .b2b-portal.b2b-staff-workspace.is-dense .b2b-product-row{align-items:start;padding:8px 12px}
  .b2b-portal.b2b-staff-workspace.is-dense .b2b-workspace-supplier{position:relative;height:28px}
  .b2b-portal.b2b-staff-workspace.is-dense .b2b-workspace-supplier-caption{display:block;box-sizing:border-box;height:28px;padding:5px 22px 5px 7px;border:1px solid #dae1e8;border-radius:5px;background:#f7f9fb;color:#3c4d60;font-size:11px;line-height:16px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
- .b2b-portal.b2b-staff-workspace.is-dense .b2b-workspace-supplier::after{content:'';position:absolute;right:9px;top:9px;width:5px;height:5px;border-right:1px solid #62717d;border-bottom:1px solid #62717d;transform:rotate(45deg);pointer-events:none}
+ .b2b-portal.b2b-staff-workspace.is-dense .b2b-workspace-supplier::after{content:'';position:absolute;right:9px;top:9px;width:5px;height:5px;border-right:1px solid #696E73;border-bottom:1px solid #696E73;transform:rotate(45deg);pointer-events:none}
  .b2b-portal.b2b-staff-workspace.is-dense .b2b-workspace-supplier select{position:absolute;inset:0;width:100%;height:28px;opacity:0;cursor:pointer}
  .b2b-portal.b2b-staff-workspace.is-dense .b2b-workspace-supplier:focus-within{outline:2px solid var(--b2b-accent);outline-offset:2px;border-radius:5px}
  .b2b-portal.b2b-staff-workspace.has-procurement.is-dense :is(.b2b-workspace-cost,.b2b-price-cell,.b2b-workspace-margin){height:44px;min-height:44px;grid-template-rows:18px 12px;gap:0;align-content:center;padding:5px 8px}
@@ -271,7 +271,7 @@ html,body{overflow-x:clip}
 .b2b-workspace-margin.is-low{border-color:#f1c27d;background:#fff7e8}
 .b2b-workspace-margin.is-low>strong,.b2b-workspace-margin.is-low>span{color:#9a5b00}
 .b2b-staff-workspace .b2b-product-row.is-low-margin{box-shadow:inset 3px 0 0 #f0a33a}
-.b2b-workspace-dialog footer>[data-workspace-suppliers]{display:block;color:#5d6875;font-size:11px}
+.b2b-workspace-dialog footer>[data-workspace-suppliers]{display:block;color:#696E73;font-size:11px}
 @media(max-width:760px){.b2b-margin-threshold input{width:100%;font-size:16px}}
 .b2b-workspace-toolbar:has(.b2b-margin-threshold){grid-template-columns:minmax(180px,340px) auto auto auto minmax(0,1fr)}
 @media(max-width:760px){.b2b-workspace-toolbar:has(.b2b-margin-threshold){grid-template-columns:1fr 1fr}.b2b-workspace-toolbar:has(.b2b-margin-threshold)>:is(label:first-child,.b2b-workspace-status){grid-column:1/-1}}
@@ -284,11 +284,11 @@ html,body{overflow-x:clip}
 .b2b-paste-row__head b{flex:none;font-size:11px;padding:2px 7px;border-radius:6px;background:#eef6f1;color:#1f6b45}
 .b2b-paste-row.is-choose .b2b-paste-row__head b{background:#fff4e0;color:#8a5300}
 .b2b-paste-row.is-none .b2b-paste-row__head b{background:#fdecec;color:#a52128}
-.b2b-paste-row__head small{color:#5d6875;overflow-wrap:anywhere}
+.b2b-paste-row__head small{color:#696E73;overflow-wrap:anywhere}
 .b2b-paste-row__controls{display:grid;grid-template-columns:minmax(0,1fr) 90px;gap:8px;align-items:center}
 .b2b-paste-row__controls select,.b2b-paste-row__controls input{height:40px;min-width:0;padding:0 8px;border:1px solid var(--b2b-line);border-radius:8px;font-size:13px;background:#fff}
 .b2b-paste-row__controls input.is-guess{border-style:dashed}
-.b2b-paste-row__note{font-size:11px;color:#5d6875}
+.b2b-paste-row__note{font-size:11px;color:#696E73}
 .b2b-paste-row.is-added{opacity:.6}.b2b-paste-row.is-added .b2b-paste-row__note{color:#1f6b45}
 .b2b-paste-row.is-failed .b2b-paste-row__note{color:#b42318}
 .b2b-workspace-dialog.is-paste footer{position:sticky;bottom:0;display:flex;justify-content:space-between;align-items:center;gap:10px;padding-top:10px;background:#fff}
@@ -298,8 +298,8 @@ html,body{overflow-x:clip}
 .b2b-analogs-open.is-needed{border-color:#f0a33a;background:#fff7e8;color:#8a5300;font-weight:650}
 .b2b-workspace-dialog.is-analogs{width:min(900px,calc(100% - 24px))}
 .b2b-analog{display:grid;grid-template-columns:minmax(0,1fr) 260px auto;gap:10px 14px;align-items:start;padding:10px 0;border-bottom:1px solid #edf0f3}
-.b2b-analog a{font-weight:600;color:#17202a;overflow-wrap:anywhere}
-.b2b-analog small{display:block;color:#5d6875;font-size:11px}
+.b2b-analog a{font-weight:600;color:#101010;overflow-wrap:anywhere}
+.b2b-analog small{display:block;color:#696E73;font-size:11px}
 .b2b-analog__matches{display:flex;flex-wrap:wrap;gap:4px;margin-top:4px}
 .b2b-analog__matches span{padding:1px 6px;border-radius:5px;background:#eef6f1;color:#1f6b45;font-size:11px}
 .b2b-analog__facts{display:grid;gap:3px;font-size:12px;color:#3c4d60;font-variant-numeric:tabular-nums}

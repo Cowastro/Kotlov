@@ -59,7 +59,14 @@ class OrderItemEditingTest extends TestCase
         Filament::setCurrentPanel(Filament::getPanel('admin'));
 
         Livewire::test(EditOrder::class, ['record' => $order->getRouteKey()])
+            ->fillForm(['customer_phone' => '+375 (29) 111-11-1'])
+            ->call('save')
+            ->assertHasFormErrors(['customer_phone' => 'regex']);
+        $this->assertSame('+375291111111', $order->fresh()->customer_phone);
+
+        Livewire::test(EditOrder::class, ['record' => $order->getRouteKey()])
             ->fillForm([
+                'customer_phone' => '+375 (29) 111-11-11',
                 'items' => [
                     [
                         'product_id' => $newProduct->id,

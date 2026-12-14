@@ -8,8 +8,11 @@ use App\Models\CrmMailMessage;
 use App\Models\CrmMailThread;
 use App\Models\OfficeAssistantCase;
 use App\Models\OfficeAssistantDraft;
+use App\Models\Supplier;
+use App\Models\SupplierMailProfile;
 use App\Models\User;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Validator;
 use RuntimeException;
 
 final class AssistantWorkflow
@@ -31,12 +34,27 @@ final class AssistantWorkflow
         if (! $source || ! $this->ownership->enabledFor($source)) {
             return;
         }
+        $supplierDraft = OfficeAssistantDraft::where('mail_thread_id', $header->thread_id)->where('kind', 'supplier_request')->exists();
+        $linkedPolicy = OfficeAssistantDraft::where('mail_thread_id', $header->thread_id)->first();
+        if ($linkedPolicy && (! $linkedPolicy->officeCase || ! $this->ownership->owned($linkedPolicy->officeCase, $linkedPolicy->officeCase->thread))) {
+            return;
+        }
+        $assistantId = User::where('service_key', AssistantOwnership::SERVICE_KEY)->value('id');
+        if (! $linkedPolicy && $source->assigned_user_id && ! in_array((int) $source->assigned_user_id, [(int) $assistantId, (int) config('office_assistant.former_manager_id')], true)) {
+            return;
+        }
+        if ($header->direction === 'incoming' && ! $supplierDraft) {
+            $candidate = CrmMailMessage::select(['id', 'thread_id', 'mailbox_id', 'from_email', 'in_reply_to', 'subject', 'metadata'])->findOrFail($messageId);
+            if (($candidate->metadata['supplier_link_review']['candidate_thread_ids'] ?? []) || app(SupplierReplyLink::class)->inspect($candidate)['candidate_thread_ids']) {
+                return; // Unlinked/ambiguous supplier replies stay visible for manual association, never a new claimed case.
+            }
+        }
         if ((config('mail_intent.enabled') || $pilot->active()) && $header->direction === 'incoming') {
             if (! $this->ownership->isOpen($source)) {
                 return;
             }
             $assessment = app(MailMeaning::class)->record(CrmMailMessage::findOrFail($messageId), previewOnly: $pilot->active());
-            if (! in_array($assessment->category, ['customer_request', 'supplier_reply'], true)) {
+            if (! $supplierDraft && ! in_array($assessment->category, ['customer_request', 'supplier_reply'], true)) {
                 return;
             }
         }
@@ -274,7 +292,7 @@ final class AssistantWorkflow
             foreach ($groups as $supplierId => $rows) {
                 $rows = $rows->map(fn ($l) => array_replace($l, ['ordered_quantity' => $l['quantity'], 'quantity' => $l['needed_quantity'] ?? $l['quantity']]));
                 $list = $rows->map(fn ($l) => $l['requested_sku'].'; '.$l['quantity'].' '.($l['unit'] ?? 'шт.'))->implode("\n");
-                $this->draft($case, 'supplier:'.$supplierId, 'supplier_request', ['supplier_id' => (int) $supplierId, 'recipient' => $rows->first()['supplier_email'], 'subject' => 'Запрос цены и наличия', 'body' => "Здравствуйте! Просим подтвердить наличие, количество, закупочную цену с валютой и НДС и ориентировочную дату поставки:\n".$list."\nУкажите по каждой позиции: артикул; количество; цена; валюта и НДС; дата; подтверждение наличия. Замены просим указывать отдельно.", 'requested_lines' => $rows->values()->all()]);
+                $this->draft($case, 'supplier:'.$supplierId, 'supplier_request', app(SupplierQuotePolicy::class)->request(['supplier_id' => (int) $supplierId, 'recipient' => $rows->first()['supplier_email'], 'subject' => 'Запрос цены и наличия', 'body_template' => "Здравствуйте! Просим подтвердить наличие, количество, {price_question} и ориентировочную дату поставки:\n".$list."\nУкажите по каждой позиции: артикул; количество; {price_column}; дата; подтверждение наличия. Замены просим указывать отдельно.", 'requested_lines' => $rows->values()->all()]));
             }
             if ($groups->isNotEmpty()) {
                 $case->update(['state' => 'supplier_review']);
@@ -309,14 +327,20 @@ final class AssistantWorkflow
         }
         $request = $draft->payload;
         $sent = CrmMailMessage::where('thread_id', $draft->mail_thread_id)->where('direction', 'outgoing')->whereNotNull('message_id')->latest('id')->first();
-        if (! $sent || strtolower(trim($message->from_email)) !== strtolower($request['recipient']) || trim((string) $message->in_reply_to, '<> ') !== trim($sent->message_id, '<> ')) {
+        $link = app(SupplierReplyLink::class)->inspect($message);
+        if (! $sent || ! $link['automatic']) {
+            $this->recordSupplierReply($draft, $message, [], [['sku' => 'Связь письма', 'reason' => 'reply_link_requires_review']]);
+
             return;
         }
         if ($draft->state === 'mail_draft') {
             $this->supplierMessage($draft, $sent);
         }
         try {
-            $reply = $this->input->read($message);
+            $currentText = clone $message;
+            $currentText->text_body = app(CurrentMailText::class)->extract($message)['new_text'];
+            $currentText->html_body = null;
+            $reply = $this->input->read($currentText);
         } catch (\Throwable) {
             $reply = '';
         }
@@ -335,69 +359,220 @@ final class AssistantWorkflow
         }
         $confirmations = [];
         $decisions = [];
-        if (preg_match('/замен|аналог|частич|нет в наличии/iu', $reply)) {
+        if (preg_match('/замен|аналог|нет в наличии/iu', $reply)) {
             $decisions[] = ['sku' => 'Все позиции', 'reason' => 'partial_or_replacement_requires_review'];
         }
         foreach ($request['requested_lines'] as $line) {
             // Conservative pilot: incomplete or nonstandard confirmations go to a manager.
             $sku = preg_quote($line['requested_sku'], '/');
-            $pattern = '/^\s*'.$sku.'\s*;\s*(\d+(?:[.,]\d+)?)\s*;\s*(\d+(?:[.,]\d+)?)\s*;\s*BYN\s+с\s+НДС\s*;\s*(\d{4}-\d{2}-\d{2})\s*;\s*(?:есть|подтверждено|в наличии)\s*$/imu';
-            if (! preg_match($pattern, $reply, $m) || (float) str_replace(',', '.', $m[1]) !== (float) $line['quantity'] || (float) str_replace(',', '.', $m[2]) <= 0) {
+            $pattern = '/^\s*'.$sku.'\s*;\s*(\d+(?:[.,]\d+)?)\s*;\s*(\d+(?:[.,]\d+)?)\s*;\s*([^;\r\n]*)\s*;\s*(\d{4}-\d{2}-\d{2})\s*;\s*(?:есть|подтверждено|в наличии)\s*$/imu';
+            preg_match_all($pattern, $reply, $matches, PREG_SET_ORDER);
+            if (count(array_unique(array_map(fn ($m) => json_encode([(float) str_replace(',', '.', $m[1]), (float) str_replace(',', '.', $m[2]), $m[3], $m[4]]), $matches))) > 1) {
+                $decisions[] = ['sku' => $line['requested_sku'], 'reason' => 'contradictory_supplier_evidence'];
+
+                continue;
+            }
+            $m = $matches[0] ?? null;
+            if (! $m || (float) str_replace(',', '.', $m[1]) <= 0 || (float) str_replace(',', '.', $m[1]) > (float) $line['quantity'] || (float) str_replace(',', '.', $m[2]) <= 0) {
                 $decisions[] = ['sku' => $line['requested_sku'], 'reason' => 'quantity_price_date_or_exact_product_unconfirmed'];
 
                 continue;
             }
-            $date = \DateTimeImmutable::createFromFormat('!Y-m-d', $m[3]);
-            if (! $date || $date->format('Y-m-d') !== $m[3] || $m[3] < now()->toDateString()) {
+            $date = \DateTimeImmutable::createFromFormat('!Y-m-d', $m[4]);
+            if (! $date || $date->format('Y-m-d') !== $m[4] || $m[4] < now()->toDateString()) {
                 $decisions[] = ['sku' => $line['requested_sku'], 'reason' => 'delivery_date_requires_review'];
 
                 continue;
             }
-            $cost = (float) str_replace(',', '.', $m[2]);
-            $margin = ((float) $line['unit_price'] - $cost) / (float) $line['unit_price'] * 100;
-            if ($margin < (float) config('shop.order_management.minimum_margin_percent', 10)) {
-                $decisions[] = ['sku' => $line['requested_sku'], 'reason' => 'margin_requires_review'];
-
-                continue;
+            $money = app(SupplierQuoteMoney::class)->parse($m[2], trim($m[3]), $message->id);
+            if (trim(mb_strtoupper($m[3])) === 'BYN' && ! in_array($request['price_basis'] ?? null, ['final_byn', 'final_unit_price'], true)) {
+                $money['cost_byn_gross'] = null;
+                $money['money_issue'] = 'final_price_required';
+                $money['conversion'] = ['state' => 'review'];
             }
-            $confirmations[$line['product_id']] = ['quantity' => $line['quantity'], 'cost_byn_gross' => $cost, 'date' => $m[3], 'message_id' => $message->id];
+            if ($money['money_issue']) {
+                $decisions[] = ['sku' => $line['requested_sku'], 'reason' => $money['money_issue']];
+            } elseif ($reason = $this->moneyReviewReason($line, $money)) {
+                $decisions[] = ['sku' => $line['requested_sku'], 'reason' => $reason];
+            }
+            if ((float) str_replace(',', '.', $m[1]) < (float) $line['quantity']) {
+                $decisions[] = ['sku' => $line['requested_sku'], 'reason' => 'partial_supply'];
+            }
+            $confirmations[$line['product_id']] = $money + ['sku' => $line['requested_sku'], 'quantity' => (float) str_replace(',', '.', $m[1]), 'date' => $m[4], 'message_id' => $message->id];
         }
+        if (preg_match('/частич/iu', $reply) && ! collect($decisions)->contains(fn ($d) => $d['reason'] === 'partial_supply')) {
+            $decisions[] = ['sku' => 'Все позиции', 'reason' => 'partial_text_requires_review'];
+        }
+        $this->recordSupplierReply($draft, $message, $confirmations, $decisions);
+    }
+
+    private function moneyReviewReason(array $line, array $quote): ?string
+    {
+        if ((float) ($line['unit_price'] ?? 0) <= 0) {
+            return 'sale_price_requires_review';
+        }
+        $margin = ((float) $line['unit_price'] - $quote['cost_byn_gross']) / (float) $line['unit_price'] * 100;
+
+        return $margin < (float) config('shop.order_management.minimum_margin_percent', 10) ? 'margin_requires_review' : null;
+    }
+
+    /** Locks the owning card before any internal country or money approval. */
+    private function lockReview(int $caseId, int $version, User $actor): OfficeAssistantCase
+    {
+        $case = OfficeAssistantCase::findOrFail($caseId);
+        $thread = CrmMailThread::withTrashed()->lockForUpdate()->findOrFail($case->mail_thread_id);
+        $case = OfficeAssistantCase::lockForUpdate()->findOrFail($caseId);
+        $actor = $actor->fresh();
+        if (! $actor?->is_active || ! $actor->isManager() || ! $thread->mailbox?->isVisibleTo($actor)
+            || ! $this->ownership->owned($case, $thread) || app(AssistantConversationGuard::class)->inspect($thread)
+            || $case->version !== $version
+            || $case->drafts()->where('version', $version)->where('kind', 'customer_mail')->where('state', 'sent')->exists()) {
+            throw new RuntimeException('Проверка недоступна: изменились права, владелец, версия или пауза.');
+        }
+
+        return $case;
+    }
+
+    public function confirmSupplierCountry(int $caseId, int $version, int $draftId, string $country, string $evidence, User $actor): void
+    {
+        Validator::make(compact('country', 'evidence'), ['country' => 'required|in:belarus,foreign', 'evidence' => 'required|string|min:5|max:500'])->validate();
+        DB::transaction(function () use ($caseId, $version, $draftId, $country, $evidence, $actor) {
+            $case = $this->lockReview($caseId, $version, $actor);
+            $draft = $case->drafts()->where('version', $version)->where('kind', 'supplier_request')->lockForUpdate()->findOrFail($draftId);
+            if ($draft->state !== 'review' || $draft->mail_thread_id || $draft->approved_at || empty($draft->payload['body_template'])) {
+                throw new RuntimeException('Можно изменить только новый внутренний запрос до утверждения.');
+            }
+            $supplierId = $draft->payload['supplier_id'] ?? null;
+            Supplier::whereKey($supplierId)->where('is_active', true)->firstOrFail();
+            $profile = SupplierMailProfile::firstOrCreate(['supplier_id' => $supplierId], ['settings' => [], 'automatic_updates' => false]);
+            $profile = SupplierMailProfile::lockForUpdate()->findOrFail($profile->id);
+            $settings = $profile->settings;
+            $settings['assistant_country'] = ['classification' => $country, 'evidence' => trim($evidence), 'confirmed_by' => $actor->id, 'confirmed_at' => now()->toIso8601String()];
+            $profile->update(['settings' => $settings]);
+            $draft->update(['payload' => app(SupplierQuotePolicy::class)->request($draft->payload)]);
+            $this->event($case, 'supplier-country:'.$draft->id.':'.hash('sha256', json_encode($settings['assistant_country'])), 'supplier_country_confirmed', ['draft_id' => $draft->id, 'country' => $country], $actor->id);
+        }, 3);
+    }
+
+    public function confirmSupplierConversion(int $caseId, int $version, string $fingerprint, int $draftId, int $productId, float $rate, float $amount, string $evidence, User $actor): void
+    {
+        DB::transaction(function () use ($caseId, $version, $fingerprint, $draftId, $productId, $rate, $amount, $evidence, $actor) {
+            $case = $this->lockReview($caseId, $version, $actor);
+            if (! hash_equals(app(SupplierOfferCoverage::class)->fingerprint($case), $fingerprint)) {
+                throw new RuntimeException('Предложение изменилось. Обновите карточку.');
+            }
+            $draft = $case->drafts()->where('version', $version)->where('kind', 'supplier_request')->where('state', 'sent')->lockForUpdate()->findOrFail($draftId);
+            $payload = $case->payload;
+            $reply = $payload['supplier_replies'][(string) $draftId] ?? [];
+            $quote = $reply['confirmations'][$productId] ?? null;
+            $latest = CrmMailMessage::where('thread_id', $draft->mail_thread_id)->where('direction', 'incoming')->reorder()->latest('received_at')->latest('id')->value('id');
+            $line = collect($draft->payload['requested_lines'] ?? [])->firstWhere('product_id', $productId);
+            if (! $quote || ! $line || (int) $latest !== (int) ($reply['message_id'] ?? 0)
+                || (int) ($quote['source_message_id'] ?? 0) !== (int) $reply['message_id']
+                || app(SupplierQuoteMoney::class)->confirmed($quote)) {
+                throw new RuntimeException('Нужно актуальное предложение с неподтверждённым пересчётом.');
+            }
+            $quote = app(SupplierQuoteMoney::class)->approve($quote, $rate, $amount, $evidence, $actor);
+            $reply['confirmations'][$productId] = $quote;
+            $reply['decisions'] = array_values(array_filter($reply['decisions'] ?? [], fn ($d) => ! (($d['sku'] ?? null) === $line['requested_sku'] && in_array($d['reason'], ['exchange_rate_required', 'sale_price_requires_review', 'margin_requires_review'], true))));
+            if ($reason = $this->moneyReviewReason($line, $quote)) {
+                $reply['decisions'][] = ['sku' => $line['requested_sku'], 'reason' => $reason];
+            }
+            $payload['supplier_replies'][(string) $draftId] = $reply;
+            $case->update(['payload' => $payload]);
+            $this->event($case, 'supplier-conversion:'.$draftId.':'.$productId.':'.substr($fingerprint, 0, 20), 'supplier_conversion_confirmed', ['draft_id' => $draftId, 'product_id' => $productId, 'message_id' => $reply['message_id']], $actor->id);
+            // Selection is a separate explicit action: approving a rate never prepares or sends a customer letter.
+        }, 3);
+    }
+
+    private function recordSupplierReply(OfficeAssistantDraft $draft, CrmMailMessage $message, array $confirmations, array $decisions): void
+    {
         DB::transaction(function () use ($draft, $message, $confirmations, $decisions) {
             $case = OfficeAssistantCase::findOrFail($draft->case_id);
             $thread = CrmMailThread::withTrashed()->lockForUpdate()->findOrFail($case->mail_thread_id);
             $case = OfficeAssistantCase::lockForUpdate()->findOrFail($case->id);
             $draft = OfficeAssistantDraft::lockForUpdate()->findOrFail($draft->id);
-            if (! $this->ownership->owned($case, $thread) || app(AssistantConversationGuard::class)->inspect($thread) || $draft->version !== $case->version || $draft->state !== 'sent') {
+            if (! $this->ownership->owned($case, $thread) || app(AssistantConversationGuard::class)->inspect($thread) || $draft->version !== $case->version || ! in_array($draft->state, ['sent', 'mail_draft'], true)) {
                 return;
             }
             if (DB::table('office_assistant_events')->where('event_key', 'supplier-reply:'.$message->id)->exists()) {
                 return;
             }
-            $alreadyPrepared = $case->drafts()->whereIn('kind', ['invoice', 'customer_mail'])->where('version', $case->version)->exists();
-            if ($alreadyPrepared) {
-                $case->drafts()->whereIn('kind', ['invoice', 'customer_mail'])->where('version', $case->version)->update(['state' => 'superseded', 'updated_at' => now()]);
-                $decisions[] = ['sku' => 'Все позиции', 'reason' => 'supplier_confirmation_changed'];
-            }
             $payload = $case->payload;
             $payload['supplier_replies'][(string) $draft->id] = ['message_id' => $message->id, 'confirmations' => $confirmations, 'decisions' => $decisions];
-            $case->update(['payload' => $payload, 'state' => $decisions ? 'manager_decision' : 'waiting_supplier', 'last_error' => $decisions ? 'supplier_confirmation_requires_review' : null]);
-            $this->event($case, 'supplier-reply:'.$message->id, 'supplier_reply_prepared', ['message_id' => $message->id, 'draft_id' => $draft->id, 'decisions' => count($decisions)]);
-            $all = collect($payload['supplier_replies'])->flatMap(fn ($r) => array_keys($r['confirmations']))->map(fn ($id) => (int) $id);
-            $missing = collect($payload['lines'])->where('stock_confirmed', false)->reject(fn ($l) => $all->contains($l['product_id']));
-            if ($missing->isEmpty() && ! collect($payload['supplier_replies'])->contains(fn ($r) => count($r['decisions']) > 0)) {
-                $this->customerDrafts($case, $thread, $payload['lines']);
+            $plan = app(SupplierOfferCoverage::class)->evaluate($case, $payload);
+            $alreadyPrepared = $case->drafts()->whereIn('kind', ['invoice', 'customer_mail'])->where('version', $case->version)->where('state', '!=', 'superseded')->exists();
+            $affectsSelection = in_array($draft->id, $plan['draft_ids'], true);
+            if ($alreadyPrepared && $affectsSelection) {
+                $case->drafts()->whereIn('kind', ['invoice', 'customer_mail'])->where('version', $case->version)->update(['state' => 'superseded']);
             }
+            if ($plan['ready']) {
+                $payload['selected_supplier_draft_ids'] = $plan['draft_ids'];
+            }
+            $case->update(['payload' => $payload]);
+            $this->event($case, 'supplier-reply:'.$message->id, 'supplier_reply_prepared', ['message_id' => $message->id, 'draft_id' => $draft->id, 'decisions' => count($decisions)]);
+            if ($alreadyPrepared && ! $affectsSelection) {
+                return; // An alternative partial quotation cannot revoke a selected complete supply.
+            }
+            if ($plan['ready']) {
+                $this->customerDrafts($case, $thread, $payload['lines']);
+            } else {
+                $case->update(['state' => 'manager_decision', 'last_error' => 'supplier_confirmation_requires_review']);
+            }
+        }, 3);
+    }
+
+    /** Explicit version-bound manager selection, internal documents only, no send/reserve. */
+    public function selectSupplierOffers(int $caseId, int $version, string $evidence, array $draftIds, User $actor): OfficeAssistantCase
+    {
+        return DB::transaction(function () use ($caseId, $version, $evidence, $draftIds, $actor) {
+            $case = OfficeAssistantCase::findOrFail($caseId);
+            $thread = CrmMailThread::withTrashed()->lockForUpdate()->findOrFail($case->mail_thread_id);
+            $case = OfficeAssistantCase::lockForUpdate()->findOrFail($caseId);
+            $actor = $actor->fresh();
+            if (! $actor?->is_active || ! $actor->isManager() || ! $thread->mailbox?->isVisibleTo($actor) || ! $this->ownership->owned($case, $thread) || app(AssistantConversationGuard::class)->inspect($thread)) {
+                throw new RuntimeException('Выбор недоступен: проверьте доступ, владельца и паузу.');
+            }
+            $coverage = app(SupplierOfferCoverage::class);
+            if ($case->version !== $version || ! hash_equals($coverage->fingerprint($case), $evidence)) {
+                throw new RuntimeException('Предложения изменились. Обновите карточку.');
+            }
+            if ($case->drafts()->where('version', $version)->where('kind', 'customer_mail')->where('state', 'sent')->exists()) {
+                throw new RuntimeException('Письмо клиенту уже отправлено. Требуется отдельное согласование изменения.');
+            }
+            $payload = $case->payload;
+            $payload['selected_supplier_draft_ids'] = array_values(array_unique(array_map('intval', $draftIds)));
+            $plan = $coverage->evaluate($case, $payload);
+            if (! $plan['ready']) {
+                throw new RuntimeException($plan['reason']);
+            }
+            if (($case->payload['selected_supplier_draft_ids'] ?? null) === $plan['draft_ids'] && $case->state === 'customer_review') {
+                return $case;
+            }
+            $case->drafts()->where('version', $version)->whereIn('kind', ['invoice', 'customer_mail'])->update(['state' => 'superseded']);
+            $case->update(['payload' => $payload]);
+            $this->customerDrafts($case, $thread, $payload['lines']);
+            $this->event($case, 'supplier-selection:'.$case->id.':'.substr($evidence, 0, 20).':'.substr(hash('sha256', json_encode($plan['draft_ids'])), 0, 20), 'supplier_offers_selected', ['draft_ids' => $plan['draft_ids']], $actor->id);
+
+            return $case->fresh();
         }, 3);
     }
 
     private function customerDrafts(OfficeAssistantCase $case, CrmMailThread $thread, array $lines): void
     {
+        if (app(SupplierQuoteReview::class)->required($case)) {
+            $case->update(['state' => 'manager_decision', 'last_error' => 'Сверьте характеристики ответа поставщика и утвердите розничные цены.']);
+
+            return;
+        }
         // A proposal, not an issued fiscal/accounting document. No number, reserve or workflow transition.
         $public = array_map(fn ($l) => array_intersect_key($l, array_flip(['product_id', 'sku', 'name', 'unit', 'quantity', 'unit_price'])), $lines);
         $total = round(array_sum(array_map(fn ($l) => $l['quantity'] * $l['unit_price'], $public)), 2);
-        $this->draft($case, 'invoice', 'invoice', ['title' => 'Черновик счёта — на проверку', 'issued' => false, 'number' => null, 'lines' => $public, 'currency' => 'BYN', 'total' => $total, 'required_review' => ['Продавец и реквизиты', 'Данные покупателя', 'НДС, доставка и условия оплаты', 'Актуальность наличия на момент выпуска']]);
+        $selected = $case->payload['selected_supplier_draft_ids'] ?? [];
+        $revision = $selected ? ':'.substr(hash('sha256', json_encode(collect($case->payload['supplier_replies'] ?? [])->only(array_map('strval', $selected))->all())), 0, 20) : '';
+        $this->draft($case, 'invoice'.$revision, 'invoice', ['title' => 'Черновик счёта — на проверку', 'issued' => false, 'number' => null, 'lines' => $public, 'currency' => 'BYN', 'total' => $total, 'required_review' => ['Продавец и реквизиты', 'Данные покупателя', 'НДС, доставка и условия оплаты', 'Актуальность наличия на момент выпуска']]);
         $body = "Здравствуйте! Подготовили предложение по вашей заявке:\n".collect($public)->map(fn ($l) => $l['name'].' ['.$l['sku'].'] — '.$l['quantity'].' × '.number_format($l['unit_price'], 2, '.', '').' BYN')->implode("\n")."\nИтого за товары: ".number_format($total, 2, '.', '').' BYN. Условия оплаты и доставки уточнит менеджер.';
-        $this->draft($case, 'customer', 'customer_mail', ['recipient' => $thread->participant_email, 'subject' => 'Предложение KOTLOV.BY', 'body' => $body]);
+        $this->draft($case, 'customer'.$revision, 'customer_mail', ['recipient' => $thread->participant_email, 'subject' => 'Предложение KOTLOV.BY', 'body' => $body]);
         $case->update(['state' => 'customer_review', 'last_error' => null]);
         DB::table('crm_mail_threads')->where('id', $thread->id)->where('assigned_user_id', $case->assistant_id)->update(['follow_up_note' => 'Проверить счёт и письмо клиенту', 'next_follow_up_at' => now()->addDay(), 'updated_at' => now()]);
     }
@@ -407,7 +582,10 @@ final class AssistantWorkflow
         if ($entry = app(AssistantPilotScope::class)->entryId()) {
             $payload['pilot_entry_id'] = $entry;
         }
-        OfficeAssistantDraft::firstOrCreate(['case_id' => $case->id, 'version' => $case->version, 'key' => $key], ['kind' => $kind, 'payload' => $payload, 'state' => 'review']);
+        $draft = OfficeAssistantDraft::firstOrCreate(['case_id' => $case->id, 'version' => $case->version, 'key' => $key], ['kind' => $kind, 'payload' => $payload, 'state' => 'review']);
+        if ($draft->state === 'superseded' && ! $draft->mail_thread_id && ! $draft->approved_at) {
+            $draft->update(['payload' => $payload, 'state' => 'review']);
+        }
     }
 
     private function event(OfficeAssistantCase $case, string $key, string $type, array $evidence, ?int $actor = null): void
@@ -438,6 +616,9 @@ final class AssistantWorkflow
             }
             if ($draft->mail_thread_id) {
                 return CrmMailThread::findOrFail($draft->mail_thread_id);
+            }
+            if ($draft->kind === 'customer_mail' && isset($case->payload['selected_supplier_draft_ids']) && ! app(SupplierOfferCoverage::class)->evaluate($case, $case->payload)['ready']) {
+                throw new RuntimeException('Выбранное предложение изменилось. Нужна повторная проверка комплекта.');
             }
             $p = $draft->payload;
             $p['subject'] = trim(preg_replace('/\s*\[VA-\d+-\d+\]/u', '', $p['subject']));

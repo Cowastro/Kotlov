@@ -3,6 +3,7 @@
 namespace App\Filament\Resources\Orders\Pages;
 
 use App\Filament\Concerns\HasOrdersNavigation;
+use App\Filament\Resources\Orders\Actions\ImportOneCOrderAction;
 use App\Filament\Resources\Orders\Actions\QuickOrderAction;
 use App\Filament\Resources\Orders\OrderResource;
 use App\Models\OneCAgentTask;
@@ -63,6 +64,7 @@ class ListOrders extends ListRecords
     {
         return [
             QuickOrderAction::make(),
+            ImportOneCOrderAction::make(),
             CreateAction::make(),
         ];
     }

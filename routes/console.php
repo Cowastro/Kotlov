@@ -12,8 +12,10 @@ use App\Services\Orders\OrderStatusSmsNotifier;
 use App\Services\Orders\StaleOrderFollowUpReminder;
 use App\Services\PartnerLevelEvaluator;
 use App\Services\Shipping\VamExpressSettings;
+use App\Services\Suppliers\BeregMailStockImport;
 use App\Services\Suppliers\EurotermPortalCredentials;
 use App\Services\Suppliers\TdKomplektFeed;
+use App\Services\Suppliers\TskExportLink;
 use Illuminate\Foundation\Inspiring;
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\Schedule;
@@ -191,6 +193,16 @@ Schedule::command('supplier:sync-bania-pricelist --apply --sync-retail-prices --
     ->withoutOverlapping()
     ->runInBackground()
     ->appendOutputTo(storage_path('logs/bania-pricelist-sync.log'));
+
+// BANIA: «Наличие товара (без фото)» в папке обновляется каждые ~15 минут. Здесь — только закупка и наличие
+// («Под заказ» → «Под заказ» на сайте), без розничного файла; ничего не пишет, если строки прайса не менялись.
+// Розничные цены остаются за суточным запуском выше; одновременно BANIA пишет только один запуск (общая блокировка).
+Schedule::command('supplier:sync-bania-pricelist --apply --stock-only --if-changed --folder-url=https://drive.google.com/drive/folders/108zmF6VlM-AWiRgXaMK9BFFqgz2iAdNG')
+    ->cron('5,20,35,50 * * * *')
+    ->timezone($supplierSyncTimezone)
+    ->withoutOverlapping(60)
+    ->runInBackground()
+    ->appendOutputTo(storage_path('logs/bania-stock-sync.log'));
 
 // RN-Profi: обновляем цены и наличие кусками по вкладкам Google Sheet.
 // Только уже связанные товары; создание карточек и обогащение источников запускаем отдельно.
@@ -506,10 +518,12 @@ Schedule::command('supplier:enrich-100kaminov --apply --publish --pending --slee
     ->runInBackground()
     ->appendOutputTo(storage_path('logs/enrich-100kaminov.log'));
 
-// ТСК Насосы: ежедневно обновляем цены и наличие насосного оборудования.
-Schedule::command('supplier:sync-tsk-nasosy --apply')
-    ->dailyAt('08:20')
+// ТСК Насосы: цены и наличие только из выгрузки кабинета tsk-nasosy.by (живые
+// остатки) — каждый час днём. Без сохранённой ссылки ничего не запускается.
+Schedule::command('supplier:sync-tsk-nasosy --apply --source=export')
+    ->cron('20 7-20 * * *')
     ->timezone($supplierSyncTimezone)
+    ->when(fn (): bool => app(TskExportLink::class)->enabled())
     ->withoutOverlapping()
     ->runInBackground()
     ->appendOutputTo(storage_path('logs/tsk-nasosy-sync.log'));
@@ -795,6 +809,22 @@ Schedule::command('queue:work --queue=office-assistant --stop-when-empty --max-t
     ->everyMinute()->withoutOverlapping(3)->runInBackground()
     ->when(fn (): bool => config('office_assistant.enabled', false) && app(AssistantOwnership::class)->running());
 
+// The Чистый берег import from mail: off unless CRM_BEREG_MAIL_IMPORT; apart from the assistant's global pause.
+// Own connection (retry_after 2400 s > --timeout 1800 s); the mutex outlives one import.
+Schedule::command('queue:work supplier-mail --queue=supplier-mail --stop-when-empty --max-time=50 --timeout=1800')
+    ->everyMinute()->withoutOverlapping(40)->runInBackground()
+    ->when(fn (): bool => BeregMailStockImport::enabled());
+
 // Mail-intent pilot is off by default. Monitoring does not dispatch or reanalyse the backlog.
 Schedule::command('crm:mail-price-watch --notify')->hourly()->withoutOverlapping(10)
     ->when(fn (): bool => config('mail_intent.enabled') && config('mail_intent.price_alerts_enabled'));
+
+// Separate five-message trial only; never resumes dispatch or drains the general queue.
+Schedule::command('crm:assistant-pilot-autostart --run')
+    ->everyMinute()->withoutOverlapping(10)->runInBackground()
+    ->when(fn (): bool => config('office_assistant.pilot_autostart.enabled', false));
+
+// Outbound wake-ups only. No getUpdates, webhook replacement, model run or old assistant resume.
+Schedule::command('crm:dot-signals --limit=10')->everyMinute()->withoutOverlapping(3)->runInBackground()
+    ->when(fn (): bool => \Illuminate\Support\Facades\Schema::hasTable('dot_review_connections')
+        && \App\Models\DotReviewConnection::settings()->enabled);

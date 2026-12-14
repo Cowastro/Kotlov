@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE svg PUBLIC "-//W3C//DTD SVG 1.1//EN" "http://www.w3.org/Graphics/SVG/1.1/DTD/svg11.dtd">
+<!-- Creator: CorelDRAW X6 -->
+<svg xmlns="http://www.w3.org/2000/svg" xml:space="preserve" width="1335px" height="534px" version="1.1" style="shape-rendering:geometricPrecision; text-rendering:geometricPrecision; image-rendering:optimizeQuality; fill-rule:evenodd; clip-rule:evenodd"
+viewBox="0 0 31413 12571"
+ xmlns:xlink="http://www.w3.org/1999/xlink">
+ <defs>
+  <style type="text/css">
+   <![CDATA[
+    .fil2 {fill:#2B2A29}
+    .fil1 {fill:#009CD9;fill-rule:nonzero}
+    .fil0 {fill:#2B2A29;fill-rule:nonzero}
+   ]]>
+  </style>
+ </defs>
+ <g id="Слой_x0020_1">
+  <metadata id="CorelCorpID_0Corel-Layer"/>
+  <g id="_1831475120">
+   <path class="fil0" d="M15622 3889l0 -989c0,-796 -654,-1450 -1450,-1450 -796,0 -1450,654 -1450,1450l0 5176 1812 0 0 1450 -1812 0 0 2900 -1450 0 0 -9526c0,-1596 1304,-2900 2900,-2900 1597,0 2901,1304 2901,2900l0 989 -1451 0z"/>
+   <path class="fil0" d="M8701 10976c-782,0 -1460,-655 -1460,-1440 0,-1453 10,-2907 10,-4360l-1306 0 0 839c-628,-524 -1437,-839 -2320,-839 -2002,0 -3625,1623 -3625,3625 0,2002 1623,3625 3625,3625 1066,0 2024,-460 2687,-1191 574,787 1212,1191 2389,1191l0 -1450zm-5076 -4495c1282,0 2320,1039 2320,2320 0,1281 -1038,2320 -2320,2320 -1281,0 -2320,-1039 -2320,-2320 0,-1281 1039,-2320 2320,-2320z"/>
+   <polygon class="fil1" points="16928,5175 16928,12426 15767,12426 15767,5175 "/>
+   <polygon class="fil0" points="10205,9526 8352,9526 8352,8076 10205,8076 "/>
+   <path class="fil0" d="M25270 9555c320,1006 1261,1734 2372,1734 743,0 1410,-325 1866,-842l1206 540c-683,959 -1805,1584 -3072,1584 -2082,0 -3770,-1688 -3770,-3770 0,-2082 1688,-3770 3770,-3770 1824,0 3346,1295 3695,3016 101,495 101,1012 0,1508l-6067 0zm0 -1508l4744 0c-319,-1006 -1260,-1735 -2372,-1735 -1111,0 -2052,729 -2372,1735z"/>
+   <path class="fil2" d="M23890 5176l-1450 0 -1595 5317 -1596 -5317 -1450 0 2176 7250c580,0 1160,0 1740,0l2175 -7250z"/>
+  </g>
+ </g>
+</svg>

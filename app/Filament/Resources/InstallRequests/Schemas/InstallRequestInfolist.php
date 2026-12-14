@@ -54,6 +54,9 @@ class InstallRequestInfolist
                         TextEntry::make('product.name')
                             ->label('Товар')
                             ->placeholder('-'),
+                        TextEntry::make('project_details.product_sku')
+                            ->label('Артикул товара')
+                            ->placeholder('-'),
                         TextEntry::make('region')
                             ->label('Регион')
                             ->placeholder('-'),
@@ -84,6 +87,11 @@ class InstallRequestInfolist
                         TextEntry::make('installerProfile.company_name')
                             ->label('Профиль монтажника')
                             ->placeholder('-'),
+                        TextEntry::make('installerPlacement.id')
+                            ->label('Выбран клиентом на карточке товара')
+                            ->formatStateUsing(fn ($state, $record) => 'Да · '.($record->installerPlacement?->city?->name ?? '').' · '
+                                .($record->installerPlacement?->is_advertisement ? 'рекламное место' : 'обычное место'))
+                            ->placeholder('Нет'),
                         TextEntry::make('installer.name')
                             ->label('Монтажник (аккаунт)')
                             ->placeholder('-'),

@@ -24,7 +24,7 @@
                         @if($review->order_id)<span style="color:#28764b;"> · Отзыв по заказу</span>@endif
                     </div>
                     <p style="white-space:pre-line;overflow-wrap:anywhere;">{{ $review->text }}</p>
-                    @if($review->reply)<div style="border-left:3px solid #de4147;padding-left:16px;margin-top:18px;"><strong>Ответ KOTLOV</strong><p style="white-space:pre-line;overflow-wrap:anywhere;">{{ $review->reply }}</p></div>@endif
+                    @if($review->reply)<div style="border-left:3px solid #DC4646;padding-left:16px;margin-top:18px;"><strong>Ответ KOTLOV</strong><p style="white-space:pre-line;overflow-wrap:anywhere;">{{ $review->reply }}</p></div>@endif
                 </article>
             @empty
                 <p class="text-center">Пока нет опубликованных отзывов о магазине. Если вы уже сделали заказ, попросите менеджера прислать ссылку для отзыва.</p>

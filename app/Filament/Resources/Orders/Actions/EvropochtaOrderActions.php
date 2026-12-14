@@ -33,7 +33,7 @@ final class EvropochtaOrderActions
             ->icon('heroicon-o-clipboard-document-list')
             ->authorize(fn (Order $record): bool => OrderResource::canEdit($record))
             ->visible(fn (Order $record): bool => $record->delivery_type === EvropochtaCheckout::METHOD
-                && blank($record->evropochta_tracking_number))
+                && EvropochtaOrderShipment::needsShipment($record))
             ->disabled(fn (Order $record): bool => app(EvropochtaOrderShipment::class)->preparationUnavailableReason($record) !== null)
             ->tooltip(fn (Order $record): ?string => app(EvropochtaOrderShipment::class)->preparationUnavailableReason($record))
             ->modalHeading('Подготовить отправление Европочтой')
@@ -108,11 +108,11 @@ final class EvropochtaOrderActions
     public static function create(): Action
     {
         return Action::make('createEvropochtaShipment')
-            ->label('Оформить Европочту и открыть ярлык')
+            ->label(fn (Order $record): string => EvropochtaOrderShipment::canReissue($record) ? 'Переоформить Европочту и открыть ярлык' : 'Оформить Европочту и открыть ярлык')
             ->icon('heroicon-o-cube')
             ->authorize(fn (Order $record): bool => OrderResource::canEdit($record))
             ->visible(fn (Order $record): bool => $record->delivery_type === EvropochtaCheckout::METHOD
-                && blank($record->evropochta_tracking_number))
+                && EvropochtaOrderShipment::needsShipment($record))
             ->disabled(fn (Order $record): bool => app(EvropochtaOrderShipment::class)->unavailableReason($record) !== null)
             ->tooltip(fn (Order $record): ?string => app(EvropochtaOrderShipment::class)->unavailableReason($record))
             ->modalHeading('Оформить Европочту и открыть ярлык')
@@ -215,7 +215,7 @@ final class EvropochtaOrderActions
             ->icon('heroicon-o-printer')
             ->authorize(fn (Order $record): bool => OrderResource::canView($record))
             ->visible(fn (Order $record): bool => $record->delivery_type === EvropochtaCheckout::METHOD
-                && filled($record->evropochta_tracking_number))
+                && ! EvropochtaOrderShipment::needsShipment($record))
             ->url(fn (Order $record): string => route('admin.orders.evropochta-label', [
                 'order' => $record,
                 'format' => $format,
@@ -230,7 +230,7 @@ final class EvropochtaOrderActions
             ->icon('heroicon-o-map-pin')
             ->authorize(fn (Order $record): bool => OrderResource::canView($record))
             ->visible(fn (Order $record): bool => $record->delivery_type === EvropochtaCheckout::METHOD
-                && filled($record->evropochta_tracking_number))
+                && ! EvropochtaOrderShipment::needsShipment($record))
             ->disabled(fn (): bool => ! app(Evropochta::class)->configured())
             ->modalHeading('Отслеживание Европочты')
             ->modalSubmitAction(false)

@@ -12,15 +12,24 @@
                     <div style="margin-top:.25rem;font-size:.78rem;color:#f59e0b">Проверьте незаполненные метки: {{ implode(', ', (array) data_get($contract->terms_snapshot, 'replacement_report.unresolved_tokens', [])) }}</div>
                 @endif
             </div>
-            <div style="display:flex;gap:.5rem">
+            <div style="display:flex;flex-wrap:wrap;gap:.5rem">
                 @if($contract->generated_pdf_path)
-                    <a href="{{ route('admin.commercial-contracts.pdf', $contract) }}" target="_blank" rel="noopener" style="padding:.45rem .75rem;border:1px solid rgba(148,163,184,.35);border-radius:.5rem;font-weight:600">Открыть PDF</a>
+                    <x-filament::button tag="a" :href="route('admin.commercial-contracts.pdf', $contract)"
+                        target="_blank" rel="noopener" icon="heroicon-o-eye" color="primary">
+                        Открыть PDF
+                    </x-filament::button>
                 @endif
                 @if($contract->generated_docx_path)
-                    <a href="{{ route('admin.commercial-contracts.docx', $contract) }}" style="padding:.45rem .75rem;border:1px solid rgba(148,163,184,.35);border-radius:.5rem;font-weight:600">Скачать DOCX</a>
+                    <x-filament::button tag="a" :href="route('admin.commercial-contracts.docx', $contract)"
+                        icon="heroicon-o-arrow-down-tray" color="info">
+                        Скачать DOCX
+                    </x-filament::button>
                 @endif
                 @if($contract->source_template_path)
-                    <a href="{{ route('admin.commercial-contracts.source', $contract) }}" style="padding:.45rem .75rem;border:1px solid rgba(148,163,184,.35);border-radius:.5rem;font-weight:600">Исходник клиента</a>
+                    <x-filament::button tag="a" :href="route('admin.commercial-contracts.source', $contract)"
+                        icon="heroicon-o-document-text" color="gray" outlined>
+                        Исходник клиента
+                    </x-filament::button>
                 @endif
             </div>
         </div>

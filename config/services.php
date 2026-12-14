@@ -13,6 +13,8 @@ return [
         'token' => env('EVROPOCHTA_API_TOKEN'),
         'checkout_enabled' => (bool) env('EVROPOCHTA_CHECKOUT_ENABLED', true),
         'checkout_origin' => (int) env('EVROPOCHTA_CHECKOUT_ORIGIN', 70132840), // ОПС №612, Минск, ул. Селицкого, 87
+        // Shown to buyers as the fixed sending branch (read-only).
+        'checkout_origin_label' => env('EVROPOCHTA_CHECKOUT_ORIGIN_LABEL', 'Минск, ул. Селицкого, 87, отделение №612'),
     ],
     'vam_express' => [
         'terminal_address' => env('VAM_EXPRESS_TERMINAL_ADDRESS', 'г. Минск, ул. Западная, 19а'),
@@ -68,6 +70,8 @@ return [
     ],
 
     'sms_by' => [
+        // Set an explicit ISO-8601 activation time only after approval; empty keeps Deal.by SMS off.
+        'deal_by_events_from' => env('DEAL_BY_STATUS_SMS_EVENTS_FROM'),
         'enabled' => (bool) env('SMS_BY_ENABLED', false),
         'base_url' => env('SMS_BY_BASE_URL', 'https://app.sms.by'),
         'token' => env('SMS_BY_TOKEN', ''),

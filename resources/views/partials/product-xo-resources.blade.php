@@ -7,7 +7,7 @@
     .xo-product-resource__image img { width:100%; height:100%; object-fit:cover; transition:transform .4s ease; }
     .xo-product-resource:hover img { transform:scale(1.025); }
     .xo-product-resource__body { padding:24px; }
-    .xo-product-resource__meta { margin-bottom:10px; color:#ef4b4b; font-size:12px; font-weight:700; letter-spacing:.06em; text-transform:uppercase; }
+    .xo-product-resource__meta { margin-bottom:10px; color:#DC4646; font-size:12px; font-weight:700; letter-spacing:.06em; text-transform:uppercase; }
     .xo-product-resource__body p { color:#72777e; }
     .xo-product-resources__cta { display:flex; align-items:center; justify-content:space-between; gap:25px; margin-top:24px; padding:28px 32px; border-radius:20px; background:#181b1e; color:#fff; }
     .xo-product-resources__cta h4,.xo-product-resources__cta p { color:#fff; }

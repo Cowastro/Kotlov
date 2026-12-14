@@ -42,6 +42,12 @@ final class AssistantDraftGuard
             if ($blocked = app(AssistantConversationGuard::class)->inspect($thread)) {
                 throw new RuntimeException($blocked['reason']);
             }
+            if ($draft->kind === 'supplier_request' && ($message->attachments_count || ! empty($message->metadata['attachments']))) {
+                throw new RuntimeException('Вложения запроса поставщику не согласованы: реквизиты клиента и файлы других поставщиков запрещены.');
+            }
+            if ($draft->kind === 'customer_mail' && isset($case->payload['selected_supplier_draft_ids']) && ! app(SupplierOfferCoverage::class)->evaluate($case, $case->payload)['ready']) {
+                throw new RuntimeException('Выбранное предложение изменилось. Нужна повторная проверка комплекта.');
+            }
             $p = $draft->payload;
             $to = collect($message->to ?? [])->pluck('email')->all();
             if ($to !== [$p['recipient']] || filled($message->cc) || trim((string) $message->text_body) !== trim($p['body']) || $message->subject !== $p['subject']) {

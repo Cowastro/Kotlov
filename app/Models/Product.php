@@ -26,6 +26,12 @@ class Product extends Model
 
     public const AVAILABILITY_OUT_OF_STOCK = 'out_of_stock';
 
+    /**
+     * The «Распродажа» section (/rasprodazha): a product with is_sale and this sale_campaign, managed in the admin.
+     * No end date is needed (until sold out); a crossed-out price only when a real previous price is set.
+     */
+    public const SALE_CLEARANCE = 'rasprodazha';
+
     public const PUBLIC_SALE_SLUGS = [
         'pelletnaya-gorelka-kotlov-xo-ceramic-pro-100-kvt',
         'pelletnaya-gorelka-kotlov-xo-evo-18-kvt-eb140',
@@ -53,7 +59,7 @@ class Product extends Model
         'name', 'slug', 'h1', 'sku',
         'price', 'price_old', 'manual_purchase_price_byn', 'manual_price_updated_by', 'manual_price_updated_at', 'currency',
         'content', 'short_description',
-        'images', 'specs', 'service_info', 'documents', 'promo_flags', 'video_url', 'content_source_url',
+        'images', 'specs', 'service_info', 'documents', 'drawings', 'promo_flags', 'video_url', 'content_source_url',
         'weight', 'unit', 'warranty', 'shipping_parcel',
         'is_active', 'is_archived', 'in_stock', 'availability_status', 'stock_qty',
         'requires_price_confirmation', 'manual_stock_management',
@@ -89,6 +95,7 @@ class Product extends Model
         'specs' => 'array',
         'service_info' => 'array',
         'documents' => 'array',
+        'drawings' => 'array',
         'promo_flags' => 'array',
         'is_active' => 'boolean',
         'is_archived' => 'boolean',
@@ -194,7 +201,31 @@ class Product extends Model
             return 'Поставка до '.$days.' рабочих дней';
         }
 
+        // The supplier's own «под заказ» (e.g. the BANIA stock workbook) is said as it is.
+        if ($status === self::AVAILABILITY_CHECK && $this->isSupplierPreorderOnly()) {
+            return 'Под заказ';
+        }
+
         return $status === self::AVAILABILITY_CHECK ? 'Доступно к заказу' : 'Нет в наличии';
+    }
+
+    /**
+     * BANIA's stock workbook says «Под заказ» for this card, freshly (a retail-only row has no stock check),
+     * and no price hold or manual stock is on. Other suppliers' «preorder» keeps its own wording.
+     */
+    private function isSupplierPreorderOnly(): bool
+    {
+        if ($this->requires_price_confirmation || $this->manual_stock_management) {
+            return false;
+        }
+        $links = $this->relationLoaded('supplierProducts')
+            ? $this->supplierProducts
+            : $this->supplierProducts()->with('supplier:id,code,is_active')->get();
+
+        return $links->contains(fn (SupplierProduct $link): bool => $link->supplier?->is_active === true
+            && $link->supplier?->code === 'bania'
+            && $link->stock_status === 'preorder'
+            && $link->last_stock_synced_at?->gte(now()->subHours(SupplierProduct::STALE_AFTER_HOURS)) === true);
     }
 
     private function supplierDeliveryDays(): ?int
@@ -464,6 +495,12 @@ class Product extends Model
         return $this->hasMany(ProductPurchasePriceSource::class);
     }
 
+    /** The open retail price a supplier import proposes for a card held for price confirmation. */
+    public function openRetailProposal(): HasOne
+    {
+        return $this->hasOne(ProductRetailProposal::class)->where('state', ProductRetailProposal::OPEN)->latestOfMany();
+    }
+
     public function scopeWithSupplierChannels($query)
     {
         return $query->with([
@@ -524,7 +561,20 @@ class Product extends Model
 
     public function isPublicSale(): bool
     {
-        return $this->is_sale && (in_array($this->slug, self::PUBLIC_SALE_SLUGS, true) || $this->hasActiveSaleCampaign());
+        return $this->is_sale && (in_array($this->slug, self::PUBLIC_SALE_SLUGS, true) || $this->hasActiveSaleCampaign() || $this->isClearance());
+    }
+
+    /** In the «Распродажа» section now: marked for it and its optional end date has not passed. */
+    public function isClearance(): bool
+    {
+        return (bool) $this->is_sale && $this->sale_campaign === self::SALE_CLEARANCE
+            && ($this->sale_ends_at === null || $this->sale_ends_at->isFuture());
+    }
+
+    public function scopeClearance($query)
+    {
+        return $query->where('sale_campaign', self::SALE_CLEARANCE)->where('is_sale', true)
+            ->where(fn ($q) => $q->whereNull('sale_ends_at')->orWhere('sale_ends_at', '>', now()));
     }
 
     /** A supplier promotion with an end date (see ApplyEcokaminOctoberSaleCommand). */
@@ -1078,6 +1128,16 @@ class Product extends Model
     public function supplierMappings(): HasMany
     {
         return $this->hasMany(SupplierProductMapping::class);
+    }
+
+    public function accessoryLinks(): HasMany
+    {
+        return $this->hasMany(ProductAccessory::class);
+    }
+
+    public function compatibleModelLinks(): HasMany
+    {
+        return $this->hasMany(ProductAccessory::class, 'accessory_product_id');
     }
 
     public function analogProducts(): BelongsToMany

@@ -165,11 +165,11 @@ class OneCOrderMatcher
     public function link(Order $order, string $refKey, ?User $user): void
     {
         DB::transaction(function () use ($order, $refKey, $user): void {
-            $order = Order::query()->lockForUpdate()->findOrFail($order->id);
-            $ref = OneCReference::query()->where('kind', 'order')->where('ref_key', strtolower($refKey))->first();
+            $ref = OneCReference::query()->where('kind', 'order')->where('ref_key', strtolower($refKey))->lockForUpdate()->first();
             if (! $ref) {
                 throw new DomainException('Заказ 1С не найден среди прочитанных: обновите заказы 1С в «Мост 1С».');
             }
+            $order = Order::query()->lockForUpdate()->findOrFail($order->id);
             if ($order->onec_order_guid && ! $order->onec_deleted) {
                 throw new DomainException('Заказ сайта уже связан с заказом 1С '.($order->onec_order_number ?: $order->onec_order_guid).'.');
             }

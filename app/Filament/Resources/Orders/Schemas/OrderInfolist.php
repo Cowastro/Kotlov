@@ -41,6 +41,7 @@ use App\Services\Integrations\OneCBridge\OneCOrderStates;
 use App\Services\Integrations\OneCBridge\OneCStock;
 use App\Services\Integrations\OneCBridge\OneCSupplierOrderExport;
 use App\Services\Integrations\OneCBridge\OrderTaskHandler;
+use App\Services\Orders\DealByStatusSmsPolicy;
 use App\Services\Orders\FinshopOrderQueue;
 use App\Services\Orders\OrderAvailabilityConfirmation;
 use App\Services\Orders\OrderDeliveryPreparation;
@@ -128,11 +129,11 @@ class OrderInfolist
 
                         TextEntry::make('created_at')
                             ->label('Создан')
-                            ->dateTime('d.m.Y H:i'),
+                            ->dateTime('d.m.Y H:i', config('app.display_timezone', 'Europe/Minsk')),
 
                         TextEntry::make('corrected_at')
                             ->label('Скорректирован')
-                            ->dateTime('d.m.Y H:i')
+                            ->dateTime('d.m.Y H:i', config('app.display_timezone', 'Europe/Minsk'))
                             ->visible(fn (Order $record): bool => $record->corrected_at !== null)
                             ->helperText(fn (Order $record): ?string => $record->correctedBy?->name),
 
@@ -1368,7 +1369,7 @@ class OrderInfolist
                     ->icon('heroicon-o-clock')
                     ->columnSpanFull()
                     ->collapsible()
-                    ->collapsed()
+                    ->collapsed(fn (Order $record): bool => ! str_starts_with($record->number, 'DBY-'))
                     ->headerActions([
                         Action::make('check_status_sms_delivery')
                             ->label('Проверить доставку СМС о статусе')
@@ -1405,6 +1406,14 @@ class OrderInfolist
                             }),
                     ])
                     ->schema([
+                        TextEntry::make('empty_sms_history')
+                            ->label('СМС покупателю')
+                            ->visible(fn (Order $record): bool => str_starts_with($record->number, 'DBY-') && $record->statusSms->isEmpty())
+                            ->state(fn (): string => app(DealByStatusSmsPolicy::class)->enabled()
+                                ? 'Уведомлений пока нет. Здесь появятся СМС по новым событиям заказа; старые события не рассылаются.'
+                                : 'СМС Deal.by ещё не включены. После включения здесь появится история только новых событий.')
+                            ->columnSpanFull(),
+
                         RepeatableEntry::make('statusSms')
                             ->label('СМС покупателю')
                             ->visible(fn (Order $record): bool => $record->statusSms->isNotEmpty())
@@ -1428,8 +1437,8 @@ class OrderInfolist
                                         default => 'Ожидает отправки',
                                     }),
                                 TextEntry::make('sent_at')
-                                    ->label('Время отправки')
-                                    ->dateTime('d.m.Y H:i')
+                                    ->label('Время отправки (Минск)')
+                                    ->dateTime('d.m.Y H:i', config('app.display_timezone', 'Europe/Minsk'))
                                     ->placeholder('—'),
                                 TextEntry::make('sms_id')->label('ID сообщения SMS.BY')->placeholder('—'),
                             ]),
@@ -1440,8 +1449,8 @@ class OrderInfolist
                             ->contained(false)
                             ->schema([
                                 TextEntry::make('created_at')
-                                    ->label('Дата')
-                                    ->dateTime('d.m.Y H:i'),
+                                    ->label('Дата (Минск)')
+                                    ->dateTime('d.m.Y H:i', config('app.display_timezone', 'Europe/Minsk')),
 
                                 TextEntry::make('user.name')
                                     ->label('Кто изменил')

@@ -154,7 +154,7 @@ class OrdersTable
                     ->sortable()
                     ->url(fn (Order $record): string => OrderResource::getUrl('view', ['record' => $record]))
                     ->description(function (Order $record) use ($statusNames): HtmlString {
-                        $date = $record->created_at?->format('d.m.Y H:i') ?? 'Дата не указана';
+                        $date = $record->created_at?->copy()->timezone(config('app.display_timezone', 'Europe/Minsk'))->format('d.m.Y H:i') ?? 'Дата не указана';
                         $status = $record->isArchivedAsIrrelevant() ? 'Архив' : ($statusNames[$record->status] ?? $record->status);
                         $finshop = \App\Models\FinshopApplication::supports($record)
                             ? '<span class="order-summary-status">'.view('filament.resources.orders.finshop-badge', ['order' => $record])->render().'</span>'
@@ -225,7 +225,7 @@ class OrdersTable
 
                 TextColumn::make('created_at')
                     ->label('Дата')
-                    ->dateTime('d.m.Y H:i')
+                    ->dateTime('d.m.Y H:i', config('app.display_timezone', 'Europe/Minsk'))
                     ->width('132px')
                     ->grow(false)
                     ->sortable()
@@ -406,7 +406,7 @@ class OrdersTable
                     ->description(function (Order $record): HtmlString|string|null {
                         if ($record->isArchivedAsIrrelevant()) {
                             return collect([
-                                $record->archived_at?->format('d.m.Y H:i'),
+                                $record->archived_at?->copy()->timezone(config('app.display_timezone', 'Europe/Minsk'))->format('d.m.Y H:i'),
                                 $record->archivedBy?->name,
                             ])->filter()->implode(' · ');
                         }
@@ -555,7 +555,7 @@ class OrdersTable
 
                 TextColumn::make('updated_at')
                     ->label('Обновлен')
-                    ->dateTime('d.m.Y H:i')
+                    ->dateTime('d.m.Y H:i', config('app.display_timezone', 'Europe/Minsk'))
                     ->sortable()
                     ->toggleable(isToggledHiddenByDefault: true),
 

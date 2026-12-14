@@ -2,7 +2,7 @@
 
 @push('styles')
 <style>
-    .eco-promo{--red:#e8462f;--ink:#17191d;--muted:#6d737a;--warm:#f5f3ef;--line:#e7e3dc;width:100%;overflow:hidden}
+    .eco-promo{--red:#DC4646;--ink:#101010;--muted:#696E73;--warm:#f5f3ef;--line:#e7e3dc;width:100%;overflow:hidden}
     .eco-promo__hero{padding:38px 0 64px;background:var(--warm)}
     .eco-promo__kicker{display:inline-flex;align-items:center;gap:10px;color:var(--red);font-size:13px;font-weight:700;letter-spacing:.08em;text-transform:uppercase}
     .eco-promo__kicker:before{content:"";width:28px;height:2px;background:currentColor}

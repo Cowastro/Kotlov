@@ -1,5 +1,5 @@
 <style>
-    .installer-cabinet { --ic-accent:#f28c00;--ic-ink:#171717;--ic-muted:#737373;--ic-line:#e8e6e2;--ic-soft:#f7f6f3; }
+    .installer-cabinet { --ic-accent:#f28c00;--ic-ink:#101010;--ic-muted:#737373;--ic-line:#e8e6e2;--ic-soft:#f7f6f3; }
     .installer-cabinet > .flat-spacing { background:linear-gradient(180deg,#faf9f7 0,#fff 360px); }
     .installer-cabinet__hero { position:relative;isolation:isolate;overflow:hidden;display:flex;align-items:center;justify-content:space-between;gap:28px;padding:30px 32px;border-radius:24px;background:linear-gradient(120deg,#111 0%,#201a16 58%,#3e2918 100%);color:#fff;box-shadow:0 18px 45px rgba(24,18,12,.14); }
     .installer-cabinet__hero::after { content:"";position:absolute;z-index:-1;right:-80px;top:-140px;width:360px;height:360px;border-radius:50%;background:radial-gradient(circle,rgba(242,140,0,.28),rgba(242,140,0,0) 70%); }

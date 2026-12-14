@@ -3,8 +3,8 @@
 namespace App\Support;
 
 use App\Models\Attribute;
-use App\Models\Banner;
 use App\Models\B2bOrder;
+use App\Models\Banner;
 use App\Models\BlogCategory;
 use App\Models\BlogPost;
 use App\Models\Brand;
@@ -20,6 +20,7 @@ use App\Models\CrmMailThread;
 use App\Models\EmailSubscriber;
 use App\Models\Faq;
 use App\Models\InstallerApplication;
+use App\Models\InstallerPlacement;
 use App\Models\InstallerProfile;
 use App\Models\InstallRequest;
 use App\Models\IntegrationCategory;
@@ -34,6 +35,7 @@ use App\Models\MarketResearchReport;
 use App\Models\Order;
 use App\Models\Page;
 use App\Models\Product;
+use App\Models\ProductAccessory;
 use App\Models\PublicAiSelectionRun;
 use App\Models\Redirect;
 use App\Models\Review;
@@ -45,6 +47,7 @@ use App\Models\TelephonyCall;
 use App\Models\TelephonyConnection;
 use App\Models\TelephonyEmployee;
 use App\Models\User;
+use App\Services\Orders\OrderManagerAccess;
 use Illuminate\Database\Eloquent\Model;
 
 final class AdminRoleAccess
@@ -70,6 +73,7 @@ final class AdminRoleAccess
         MarketPriceCollectionRun::class => ['viewAny', 'view'],
         MarketResearchReport::class => ['viewAny', 'view'],
         Product::class => ['viewAny', 'view'],
+        ProductAccessory::class => ['viewAny', 'view'],
         PublicAiSelectionRun::class => ['viewAny', 'view'],
         Supplier::class => ['viewAny', 'view'],
         SupplierSyncRun::class => ['viewAny', 'view'],
@@ -96,6 +100,7 @@ final class AdminRoleAccess
         EmailSubscriber::class,
         Faq::class,
         InstallerApplication::class,
+        InstallerPlacement::class,
         InstallerProfile::class,
         InstallRequest::class,
         IntegrationCategory::class,
@@ -111,6 +116,7 @@ final class AdminRoleAccess
         B2bOrder::class,
         Page::class,
         Product::class,
+        ProductAccessory::class,
         PublicAiSelectionRun::class,
         Redirect::class,
         Review::class,
@@ -133,7 +139,7 @@ final class AdminRoleAccess
         if ($subject instanceof Order && $ability === 'update' && $user->isManager()) {
             $current = $subject->exists ? $subject->fresh() : $subject;
 
-            return $current && app(\App\Services\Orders\OrderManagerAccess::class)->allows($user, $current);
+            return $current && app(OrderManagerAccess::class)->allows($user, $current);
         }
         if (! $user->isOperationalManager()) {
             return null;

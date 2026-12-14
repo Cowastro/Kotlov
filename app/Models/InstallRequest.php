@@ -31,6 +31,7 @@ class InstallRequest extends Model
         'source',
         'notes',
         'installer_profile_id',
+        'installer_placement_id',
         'telegram_message_id',
         'telegram_notified_at',
         'leads_sent_at',
@@ -71,6 +72,11 @@ class InstallRequest extends Model
     public function installerProfile(): BelongsTo
     {
         return $this->belongsTo(InstallerProfile::class);
+    }
+
+    public function installerPlacement(): BelongsTo
+    {
+        return $this->belongsTo(InstallerPlacement::class);
     }
 
     public const SPECIALIZATIONS = [

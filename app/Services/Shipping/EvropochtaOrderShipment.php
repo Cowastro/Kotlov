@@ -17,14 +17,34 @@ final class EvropochtaOrderShipment
 {
     public function __construct(private readonly Evropochta $carrier) {}
 
+    public static function canReissue(Order $order): bool
+    {
+        return filled($order->evropochta_tracking_number)
+            && \App\Support\Shipping\EvropochtaStatus::isCancelled($order->carrier_status_text);
+    }
+
+    public static function needsShipment(Order $order): bool
+    {
+        return blank($order->evropochta_tracking_number) || self::canReissue($order);
+    }
+
+    private function canRegisterAtCurrentStage(Order $order): bool
+    {
+        // 1C may advance the CRM stage before a carrier shipment is registered.
+        // Keep the existing parcel/payment/idempotency checks; never rewind the order.
+        return $order->status === 'processing'
+            || ($order->status === 'shipped' && (self::canReissue($order) || (filled($order->onec_order_guid)
+                && $order->onec_posted && ! $order->onec_deleted)));
+    }
+
     public function preparationUnavailableReason(Order $order): ?string
     {
-        if ($order->status !== 'processing') {
+        if (! $this->canRegisterAtCurrentStage($order)) {
             return 'Сначала подтвердите заказ и передайте его в исполнение.';
         }
         if ($order->delivery_type !== EvropochtaCheckout::METHOD
-            || in_array($order->status, ['shipped', 'delivered', 'cancelled', 'completed'], true)
-            || filled($order->evropochta_tracking_number)) {
+            || in_array($order->status, ['delivered', 'cancelled', 'completed'], true)
+            || ! self::needsShipment($order)) {
             return 'Подготовка доступна для заказа Европочты до оформления отправления.';
         }
 
@@ -135,10 +155,10 @@ final class EvropochtaOrderShipment
             return 'У заказа есть активная заявка Яндекс Доставки. Сначала подтвердите её отмену.';
         }
 
-        if ($order->status !== 'processing' && blank($order->evropochta_tracking_number)) {
+        if (! $this->canRegisterAtCurrentStage($order) && self::needsShipment($order)) {
             return 'Сначала подтвердите заказ и передайте его в исполнение.';
         }
-        if ($order->delivery_type !== EvropochtaCheckout::METHOD || in_array($order->status, ['cancelled', 'delivered'], true)) {
+        if ($order->delivery_type !== EvropochtaCheckout::METHOD || in_array($order->status, ['cancelled', 'delivered', 'completed'], true)) {
             return 'Этот заказ недоступен для оформления Европочтой.';
         }
         if (! $this->carrier->configured()) {
@@ -184,11 +204,16 @@ final class EvropochtaOrderShipment
     {
         return DB::transaction(function () use ($order, $recipient): string {
             $lockedOrder = Order::query()->lockForUpdate()->findOrFail($order->getKey());
-            if ($lockedOrder->delivery_type === EvropochtaCheckout::METHOD && filled($lockedOrder->evropochta_tracking_number)) {
+            if ($lockedOrder->delivery_type === EvropochtaCheckout::METHOD && ! self::needsShipment($lockedOrder)) {
                 return $lockedOrder->evropochta_tracking_number;
             }
             if ($reason = $this->unavailableReason($lockedOrder)) {
                 throw new EvropochtaShipmentException($reason);
+            }
+
+            $previousTrack = $lockedOrder->evropochta_tracking_number;
+            if ($previousTrack && ! \App\Support\Shipping\EvropochtaStatus::isCancelled($this->carrier->shipmentStatus($previousTrack)['status'])) {
+                throw new EvropochtaShipmentException('Европочта не подтверждает отмену предыдущего трека. Обновите статус отправления.');
             }
 
             $contact = EvropochtaRecipient::validate($recipient);
@@ -197,7 +222,7 @@ final class EvropochtaOrderShipment
             $quote = $lockedOrder->evropochta_quote;
             $parcel = $quote['parcel'];
             $payload = [
-                'external_id' => 'KOTLOV-ORDER-'.$lockedOrder->getKey(),
+                'external_id' => 'KOTLOV-ORDER-'.$lockedOrder->getKey().($previousTrack ? '-'.$previousTrack : ''),
                 'is_juristic' => true,
                 'delivery_type' => 1,
                 'is_auto_delivery' => false,
@@ -225,6 +250,9 @@ final class EvropochtaOrderShipment
 
             // The order lock prevents parallel requests. The carrier's external_id also protects retries after a timeout.
             $number = $this->carrier->createShipment($payload);
+            if ($number === $previousTrack) {
+                throw new EvropochtaShipmentException('Европочта вернула отменённый трек. Новый трек не сохранён.');
+            }
             $notify = (bool) ($recipient['notify_receiver'] ?? true);
             $smsStatus = match (true) {
                 ! $notify => 'skipped',
@@ -247,6 +275,15 @@ final class EvropochtaOrderShipment
             $lockedOrder->evropochta_quote = $quote;
             if (! $lockedOrder->save()) {
                 throw new EvropochtaShipmentException('Трек-номер получен, но не сохранён. Повторите действие для восстановления номера.');
+            }
+
+            if ($previousTrack) {
+                $lockedOrder->statusHistory()->create([
+                    'user_id' => auth()->id(),
+                    'status_from' => $lockedOrder->status,
+                    'status_to' => $lockedOrder->status,
+                    'comment' => "Европочта переоформлена: отменённый трек {$previousTrack}, новый трек {$number}.",
+                ]);
             }
 
             app(EvropochtaTrackingSmsJournal::class)->sync($lockedOrder);

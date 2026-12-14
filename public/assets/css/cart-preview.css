@@ -23,7 +23,7 @@
 #shoppingCart.cart-preview .tf-mini-cart-price{grid-column:2;width:auto;padding:0;display:flex;flex-direction:column;align-items:stretch;gap:4px;min-width:0}
 #shoppingCart.cart-preview .cart-preview__line-bottom{display:flex;align-items:center;justify-content:space-between;gap:8px;order:0}
 #shoppingCart.cart-preview .mini-cart-qty{display:grid;grid-template-columns:34px minmax(28px,1fr) 34px;align-items:center;flex:0 0 104px;width:104px;height:38px;padding:0;gap:0;border:1px solid #e1e5e8;border-radius:9px;overflow:hidden}
-#shoppingCart.cart-preview .mini-cart-qty__btn{display:grid;place-items:center;position:static;transform:none;width:34px;height:36px;min-height:0;min-width:0;padding:0;margin:0;border:0;border-radius:0;background:#f8f9fa;font-size:20px;line-height:1;align-self:center;color:#20262b}
+#shoppingCart.cart-preview .mini-cart-qty__btn{display:grid;place-items:center;position:static;transform:none;width:34px;height:36px;min-height:0;min-width:0;padding:0;margin:0;border:0;border-radius:0;background:#f8f9fa;font-size:20px;line-height:1;align-self:center;color:#101010}
 #shoppingCart.cart-preview .mini-cart-qty__btn:disabled{color:#aab1b7;cursor:default}
 #shoppingCart.cart-preview .mini-cart-qty .number{position:static;transform:none;width:auto;min-width:0;margin:0;padding:0;text-align:center;font-size:14px;line-height:36px;font-variant-numeric:tabular-nums}
 #shoppingCart.cart-preview .cart-preview__line-total{text-align:right;font-size:14px;line-height:1.4;font-weight:600;white-space:nowrap;font-variant-numeric:tabular-nums}

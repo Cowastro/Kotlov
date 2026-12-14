@@ -28,6 +28,17 @@ final class KnowledgeBase
     {
         return collect([
             [
+                'slug' => 'podbor-nasosa-po-rabochey-tochke',
+                'url' => '/baza-znaniy/podbor-nasosa-po-rabochey-tochke',
+                'title' => 'Как подобрать насос по расходу и напору: новый подбор Q–H',
+                'category' => 'tekhnicheskaya-informatsiya',
+                'date' => '2026-12-14',
+                'image' => '/img/popular/nasosy.jpg',
+                'excerpt' => 'Как задать рабочую точку, сравнить насосы по кривой, понять запас напора и проверить документы выбранного артикула. Пошаговая инструкция к новому подбору KOTLOV.',
+                'tags' => ['Насосы', 'Подбор оборудования', 'Расход и напор', 'Инструкция'],
+                'downloads' => [],
+            ],
+            [
                 'slug' => 'kak-podobrat-dymohod',
                 'url' => '/podbor-dymohoda',
                 'title' => 'Как подобрать дымоход: инструкция и калькулятор',

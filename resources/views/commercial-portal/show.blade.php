@@ -9,6 +9,7 @@
 @section('content')
 @if($preview)<div class="notice">Режим предпросмотра администратора. Клиентская ссылка не активирована, статистика не изменяется.</div>@endif
 @if(session('portal_success'))<div class="notice">{{ session('portal_success') }}</div>@endif
+@if($accountSaveNotice ?? null)<div class="notice {{ $accountSaveNotice['error'] ? 'error' : '' }}" role="status">{{ $accountSaveNotice['text'] }}</div>@endif
 @if($errors->any())<div class="notice error">{{ $errors->first() }}</div>@endif
 
 <section class="card hero">
@@ -21,6 +22,7 @@
         @if($document->valid_until)<span>действительно до {{ $document->valid_until->format('d.m.Y') }}</span>@endif
         <span>{{ $preview ? 'Предпросмотр администратора' : $session->device_label }}</span>
     </div>
+    <a class="summary-jump" href="#offer-summary">К итогу и сохранению</a>
 </section>
 
 <div class="grid">
@@ -76,10 +78,29 @@
     </div>
 
     <aside>
-        <div class="card summary">
+        <div class="card summary" id="offer-summary" tabindex="-1">
             <div class="sum-row"><span>Товары</span><strong>{{ number_format((float)$document->subtotal, 2, ',', ' ') }}</strong></div>
             @if((float)$document->discount_total > 0)<div class="sum-row"><span>Скидка</span><strong>− {{ number_format((float)$document->discount_total, 2, ',', ' ') }}</strong></div>@endif
             <div class="sum-row total"><span>Итого</span><span>{{ number_format((float)$document->total, 2, ',', ' ') }} {{ $document->currency }}</span></div>
+            <div class="account-save" aria-label="Сохранение предложения">
+                @if($preview)
+                    <button class="button save-offer" type="button" disabled aria-describedby="save-offer-preview">Сохранить предложение</button>
+                    <p class="small">Создайте кабинет, чтобы сохранить предложение в разделе «Мои КП»</p>
+                    <p class="small preview-help" id="save-offer-preview">Так выглядит блок для клиента. В предпросмотре сохранение отключено.</p>
+                @elseif($savedToAccount ?? false)
+                    <a class="button secondary" href="{{ route('account.offers.index') }}">Сохранено · Мои КП</a>
+                @else
+                    <form method="post" action="{{ route('commercial-portal.save-account',$link->public_id) }}">@csrf
+                        <button class="button save-offer" type="submit">Сохранить предложение</button>
+                    </form>
+                    @guest
+                        <p class="small">Создайте кабинет, чтобы сохранить предложение в разделе «Мои КП»</p>
+                    @else
+                        <p class="small">Предложение появится в разделе «Мои КП» вашего кабинета.</p>
+                    @endguest
+                @endif
+                <p class="small"><a href="{{ route('partners') }}#company-connect">Для компаний: стать B2B-партнёром</a></p>
+            </div>
             <a class="button secondary" href="{{ $preview ? route('admin.commercial-documents.pdf', $document) : route('commercial-portal.pdf', $link->public_id) }}" target="_blank">Открыть PDF</a>
 
             @if($preview)

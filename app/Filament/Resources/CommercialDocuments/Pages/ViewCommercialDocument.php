@@ -7,6 +7,7 @@ use App\Filament\Resources\CommercialDocuments\CommercialDocumentResource;
 use App\Filament\Resources\CrmMailThreads\CrmMailThreadResource;
 use App\Filament\Resources\Orders\OrderResource;
 use App\Models\CommercialDocument;
+use App\Models\CommercialDocumentPortalLink;
 use App\Models\IntegrationSource;
 use App\Models\Supplier;
 use App\Services\CommercialContracts\ClientContractTemplateGenerator;
@@ -20,6 +21,7 @@ use Filament\Actions\Action;
 use Filament\Actions\ActionGroup;
 use Filament\Actions\DeleteAction;
 use Filament\Actions\EditAction;
+use Filament\Forms\Components\Checkbox;
 use Filament\Forms\Components\DatePicker;
 use Filament\Forms\Components\DateTimePicker;
 use Filament\Forms\Components\FileUpload;
@@ -287,9 +289,9 @@ class ViewCommercialDocument extends ViewRecord
                     ->label('Создать договор')
                     ->icon('heroicon-o-document-text')
                     ->color('success')
-                    ->visible(fn (): bool => $this->record->type === 'quote')
+                    ->visible(fn (): bool => in_array($this->record->type, ['quote', 'invoice'], true))
                     ->modalHeading('Создать договор по нашей форме')
-                    ->modalDescription('Данные клиента и товары будут взяты из КП. Проверьте реквизиты и выберите условия договора.')
+                    ->modalDescription('Данные клиента и товары будут взяты из документа. Проверьте реквизиты и выберите условия договора.')
                     ->modalSubmitActionLabel('Создать DOCX и PDF')
                     ->fillForm(fn (): array => [
                         'contract_date' => today(),
@@ -298,9 +300,9 @@ class ViewCommercialDocument extends ViewRecord
                         'buyer_unp' => $this->record->client_unp,
                         'buyer_address' => $this->record->client_address,
                         'buyer_postal_address' => $this->record->client_address,
-                        'buyer_representative' => $this->record->clientCounterparty?->authorized_representative ?: $this->record->client_name,
-                        'buyer_position' => $this->record->clientCounterparty?->representative_position ?: 'Директор',
-                        'buyer_authority_basis' => $this->record->clientCounterparty?->authority_basis ?: 'Устава',
+                        'buyer_representative' => $this->record->clientCounterparty?->authorized_representative ?: ($this->record->crm_mail_thread_id ? null : $this->record->client_name),
+                        'buyer_position' => $this->record->clientCounterparty?->representative_position ?: ($this->record->crm_mail_thread_id ? null : 'Директор'),
+                        'buyer_authority_basis' => $this->record->clientCounterparty?->authority_basis ?: ($this->record->crm_mail_thread_id ? null : 'Устава'),
                         'buyer_iban' => $this->record->clientCounterparty?->bank_iban,
                         'buyer_bank' => $this->record->clientCounterparty?->bank_name,
                         'buyer_bic' => $this->record->clientCounterparty?->bank_bic,
@@ -319,6 +321,7 @@ class ViewCommercialDocument extends ViewRecord
                         'save_buyer_requisites' => true,
                     ])
                     ->schema([
+                        Checkbox::make('mail_contract_reviewed')->label('Проверил реквизиты подписанта и условия оплаты/поставки по переписке')->accepted()->required()->visible(fn (): bool => (bool) $this->record->crm_mail_thread_id),
                         DatePicker::make('contract_date')->label('Дата договора')->required()->native(false),
                         DatePicker::make('valid_until')->label('Действует до')->required()->native(false),
                         TextInput::make('buyer_name')->label('Юридическое наименование покупателя')->required()->columnSpanFull(),
@@ -542,10 +545,16 @@ class ViewCommercialDocument extends ViewRecord
                     ->color('primary')
                     ->visible(fn (): bool => $this->record->type === 'quote'
                         && ! in_array($this->record->status, ['expired', 'cancelled'], true))
-                    ->action(function (): void {
+                    ->schema([
+                        Select::make('access_mode')->label('Кто может открыть')->options(CommercialDocumentPortalLink::ACCESS_MODES)
+                            ->default(CommercialDocumentPortalLink::DEVICE)->required()
+                            ->helperText('«У кого есть ссылка» можно переслать. На странице и в её PDF будут только товары и цены, без данных получателя. Старые защищённые ссылки не изменятся.'),
+                    ])
+                    ->modalHeading('Создать ссылку на это КП')->modalSubmitActionLabel('Получить ссылку')
+                    ->action(function (array $data): void {
                         try {
                             $portal = app(CommercialDocumentPortal::class);
-                            $link = $portal->publish($this->record, auth()->user());
+                            $link = $portal->publish($this->record, auth()->user(), $data['access_mode']);
                             Notification::make()
                                 ->success()
                                 ->title('Онлайн-предложение готово')
@@ -588,8 +597,13 @@ class ViewCommercialDocument extends ViewRecord
                     ->visible(fn (): bool => $this->record->portalLinks()
                         ->whereNull('revoked_at')->where('expires_at', '>', now())->exists())
                     ->requiresConfirmation()
-                    ->action(function (): void {
-                        $link = $this->record->portalLinks()->whereNull('revoked_at')->latest('id')->firstOrFail();
+                    ->schema([
+                        Select::make('link_id')->label('Ссылка для отзыва')->required()
+                            ->options(fn (): array => $this->record->portalLinks()->whereNull('revoked_at')->where('expires_at', '>', now())->latest('id')->get()->mapWithKeys(fn ($link): array => [$link->id => (CommercialDocumentPortalLink::ACCESS_MODES[$link->access_mode] ?? 'Подтверждённое устройство').' · до '.$link->expires_at->format('d.m.Y')])->all())
+                            ->default(fn () => $this->record->portalLinks()->whereNull('revoked_at')->latest('id')->value('id')),
+                    ])
+                    ->action(function (array $data): void {
+                        $link = $this->record->portalLinks()->findOrFail((int) $data['link_id']);
                         app(CommercialDocumentPortal::class)->revoke($link);
                         Notification::make()->success()->title('Онлайн-доступ отозван')->send();
                     }),
@@ -625,7 +639,7 @@ class ViewCommercialDocument extends ViewRecord
                     ->modalHeading('Отключить выбранное устройство?')
                     ->modalDescription('На этом устройстве потребуется повторное подтверждение кодом из email.')
                     ->action(function (array $data): void {
-                        $link = $this->record->portalLinks()->latest('id')->firstOrFail();
+                        $link = $this->record->portalLinks()->whereHas('sessions', fn ($query) => $query->whereKey((int) $data['session_id']))->latest('id')->firstOrFail();
                         $session = $link->sessions()->findOrFail((int) $data['session_id']);
                         app(CommercialDocumentPortal::class)->revokeSession($session, auth()->user());
                         Notification::make()->success()->title('Устройство отключено')->send();

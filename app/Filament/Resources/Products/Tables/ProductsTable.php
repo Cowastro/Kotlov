@@ -479,6 +479,16 @@ class ProductsTable
                         false: fn (Builder $query): Builder => $query->where('created_via', Product::CREATED_VIA_COMMERCIAL_OFFER)->where('is_active', true),
                     ),
 
+                TernaryFilter::make('clearance')
+                    ->label('Распродажа')
+                    ->placeholder('Все')
+                    ->trueLabel('На сайте')
+                    ->falseLabel('Черновики')
+                    ->queries(
+                        true: fn (Builder $query): Builder => $query->where('sale_campaign', Product::SALE_CLEARANCE)->where('is_active', true),
+                        false: fn (Builder $query): Builder => $query->where('sale_campaign', Product::SALE_CLEARANCE)->where('is_active', false),
+                    ),
+
                 Filter::make('awaiting_photos')
                     ->label('Скрыты до фото')
                     ->query(fn (Builder $query): Builder => $query->where('created_via', Product::CREATED_VIA_AWAITING_PHOTOS)),

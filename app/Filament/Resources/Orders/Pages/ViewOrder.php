@@ -363,13 +363,14 @@ class ViewOrder extends ViewRecord
             OneCOrderLinkAction::make(),
             OneCSupplierOrdersAction::make(),
             ActionGroup::make([
+                \App\Filament\Resources\Evropochta\ShipmentResource::recipientAction(),
                 EvropochtaOrderActions::track(),
                 EvropochtaOrderActions::printLabel('thermal'),
                 EvropochtaOrderActions::printLabel('address'),
                 EvropochtaOrderActions::prepare(),
                 EvropochtaOrderActions::create(),
             ])
-                ->label(fn (): string => filled($this->record->evropochta_tracking_number) ? 'Европочта: ярлык и статус' : 'Оформить Европочту')
+                ->label(fn (): string => \App\Services\Shipping\EvropochtaOrderShipment::canReissue($this->record) ? 'Переоформить Европочту' : (filled($this->record->evropochta_tracking_number) ? 'Европочта: ярлык и статус' : 'Оформить Европочту'))
                 ->visible(fn (): bool => in_array($this->record->status, ['processing', 'shipped', 'delivered'], true)
                     && $this->record->delivery_type === 'evropochta')
                 ->icon('heroicon-o-cube')
@@ -1007,6 +1008,7 @@ class ViewOrder extends ViewRecord
 
                     Notification::make()->success()->title('Комментарий добавлен')->send();
                 }),
+            \App\Filament\Resources\Orders\Actions\CancellationReasonSmsAction::make(),
             Action::make('closeAsIrrelevant')
                 ->label('Отметить причину')
                 ->icon('heroicon-o-no-symbol')

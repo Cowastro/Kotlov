@@ -15,6 +15,7 @@ if ($capacityLease === null) {
     http_response_code(503);
     header('Content-Type: '.$busy['type']);
     header('Retry-After: 5');
+    header('X-Kotlov-Capacity: busy');
     header('Cache-Control: no-store');
     header('X-Robots-Tag: noindex');
     if (($_SERVER['REQUEST_METHOD'] ?? 'GET') !== 'HEAD') {

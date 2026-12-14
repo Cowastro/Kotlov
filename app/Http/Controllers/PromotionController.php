@@ -9,8 +9,11 @@ use App\Support\Promotions\EcokaminPromotion;
 class PromotionController extends Controller
 {
     private const XO_SLUG = 'pelletnaya-gorelka-kotlov-xo-ceramic-pro-100-kvt';
+
     private const XO_EVO_SLUG = 'pelletnaya-gorelka-kotlov-xo-evo-18-kvt-eb140';
+
     private const HOTTA_20_SLUG = 'pelletnaya-gorelka-hotta-ceramik-20-kvt-komplekt-1';
+
     private const HOTTA_30_SLUG = 'pelletnaya-gorelka-hotta-ceramik-30-kvt-komplekt-3';
 
     public function index()
@@ -49,8 +52,9 @@ class PromotionController extends Controller
             ->get();
 
         $ecokaminSaleCount = Product::query()->active()->notArchived()->inActiveSaleCampaign(ApplyEcokaminOctoberSaleCommand::CAMPAIGN)->count();
+        $clearanceCount = Product::query()->active()->notArchived()->clearance()->count();
 
-        return view('pages.promotions', compact('title', 'description', 'canonical', 'ogImage', 'evoProduct', 'hottaProducts', 'saleProducts', 'ecokaminSaleCount'));
+        return view('pages.promotions', compact('title', 'description', 'canonical', 'ogImage', 'evoProduct', 'hottaProducts', 'saleProducts', 'ecokaminSaleCount', 'clearanceCount'));
     }
 
     public function ecokamin()
@@ -73,6 +77,33 @@ class PromotionController extends Controller
         $canonical = 'https://kotlov.by/akcii/ecokamin-skidki';
 
         return view('pages.promotion-ecokamin', compact('fireboxProducts', 'fireplaceProducts', 'bavariaProducts', 'endsAt', 'title', 'description', 'canonical'));
+    }
+
+    /**
+     * «Распродажа»: the published products marked for the section in the admin (is_sale + sale_campaign
+     * rasprodazha). Drafts (inactive cards) are not shown. Empty section: the page stays, without indexing.
+     */
+    public function clearance()
+    {
+        $products = self::clearanceProducts();
+        $title = 'Распродажа каминов и печей — остатки и единичные экземпляры | KOTLOV';
+        $description = 'Распродажа KOTLOV: камины, печи и оборудование из остатков и единичных экземпляров по сниженной цене в BYN. Наличие и доставку подтверждает менеджер.';
+        $canonical = 'https://kotlov.by/rasprodazha';
+
+        return view('pages.promotion-clearance', compact('products', 'title', 'description', 'canonical'));
+    }
+
+    public static function clearanceProducts()
+    {
+        return Product::query()
+            ->active()
+            ->notArchived()
+            ->withSupplierChannels()
+            ->with(['category', 'brand'])
+            ->clearance()
+            ->orderBy('sort_order')
+            ->orderBy('price')
+            ->get();
     }
 
     /** Products of the running ЭкоКамин promotion, cheapest first. */
@@ -220,7 +251,7 @@ class PromotionController extends Controller
                         'brand' => ['@type' => 'Brand', 'name' => 'HOTTA'],
                         'offers' => [
                             '@type' => 'Offer',
-                            'url' => 'https://kotlov.by/pelletnye-gorelki/' . $product->slug,
+                            'url' => 'https://kotlov.by/pelletnye-gorelki/'.$product->slug,
                             'priceCurrency' => 'BYN',
                             'price' => (string) $product->price,
                             'availability' => 'https://schema.org/InStock',

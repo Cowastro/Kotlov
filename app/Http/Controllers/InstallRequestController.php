@@ -2,18 +2,30 @@
 
 namespace App\Http\Controllers;
 
+use App\Models\InstallerPlacement;
 use App\Models\InstallerProfile;
 use App\Models\InstallRequest;
+use App\Models\Product;
 use App\Models\User;
 use App\Notifications\NewInstallRequestNotification;
 use App\Rules\NoHtmlOrLinks;
 use App\Rules\PhoneNotSpam;
+use App\Services\InstallerLeads\InstallerLeadDispatcher;
+use App\Services\Installers\ProductInstallerPlacements;
 use App\Services\InstallRequestTelegramNotifier;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Cache;
 
 class InstallRequestController extends Controller
 {
-    public function __construct(private InstallRequestTelegramNotifier $telegramNotifier) {}
+    /** «Монтаж под ключ» on a product card: the client chose the installer there. */
+    public const PRODUCT_CARD_SOURCE = 'product_page';
+
+    public function __construct(
+        private InstallRequestTelegramNotifier $telegramNotifier,
+        private ProductInstallerPlacements $placements,
+        private InstallerLeadDispatcher $leads,
+    ) {}
 
     public function create(Request $request)
     {
@@ -58,6 +70,10 @@ class InstallRequestController extends Controller
 
     public function store(Request $request)
     {
+        if ($request->input('source') === self::PRODUCT_CARD_SOURCE) {
+            return $this->storeFromProductCard($request);
+        }
+
         $validated = $request->validate([
             'customer_name' => ['required', 'string', 'max:100', new NoHtmlOrLinks],
             'customer_phone' => ['required', 'string', 'max:30', new PhoneNotSpam],
@@ -193,5 +209,74 @@ class InstallRequestController extends Controller
             ->route('install-requests.create', $installerProfileId ? ['installer' => $installerProfileId] : [])
             ->with('success', 'Заявка отправлена. Мы свяжемся с вами для уточнения деталей.')
             ->with('analytics_event', 'install_request_success');
+    }
+
+    /**
+     * A request from the product card «Монтаж под ключ». The chosen installer is checked again at submission:
+     * still live, still offered for this product and the city the visitor chose. If not, nothing is created or
+     * sent and the client chooses again. Otherwise exactly one request is made for that installer alone.
+     */
+    private function storeFromProductCard(Request $request)
+    {
+        $validated = $request->validate([
+            'customer_name' => ['required', 'string', 'max:100', new NoHtmlOrLinks],
+            'customer_phone' => ['required', 'string', 'max:30', new PhoneNotSpam],
+            'description' => ['nullable', 'string', 'max:1000', new NoHtmlOrLinks],
+            'product_id' => 'required|integer',
+            'installer_placement_id' => 'required|integer',
+            'submission_id' => 'required|uuid',
+        ], [
+            'customer_name.required' => 'Укажите ваше имя.',
+            'customer_phone.required' => 'Укажите номер телефона.',
+        ]);
+
+        $product = Product::query()->with('category')->find($validated['product_id']);
+        $city = $this->placements->currentCity($request);
+        $placement = $product
+            ? $this->placements->forProduct($product, $city)->firstWhere('id', (int) $validated['installer_placement_id'])
+            : null;
+        if (! $placement instanceof InstallerPlacement) {
+            return back()->withInput($request->except(['_token', '_hpf', 'cf-turnstile-response', 'submission_id']))
+                ->withErrors(['installer_placement_id' => 'Этот монтажник сейчас недоступен для товара в вашем городе. Выберите исполнителя заново.'])
+                ->with('installer_choice_reopen', true);
+        }
+
+        // One submission — one request: a double click or a resent form finds the same submission id.
+        if (! Cache::add('install-request-submission:'.$validated['submission_id'], true, now()->addDay())) {
+            return back()->with('success', 'Заявка уже отправлена. Исполнитель свяжется с вами.');
+        }
+
+        $profile = $placement->installerProfile;
+        $installRequest = InstallRequest::create([
+            'customer_name' => $validated['customer_name'],
+            'customer_phone' => $validated['customer_phone'],
+            'product_id' => $product->id,
+            'city' => $city->name,
+            'region' => $city->slug === 'minsk' ? 'Минск' : null,
+            'specialization' => 'heating',
+            'description' => $validated['description'] ?? null,
+            'project_details' => [
+                'product_sku' => $product->sku,
+                'product_name' => $product->name,
+                'installer_name' => $profile->company_name ?: $profile->contact_name,
+                'placement_is_advertisement' => (bool) $placement->is_advertisement,
+            ],
+            'installer_profile_id' => $profile->id,
+            'installer_placement_id' => $placement->id,
+            'source' => self::PRODUCT_CARD_SOURCE,
+            'status' => 'new',
+        ]);
+        $placement->record(InstallerPlacement::EVENT_REQUEST, $product->id, $installRequest->id);
+
+        User::where('role', 'admin')->each(
+            fn (User $admin) => $admin->notify(new NewInstallRequestNotification($installRequest))
+        );
+        $this->telegramNotifier->send($installRequest);
+        $this->leads->dispatchToChosen($installRequest);
+
+        return back()
+            ->with('success', 'Заявка отправлена исполнителю. Стоимость и состав работ он уточнит у вас.')
+            ->with('analytics_event', 'product_installer_request_success')
+            ->with('analytics_parameters', ['lead_type' => 'product_installer']);
     }
 }

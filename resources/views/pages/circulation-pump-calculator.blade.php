@@ -3,6 +3,7 @@
 @section('description', 'Предварительный подбор циркуляционного насоса для отопления: расход по тепловой нагрузке, оценка напора, монтажная длина и сохранение расчёта в подбор.')
 @section('robots', request()->query() ? 'noindex, follow' : 'index, follow')
 @section('content')
+<p class="container"><a href="{{ route('pump-selector',['tip'=>'circulation']) }}">Все типы насосов · подбор Q–H →</a></p>
 <main class="container pump-calculator" data-pump-calculator>
     <nav class="pc-breadcrumb" aria-label="Навигация"><a href="{{ url('/tsirkulyatsionnyie') }}">← Циркуляционные насосы</a>@auth<a href="{{ route('selections.index') }}">Мои заявки</a>@if(\App\Services\StaffCatalogWorkspace::allowed(auth()->user()))<a href="{{ route('b2b.workspace') }}">B2B-подбор</a>@endif @endauth</nav>
     <header class="pc-heading"><span class="pc-eyebrow">Отопление · помощник по подбору</span><h1>Подберём циркуляционный насос</h1><p>Рассчитайте потребности системы или начните с размеров старого насоса.</p></header>

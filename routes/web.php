@@ -237,6 +237,8 @@ Route::prefix('offer')->group(function (): void {
         ->name('commercial-portal.show');
     Route::get('/{link:public_id}/pdf', [CommercialDocumentPortalController::class, 'pdf'])
         ->name('commercial-portal.pdf');
+    Route::post('/{link:public_id}/save-account', [CommercialDocumentPortalController::class, 'saveToAccount'])
+        ->middleware('throttle:10,1')->name('commercial-portal.save-account');
     Route::post('/{link:public_id}/accept', [CommercialDocumentPortalController::class, 'accept'])
         ->middleware('throttle:10,1')
         ->name('commercial-portal.accept');
@@ -542,6 +544,7 @@ Route::post('/city/select', CitySelectionController::class)
     ->name('city.select.submit');
 Route::get('/akcii', [PromotionController::class, 'index'])->name('promotions.index');
 Route::get('/akcii/ecokamin-skidki', [PromotionController::class, 'ecokamin'])->name('promotions.ecokamin');
+Route::get('/rasprodazha', [PromotionController::class, 'clearance'])->name('promotions.clearance');
 Route::permanentRedirect('/akcii/kotlov-xo-ceramic-pro', '/pelletnye-gorelki/pelletnaya-gorelka-kotlov-xo-ceramic-pro-100-kvt')->name('promotions.xo-ceramic-pro');
 Route::get('/akcii/kotlov-xo-evo-26', [PromotionController::class, 'xoEvo26'])->name('promotions.xo-evo-26');
 Route::get('/akcii/hotta-ceramik-20-30', [PromotionController::class, 'hottaCeramik'])->name('promotions.hotta-ceramik');
@@ -559,6 +562,10 @@ Route::get('/vozvrat/zayavka/{order}/{return}/etiketka', [\App\Http\Controllers\
     ->whereNumber(['order', 'return'])->middleware(['signed:relative', 'throttle:12,1'])->name('customer-returns.guest-label');
 Route::get('/dostavka/evropochta/zord-ugs-02', \App\Http\Controllers\ProductDeliveryEstimateController::class)
     ->middleware('throttle:30,1')->name('product.delivery-estimate');
+Route::get('/dostavka/evropochta/otdeleniya', \App\Http\Controllers\EvropochtaBranchMapController::class)
+    ->middleware('throttle:30,1')->name('evropochta.branch-map');
+Route::get('/dostavka/evropochta/tovar/{product}', \App\Http\Controllers\ProductDeliveryEstimateController::class)
+    ->whereNumber('product')->middleware('throttle:30,1')->name('product.delivery-estimate.item');
 Route::get('/dostavka/evropochta', \App\Http\Controllers\EvropochtaCalculatorController::class)
     ->name('evropochta.calculator');
 Route::post('/dostavka/evropochta', \App\Http\Controllers\EvropochtaCalculatorController::class)
@@ -573,6 +580,7 @@ Route::get(KnowledgeBase::URL, fn (Request $request) => view('pages.knowledge-ba
     'categories' => KnowledgeBase::categories(),
     'tags' => KnowledgeBase::tags(),
 ]))->name('knowledge-base');
+Route::view('/baza-znaniy/podbor-nasosa-po-rabochey-tochke', 'pages.knowledge-base-pump-selector')->name('knowledge-base.pump-selector');
 Route::get(GasMeterSelectionGuide::PAGE_URL, function () {
     $products = Product::query()
         ->active()
@@ -656,6 +664,11 @@ Route::get('/{landing}', HeatPumpLandingController::class)
     ->name('heat-pumps.landing');
 Route::get('/montazh-kaminov', FireplaceInstallationController::class)->name('fireplaces.installation');
 Route::get('/installers/{slug}', [InstallerController::class, 'show'])->name('installers.show');
+// «Монтаж под ключ» on product cards: impressions of the installer list and profile visits per placement.
+Route::post('/installer-placements/impressions', [\App\Http\Controllers\InstallerPlacementController::class, 'impressions'])
+    ->middleware('throttle:30,1')->name('installer-placements.impressions');
+Route::get('/installer-placements/{placement}/profile', [\App\Http\Controllers\InstallerPlacementController::class, 'profile'])
+    ->middleware('throttle:60,1')->name('installer-placements.profile');
 Route::get('/install-request', [InstallRequestController::class, 'create'])->name('install-requests.create');
 Route::post('/install-request', [InstallRequestController::class, 'store'])->middleware('public.form.protect:install-request')->name('install-requests.store');
 Route::get('/reviews', [ReviewController::class, 'index'])->name('reviews.index');
@@ -945,6 +958,8 @@ Route::middleware('auth')->group(function () {
 });
 
 // ===== Личный кабинет =====
+Route::get('/tools/pump-selector', [\App\Http\Controllers\PumpSelectorController::class, 'show'])->name('pump-selector');
+Route::get('/tools/pump-selector/report', [\App\Http\Controllers\PumpSelectorController::class, 'report'])->middleware('throttle:20,1')->name('pump-selector.report');
 Route::get('/tools/circulation-pump-calculator', [\App\Http\Controllers\CirculationPumpCalculatorController::class, 'show'])->name('pump-calculator');
 Route::get('/tools/circulation-pump-calculator/login', [\App\Http\Controllers\CirculationPumpCalculatorController::class, 'login'])->middleware('throttle:30,1')->name('pump-calculator.login');
 Route::post('/tools/circulation-pump-calculator/selection', [\App\Http\Controllers\CirculationPumpCalculatorController::class, 'save'])->middleware(['auth', 'verified', 'throttle:30,1'])->name('pump-calculator.save');
@@ -1030,6 +1045,8 @@ Route::middleware(['auth', 'verified'])->group(function () {
         ->middleware('throttle:20,10')
         ->name('b2b.price-requests.store');
     Route::get('/account', [AccountController::class, 'index'])->name('account');
+    Route::get('/account/offers', [\App\Http\Controllers\AccountCommercialOffersController::class, 'index'])->name('account.offers.index');
+    Route::get('/account/offers/{save}', [\App\Http\Controllers\AccountCommercialOffersController::class, 'open'])->whereNumber('save')->name('account.offers.open');
     Route::get('/account/orders/{order}', [AccountOrderController::class, 'show'])->name('account.orders.show');
     Route::post('/account/orders/{order}/returns', [AccountOrderController::class, 'requestReturn'])
         ->middleware('throttle:10,1')->name('account.orders.returns.store');

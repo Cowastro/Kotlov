@@ -44,6 +44,18 @@ return [
             'after_commit' => false,
         ],
 
+        // The assistant's supplier stock import (Чистый берег from mail): one job runs the standard import for
+        // minutes, so its reservation must outlive the job timeout (1800 s) — the default 90 s would hand the
+        // same job to a second worker while the first still applies. Same jobs table, own queue and worker.
+        'supplier-mail' => [
+            'driver' => 'database',
+            'connection' => env('DB_QUEUE_CONNECTION'),
+            'table' => env('DB_QUEUE_TABLE', 'jobs'),
+            'queue' => 'supplier-mail',
+            'retry_after' => (int) env('SUPPLIER_MAIL_QUEUE_RETRY_AFTER', 2400),
+            'after_commit' => false,
+        ],
+
         'beanstalkd' => [
             'driver' => 'beanstalkd',
             'host' => env('BEANSTALKD_QUEUE_HOST', 'localhost'),

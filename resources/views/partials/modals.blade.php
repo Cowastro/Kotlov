@@ -288,6 +288,10 @@
                     <input type="hidden" name="name" value="Быстрый обратный звонок">
                     <input type="hidden" name="message" value="Клиент просит быстро перезвонить и помочь с выбором.">
                     <input type="hidden" name="source" value="quick_callback">
+                    @if(($product ?? null) instanceof \App\Models\Product)
+                        <input type="hidden" name="product_id" value="{{ $product->id }}">
+                        <input type="hidden" name="product_name" value="{{ $product->name }}">
+                    @endif
                     <input type="hidden" name="product_url" value="{{ url()->current() }}">
                     <div class="form-content">
                         <fieldset class="tf-field">

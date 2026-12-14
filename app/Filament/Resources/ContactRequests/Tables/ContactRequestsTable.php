@@ -12,6 +12,7 @@ use Filament\Actions\DeleteBulkAction;
 use Filament\Actions\EditAction;
 use Filament\Actions\ViewAction;
 use Filament\Tables\Columns\TextColumn;
+use Filament\Tables\Columns\ViewColumn;
 use Filament\Tables\Filters\SelectFilter;
 use Filament\Tables\Table;
 use Illuminate\Support\HtmlString;
@@ -21,7 +22,7 @@ class ContactRequestsTable
     public static function configure(Table $table): Table
     {
         return $table
-            ->modifyQueryUsing(fn ($query) => $query->with(['latestLeadMessage', 'responsibleUser']))
+            ->modifyQueryUsing(fn ($query) => $query->with(['latestLeadMessage', 'responsibleUser', 'product.category']))
             ->poll('15s')
             ->recordClasses(fn (ContactRequest $record): ?string => $record->needs_attention && ! $record->archived_at ? 'contact-request-needs-attention' : null)
             ->recordAction(fn (ContactRequest $record): ?string => self::hasDialog($record) ? 'dialog' : null)
@@ -53,14 +54,12 @@ class ContactRequestsTable
                     ->lineClamp(1)
                     ->tooltip(fn (ContactRequest $record): string => $record->latestLeadMessage?->body ?? $record->message),
 
-                TextColumn::make('product_name')
-                    ->label('Товар')
-                    ->limit(55)
-                    ->lineClamp(2)
-                    ->tooltip(fn ($record) => $record->product_name)
-                    ->placeholder('—')
+                ViewColumn::make('product_name')
+                    ->label('Товар / страница')
+                    ->view('filament.contact-requests.product-list-column')
+                    ->disabledClick()
                     ->searchable()
-                    ->toggleable(isToggledHiddenByDefault: true),
+                    ->toggleable(),
 
                 TextColumn::make('city')
                     ->label('Город')
@@ -70,7 +69,7 @@ class ContactRequestsTable
                     ->toggleable(isToggledHiddenByDefault: true),
 
                 TextColumn::make('source')
-                    ->label('Канал')
+                    ->label('Источник')
                     ->state(fn (ContactRequest $record): string => $record->channelLabel())
                     ->badge()
                     ->color(fn (?string $state): string => match ($state) {

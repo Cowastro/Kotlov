@@ -82,7 +82,7 @@
     .b2b-grid-cell input { width: 56px; height: 30px; text-align: center; border: 1px solid #d5d9de; border-radius: 6px; font: inherit; }
     .b2b-grid-cell input:focus { outline: 2px solid #c8102e33; border-color: #c8102e; }
     .b2b-grid-cell.is-selected input { background: #fdecef; border-color: #c8102e; font-weight: 700; }
-    .b2b-grid-cell small { color: #6b7280; font-size: 11px; white-space: nowrap; display: flex; align-items: center; gap: 3px; }
+    .b2b-grid-cell small { color: #696E73; font-size: 11px; white-space: nowrap; display: flex; align-items: center; gap: 3px; }
     .b2b-grid-cell i { width: 6px; height: 6px; border-radius: 50%; background: #cbd0d6; display: inline-block; }
     .b2b-grid-cell i.is-yes { background: #1f9d55; }
     .b2b-grid-cell i.is-no { background: #e3a008; }
@@ -91,7 +91,7 @@
     .b2b-diameter-grid__rest li { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 6px 10px; border-bottom: 1px solid #eef0f2; font-size: 13px; }
     .b2b-diameter-grid__rest li:last-child { border-bottom: 0; }
     .b2b-diameter-grid__rest .b2b-grid-cell { flex-direction: row; }
-    .b2b-diameter-grid__hint { color: #6b7280; font-size: 12px; margin: 8px 0 0; }
+    .b2b-diameter-grid__hint { color: #696E73; font-size: 12px; margin: 8px 0 0; }
     .b2b-grid-toggle { display: inline-flex; align-items: center; gap: 6px; padding: 6px 12px; border: 1px solid #d5d9de; border-radius: 8px; font-size: 13px; color: inherit; text-decoration: none; background: #fff; }
     @media (max-width: 767px) { .b2b-diameter-grid tbody th { min-width: 130px; max-width: 160px; font-size: 12px; } .b2b-grid-cell { min-width: 52px; } .b2b-grid-cell input { width: 46px; } }
     .b2b-grid-toggle:hover { border-color: #c8102e; color: #c8102e; }

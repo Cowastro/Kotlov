@@ -5,10 +5,10 @@
         <style>
             .order-confirmation-notice {
                 padding: 18px 20px;
-                border: 1px solid #e7e2dc;
-                border-left: 3px solid var(--primary, #e94242);
+                border: 1px solid #ebebeb;
+                border-left: 3px solid var(--primary, #DC4646);
                 border-radius: 12px;
-                background: #fbfaf8;
+                background: #f7f7f7;
             }
 
             .order-confirmation-notice__title {

@@ -12,10 +12,13 @@ class ProductDeliveryEstimateController extends Controller
 {
     public const SKU = 'PS-011.094';
 
-    public function __invoke(Request $request, EvropochtaCheckout $checkout): JsonResponse
+    /** Europochta rate to a branch for one unit of a product; without {product} — the original ZORD pilot card. */
+    public function __invoke(Request $request, EvropochtaCheckout $checkout, ?int $product = null): JsonResponse
     {
         $input = $request->validate(['branch' => ['sometimes', 'required', 'integer', 'min:1']]);
-        $product = Product::query()->orderable()->where('sku', self::SKU)->firstOrFail();
+        $product = $product === null
+            ? Product::query()->orderable()->where('sku', self::SKU)->firstOrFail()
+            : Product::query()->orderable()->findOrFail($product);
         $assessment = $checkout->assess([['id' => $product->id, 'quantity' => 1]]);
         $parcel = $assessment['parcel'];
         if ($parcel === null) {

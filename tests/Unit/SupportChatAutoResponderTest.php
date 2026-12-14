@@ -55,6 +55,35 @@ class SupportChatAutoResponderTest extends TestCase
             && ! str_contains(json_encode($request->data(), JSON_UNESCAPED_UNICODE), '+375 29 123-45-67'));
     }
 
+    public function test_minsk_delivery_price_is_answered_from_checkout_settings_without_ai(): void
+    {
+        SupportChatSetting::current()->update(['ai_enabled' => true]);
+        config(['shop.delivery_methods.courier.price' => 12, 'shop.delivery_methods.courier.free_from' => 450]);
+        [$chat, $visitor] = $this->conversationWithVisitorMessage();
+        $visitor->update(['body' => 'Если купить счётчик газовый, доставка по Минску сколько?']);
+
+        (new SupportChatAutoResponder)->reply($chat->id, $visitor->id);
+
+        Http::assertNothingSent();
+        $reply = $chat->messages()->where('sender_type', 'assistant')->sole()->body;
+        $this->assertStringContainsString('12 BYN, от 450 BYN', $reply);
+        $this->assertStringContainsString('/dostavka', $reply);
+    }
+
+    public function test_evropochta_reply_links_to_calculator_without_quoting_a_flat_rate(): void
+    {
+        SupportChatSetting::current()->update(['ai_enabled' => true]);
+        [$chat, $visitor] = $this->conversationWithVisitorMessage();
+        $visitor->update(['body' => 'Сколько стоит доставка Европочтой по Минску?']);
+
+        (new SupportChatAutoResponder)->reply($chat->id, $visitor->id);
+
+        Http::assertNothingSent();
+        $reply = $chat->messages()->where('sender_type', 'assistant')->sole()->body;
+        $this->assertStringContainsString('/dostavka/evropochta', $reply);
+        $this->assertStringNotContainsString('BYN', $reply);
+    }
+
     public function test_disabled_ai_does_not_call_deepseek(): void
     {
         SupportChatSetting::query()->create(['key' => 'default', 'ai_enabled' => false]);

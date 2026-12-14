@@ -18,6 +18,7 @@ class OneCReferences
     /** kind => [list name in the task, entity, query, label] */
     public const LISTS = [
         'organization' => ['organizations', 'Catalog_Организации', ['$select' => 'Ref_Key,Description,DeletionMark'], 'Организации'],
+        'currency' => ['currencies', 'Catalog_Валюты', ['$select' => 'Ref_Key,Description,Code,DeletionMark'], 'Валюты'],
         'warehouse' => ['warehouses', 'Catalog_Склады', ['$select' => 'Ref_Key,Description,IsFolder,DeletionMark'], 'Склады'],
         'partner' => ['partners', 'Catalog_Партнеры', ['$select' => 'Ref_Key,Description,Code,DeletionMark'], 'Партнёры'],
         'counterparty' => ['counterparties', 'Catalog_Контрагенты', ['$select' => 'Ref_Key,Description,ИНН,Партнер_Key,DeletionMark'], 'Контрагенты'],
@@ -172,6 +173,7 @@ class OneCReferences
                         'client_number' => $order['НомерПоДаннымКлиента'] ?? null,
                         'text' => mb_substr(mb_strtolower($texts), 0, 2000), 'digits' => mb_substr(preg_replace('/\D+/', ' ', $texts), 0, 1000),
                         'items' => $items,
+                        'transfer' => OneCOrderImport::snapshot($order),
                     ], JSON_UNESCAPED_UNICODE),
                     'deletion_mark' => (bool) ($order['DeletionMark'] ?? false), 'is_folder' => false, 'synced_at' => $now];
             }

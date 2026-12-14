@@ -2,8 +2,8 @@
 
 namespace App\Services;
 
-use App\Models\Category;
 use App\Models\Brand;
+use App\Models\Category;
 use App\Models\Product;
 use Illuminate\Support\Collection;
 
@@ -215,10 +215,11 @@ class ChimneyBundlePromotion
 
     private function hasActiveSale(?Product $product): bool
     {
+        // A «Распродажа» item has no end date but is a sale too: no bundle discount on top of it.
         return $product !== null
             && $product->is_sale
             && $product->sale_campaign !== null
-            && $product->sale_ends_at?->isFuture();
+            && ($product->sale_ends_at?->isFuture() || $product->isClearance());
     }
 
     private function emptyQuote(): array

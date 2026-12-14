@@ -21,6 +21,7 @@ use App\Models\CrmMailAssessment;
 use App\Models\CrmMailMessage;
 use App\Models\CrmMailThread;
 use App\Models\User;
+use App\Services\CommercialDocuments\MailQuoteHandoff;
 use App\Services\CommercialDocuments\QuickCommercialOfferSaver;
 use App\Services\CommercialDocuments\QuickCommercialOfferService;
 use App\Services\CrmMail\CrmMailClientContext;
@@ -154,8 +155,10 @@ class CrmMailThreadResource extends Resource
     public static function infolist(Schema $schema): Schema
     {
         return $schema->components([
+            ViewEntry::make('dot_recommendation')->hiddenLabel()->view('filament.dot-review.thread')->columnSpanFull(),
             ViewEntry::make('mail_meaning')->hiddenLabel()->view('filament.infolists.mail-meaning')->columnSpanFull()->visible(fn (CrmMailThread $record): bool => config('mail_intent.enabled') || CrmMailAssessment::where('thread_id', $record->id)->exists()),
             ViewEntry::make('virtual_assistant')->hiddenLabel()->view('filament.infolists.virtual-assistant')->columnSpanFull()->visible(fn (): bool => config('office_assistant.enabled')),
+            ViewEntry::make('deal_correspondence')->hiddenLabel()->view('filament.crm-mail.deal-correspondence')->columnSpanFull(),
             Section::make('Связанные запросы')
                 ->visible(fn (CrmMailThread $record): bool => $record->source_thread_id !== null || $record->splitRequests()->exists())
                 ->schema([
@@ -231,9 +234,9 @@ class CrmMailThreadResource extends Resource
                         : null)
                     ->color('primary'),
                 TextEntry::make('linked_quote')
-                    ->label('Последнее КП клиента')
+                    ->label('КП этой переписки')
                     ->state(fn (CrmMailThread $record): ?string => static::linkedQuote($record)?->reference(true))
-                    ->placeholder('КП этому клиенту не найдено')
+                    ->placeholder('В этой переписке КП ещё не сохранено')
                     ->url(fn (CrmMailThread $record): ?string => ($quote = static::linkedQuote($record))
                         ? CommercialDocumentResource::getUrl('view', ['record' => $quote])
                         : null)
@@ -245,6 +248,23 @@ class CrmMailThreadResource extends Resource
                         : null)
                     ->placeholder('Не зафиксирован'),
             ]),
+            Section::make('Счета, КП и договоры этой переписки')
+                ->icon('heroicon-o-document-text')->columnSpanFull()->compact()
+                ->schema([
+                    RepeatableEntry::make('thread_documents')->hiddenLabel()
+                        ->state(fn (CrmMailThread $record) => app(MailQuoteHandoff::class)->linkedDocuments($record)->load('contracts.creator'))
+                        ->schema([
+                            TextEntry::make('number')->label('Документ')->url(fn (CommercialDocument $record) => CommercialDocumentResource::getUrl('view', ['record' => $record])),
+                            TextEntry::make('type')->label('Вид')->formatStateUsing(fn ($state) => CommercialDocument::TYPES[$state] ?? $state),
+                            TextEntry::make('status')->label('Статус')->formatStateUsing(fn ($state) => CommercialDocument::STATUSES[$state] ?? $state),
+                            ViewEntry::make('document_contracts')
+                                ->hiddenLabel()
+                                ->visible(fn (CommercialDocument $record): bool => $record->contracts->isNotEmpty())
+                                ->view('filament.crm-mail.document-contracts', fn (CommercialDocument $record): array => [
+                                    'contracts' => $record->contracts,
+                                ])->columnSpanFull(),
+                        ])->columns(3),
+                ]),
             Section::make('История работы с письмом')
                 ->columnSpanFull()->collapsible()->collapsed()
                 ->visible(fn (): bool => auth()->user()?->isAdmin() === true)
@@ -361,7 +381,20 @@ class CrmMailThreadResource extends Resource
                             default => '#9ca3af',
                         };
 
-                        return new HtmlString('<span style="white-space:nowrap;font-weight:600;color:'.$color.'">'.e($record->replyWaitingLabel()).'</span>');
+                        $lastIncoming = $livewire->showsClientsAwaitingReply() && $record->client_last_incoming_at
+                            ? '<span style="white-space:nowrap">Вход. '.e($record->client_last_incoming_at->timezone('Europe/Minsk')->format('d.m H:i')).'</span><br>'
+                            : '';
+
+                        if ($livewire->showsClientsAwaitingReply() && $record->reply_delivery_failed_at) {
+                            $lastIncoming .= '<span style="white-space:nowrap;color:#dc2626">Проверить доставку '
+                                .e($record->reply_delivery_failed_at->timezone('Europe/Minsk')->format('d.m H:i')).'</span><br>';
+                        }
+                        if ($livewire->showsClientsAwaitingReply() && $record->reply_unconfirmed_at) {
+                            $lastIncoming .= '<span style="white-space:nowrap;color:#d97706">Проверить: исходящее без адресатов '
+                                .e($record->reply_unconfirmed_at->timezone('Europe/Minsk')->format('d.m H:i')).'</span><br>';
+                        }
+
+                        return new HtmlString($lastIncoming.'<span style="white-space:nowrap;font-weight:600;color:'.$color.'">'.e($record->replyWaitingLabel()).'</span>');
                     })
                     ->tooltip(fn (CrmMailThread $record): string => ($record->assignedUser?->name ?: 'Ответственный не назначен')
                         .(! $record->trashed() && ! in_array($record->status, ['draft', 'closed', 'spam'], true) ? ' · Нажмите, чтобы назначить менеджера' : '')
@@ -383,9 +416,11 @@ class CrmMailThreadResource extends Resource
                 TextColumn::make('status')->label('Состояние')->badge()->sortable()
                     ->extraCellAttributes(['class' => 'crm-mail-status-cell'])
                     ->formatStateUsing(fn (string $state): string => CrmMailThread::STATUSES[$state] ?? $state)
-                    ->description(fn (CrmMailThread $record): ?string => $record->hasDueFollowUp()
-                        ? 'Пора связаться · '.$record->next_follow_up_at->timezone('Europe/Minsk')->format('d.m H:i')
-                        : null)
+                    ->description(fn (CrmMailThread $record, ListCrmMailThreads $livewire): ?string => match (true) {
+                        $record->hasDueFollowUp() => 'Пора связаться · '.$record->next_follow_up_at->timezone('Europe/Minsk')->format('d.m H:i'),
+                        $livewire->showsClientsAwaitingReply() && $record->next_follow_up_at !== null => 'Срок · '.$record->next_follow_up_at->timezone('Europe/Minsk')->format('d.m H:i'),
+                        default => null,
+                    })
                     ->color(fn (string $state): string => static::statusColor($state))
                     ->width('6.5rem')
                     ->grow(false),
@@ -402,6 +437,15 @@ class CrmMailThreadResource extends Resource
                     ->grow(false),
             ])
             ->defaultSort(function (Builder $query, ListCrmMailThreads $livewire): Builder {
+                if ($livewire->showsClientsAwaitingReply() && blank($livewire->getTableSortColumn())) {
+                    // An explicit deadline (overdue first, then the nearest) goes first, the rest by how long the customer waits.
+                    return $query
+                        ->orderByRaw('CASE WHEN crm_mail_threads.next_follow_up_at IS NULL THEN 1 ELSE 0 END')
+                        ->orderBy('crm_mail_threads.next_follow_up_at')
+                        ->orderBy('reply_waiting_since')
+                        ->orderBy('crm_mail_threads.id');
+                }
+
                 if ($livewire->activeTab === 'needs_response' && blank($livewire->getTableSortColumn())) {
                     return $query
                         ->orderBy('reply_waiting_since')
@@ -450,7 +494,8 @@ class CrmMailThreadResource extends Resource
             ->deferFilters(false)
             ->emptyStateHeading(fn (ListCrmMailThreads $livewire): string => filled($livewire->getTableSearch())
                 ? 'По запросу ничего не найдено'
-                : ($livewire->activeTab === 'needs_response' ? 'Нет переписок, требующих реакции' : 'Переписок нет'))
+                : ($livewire->showsClientsAwaitingReply() ? 'Все клиенты за сегодня и вчера получили ответ'
+                    : ($livewire->activeTab === 'needs_response' ? 'Нет переписок, требующих реакции' : 'Переписок нет')))
             ->emptyStateDescription('Проверьте выбранный ящик, папку и фильтры.')
             ->emptyStateActions([
                 Action::make('search_all_mail')->label('Искать во всех письмах')->icon('heroicon-o-magnifying-glass')
@@ -903,7 +948,7 @@ class CrmMailThreadResource extends Resource
 
     public static function linkedQuote(CrmMailThread $record): ?CommercialDocument
     {
-        return app(CrmMailClientContext::class)->latestQuote($record);
+        return app(MailQuoteHandoff::class)->linkedQuote($record);
     }
 
     public static function effectiveSalesStage(CrmMailThread $record): ?string
@@ -922,7 +967,7 @@ class CrmMailThreadResource extends Resource
     public static function commercialOfferTooltip(CrmMailThread $record): ?string
     {
         $documents = app(CrmMailClientContext::class)->commercialDocuments($record);
-        $isFromAnotherThread = static::linkedQuote($record)?->crm_mail_thread_id !== $record->id;
+        $isFromAnotherThread = app(CrmMailClientContext::class)->latestQuote($record)?->crm_mail_thread_id !== $record->id;
         $historySuffix = $isFromAnotherThread ? ' в другой переписке этого клиента' : '';
 
         if ($documents->contains(fn ($document): bool => $document->ai_assisted && $document->status === 'sent')) {

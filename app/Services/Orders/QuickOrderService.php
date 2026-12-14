@@ -7,6 +7,7 @@ use App\Models\ContactRequest;
 use App\Models\Order;
 use App\Models\Product;
 use App\Models\User;
+use App\Rules\CheckoutPhone;
 use App\Services\Shipping\Evropochta;
 use App\Services\Shipping\EvropochtaCheckout;
 use App\Services\Shipping\EvropochtaOrderShipment;
@@ -77,6 +78,9 @@ class QuickOrderService
         }
         if (trim((string) ($data['customer_phone'] ?? '')) === '' || trim((string) ($data['customer_name'] ?? '')) === '') {
             throw new RuntimeException('Укажите имя и телефон клиента.');
+        }
+        if (mb_strlen(trim($data['customer_phone'])) > 30 || ! preg_match(CheckoutPhone::REGEX, trim($data['customer_phone']))) {
+            throw new RuntimeException(CheckoutPhone::MESSAGE);
         }
         if (! isset(Order::DELIVERY_TYPES[$data['delivery_type'] ?? '']) || ! isset(Order::PAYMENT_TYPES[$data['payment_type'] ?? ''])) {
             throw new RuntimeException('Выберите доставку и оплату.');

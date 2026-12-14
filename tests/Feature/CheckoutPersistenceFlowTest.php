@@ -99,7 +99,7 @@ class CheckoutPersistenceFlowTest extends TestCase
         $this->postJson('/cart/add', ['product_id' => $first->id, 'quantity' => 2])->assertOk();
         $this->postJson('/cart/add', ['product_id' => $second->id, 'quantity' => 7])->assertOk();
         $this->postJson('/cart/selection', ['ids' => [$second->id], 'selected' => false])->assertOk();
-        $payload = ['order_token' => 'retry-checkout', 'customer_name' => 'Тест', 'customer_phone' => 'bad',
+        $payload = ['order_token' => 'retry-checkout', 'customer_name' => 'Тест', 'customer_phone' => '+375 (29) 111-22-3',
             'form_started_at' => time(),
             'delivery_type' => 'pickup', 'payment_type' => $business ? 'invoice' : 'cash',
             'company_name' => 'Тестовая компания', 'company_unp' => '123456789',
@@ -108,7 +108,7 @@ class CheckoutPersistenceFlowTest extends TestCase
             ->assertSessionHasErrors('customer_phone');
         $this->assertFalse(session()->has('order_token_used_retry-checkout'));
         $this->assertCount(2, CustomerCart::where('user_id', $user->id)->sole()->items);
-        $payload['customer_phone'] = '+375291112233';
+        $payload['customer_phone'] = '+375 (29) 111-22-33';
         $this->post('/checkout', $payload)->assertRedirect();
         $this->assertDatabaseCount($business ? 'b2b_orders' : 'orders', 1);
         $this->assertDatabaseCount($business ? 'orders' : 'b2b_orders', 0);

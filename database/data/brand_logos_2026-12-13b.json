@@ -1,0 +1,77 @@
+{
+ "alca": {
+  "logo": "img/brands/logos/alca.svg",
+  "name": "ALCA",
+  "source": "alcadrain.com"
+ },
+ "ani-plast": {
+  "logo": "img/brands/logos/ani-plast.png",
+  "name": "АНИ Пласт",
+  "source": "aniplast.ru"
+ },
+ "bagoriia": {
+  "logo": "img/brands/logos/bagoriia.svg",
+  "name": "Багория",
+  "source": "bagoria.ru"
+ },
+ "belcenner": {
+  "logo": "img/brands/logos/belcenner.svg",
+  "name": "БЕЛЦЕННЕР",
+  "source": "belzenner.by"
+ },
+ "era": {
+  "logo": "img/brands/logos/era.svg",
+  "name": "ЭРА",
+  "source": "eraworld.ru"
+ },
+ "firat": {
+  "logo": "img/brands/logos/firat.png",
+  "name": "FIRAT",
+  "source": "firat.com"
+ },
+ "general-fittings": {
+  "logo": "img/brands/logos/general-fittings.png",
+  "name": "GENERAL FITTINGS",
+  "source": "generalfittings.it"
+ },
+ "multimirplast": {
+  "logo": "img/brands/logos/multimirplast.png",
+  "name": "МультиМирПласт",
+  "source": "multimirplast.ru"
+ },
+ "runak": {
+  "logo": "img/brands/logos/runak.png",
+  "name": "РУНАК",
+  "source": "runak.ru"
+ },
+ "santek": {
+  "logo": "img/brands/logos/santek.svg",
+  "name": "SANTEK",
+  "source": "santek.ru"
+ },
+ "taners": {
+  "logo": "img/brands/logos/taners.svg",
+  "name": "TANERS",
+  "source": "taners.ru"
+ },
+ "tuboflex": {
+  "logo": "img/brands/logos/tuboflex.png",
+  "name": "TUBOFLEX",
+  "source": "tuboflex.ru"
+ },
+ "venma-": {
+  "logo": "img/brands/logos/venma.png",
+  "name": "VENMA",
+  "source": "venma.ru"
+ },
+ "wellmix": {
+  "logo": "img/brands/logos/wellmix.png",
+  "name": "WELLMIX",
+  "source": "wellmix-pump.ru"
+ },
+ "winpipe": {
+  "logo": "img/brands/logos/winpipe.png",
+  "name": "Winpipe",
+  "source": "winpipe.by"
+ }
+}

@@ -14,6 +14,9 @@ final class CurrentMailText
         $new = $full;
         if ($message->html_body) {
             $html = mb_substr((string) $message->html_body, 0, 300000);
+            // Stored bodies are already decoded UTF-8. A stale Outlook MIME charset
+            // (e.g. koi8-r) must not re-encode DOM output before Unicode filtering.
+            $html = preg_replace('/<meta\b[^>]*>/iu', '', $html);
             $dom = new \DOMDocument('1.0', 'UTF-8');
             if (@$dom->loadHTML('<?xml encoding="UTF-8">'.$html, LIBXML_NONET | LIBXML_NOERROR | LIBXML_NOWARNING)) {
                 $xpath = new \DOMXPath($dom);

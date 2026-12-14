@@ -112,6 +112,22 @@ final class AssistantIntakeReview
         }
         preg_match_all('/^\s*([\pL\pN][\pL\pN._\/-]{2,79})\s*[;\t]\s*(\d+(?:[.,]\d+)?)\s*(?:шт\.?)?\s*$/imu', $text, $matches, PREG_SET_ORDER);
         if (count($matches) !== 1) {
+            $specifications = array_filter($description['documents'], fn ($file) => $file['role'] !== 'buyer_details');
+            $short = app(ShortProductRequest::class)->inspect($sources['body']);
+            $quantityConflict = $short && $specifications
+                ? collect($description['issues'])->first(fn ($issue) => str_starts_with($issue, 'Уточните количество: в письме'))
+                : null;
+            if ($quantityConflict) {
+                $result['question'] = $quantityConflict;
+
+                return $this->clarify($result, $thread);
+            }
+            if ($description['issues'] && ! $specifications && $short) {
+                $result['question'] = $short['question'];
+                $result['requested_description'] = ['name' => $short['name'], 'quantity' => $short['quantity']];
+
+                return $this->clarify($result, $thread);
+            }
             if (! $description['issues']) {
                 $result['draft'] = ['kind' => 'supplier_request'] + app(AssistantDescriptionRequest::class)->draft($description['request'], $thread->id, 0, 1);
                 $result['draft']['body'] .= "\n\nОтдел закупок KOTLOV.BY";

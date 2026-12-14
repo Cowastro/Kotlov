@@ -1,0 +1,422 @@
+{
+ "a-five": {
+  "logo": "img/brands/logos/a-five.svg",
+  "name": "a-five",
+  "source": "ecogr"
+ },
+ "afriso": {
+  "logo": "img/brands/logos/afriso.png",
+  "name": "Afriso",
+  "source": "teplodvor"
+ },
+ "akvabrait": {
+  "logo": "img/brands/logos/akvabrait.png",
+  "name": "Аквабрайт",
+  "source": "terem"
+ },
+ "akvakontrol": {
+  "logo": "img/brands/logos/akvakontrol.png",
+  "name": "Акваконтроль",
+  "source": "terem"
+ },
+ "alcaplast": {
+  "logo": "img/brands/logos/alcaplast.png",
+  "name": "Alcaplast",
+  "source": "terem"
+ },
+ "also": {
+  "logo": "img/brands/logos/also.png",
+  "name": "ALSO",
+  "source": "terem"
+ },
+ "aquasfera": {
+  "logo": "img/brands/logos/aquasfera.png",
+  "name": "AQUASFERA",
+  "source": "teplodvor"
+ },
+ "armakan": {
+  "logo": "img/brands/logos/armakan.png",
+  "name": "ARMAKAN",
+  "source": "teplodvor"
+ },
+ "asilak": {
+  "logo": "img/brands/logos/asilak.svg",
+  "name": "ASILAK",
+  "source": "ecogr"
+ },
+ "balezinskiy-lmz": {
+  "logo": "img/brands/logos/balezinskiy-lmz.png",
+  "name": "Балезинский ЛМЗ",
+  "source": "teplodvor"
+ },
+ "barberi": {
+  "logo": "img/brands/logos/barberi.png",
+  "name": "Barberi",
+  "source": "terem"
+ },
+ "bella-thalia": {
+  "logo": "img/brands/logos/bella-thalia.png",
+  "name": "Bella Thalia",
+  "source": "teplodvor"
+ },
+ "berezka": {
+  "logo": "img/brands/logos/berezka.png",
+  "name": "Березка",
+  "source": "teplodvor"
+ },
+ "capricorn": {
+  "logo": "img/brands/logos/capricorn.png",
+  "name": "Capricorn",
+  "source": "teplodvor"
+ },
+ "comfort-factor": {
+  "logo": "img/brands/logos/comfort-factor.png",
+  "name": "Comfort Factor",
+  "source": "teplodvor"
+ },
+ "danfoss": {
+  "logo": "img/brands/logos/danfoss.png",
+  "name": "DANFOSS",
+  "source": "cok"
+ },
+ "dgm": {
+  "logo": "img/brands/logos/dgm.svg",
+  "name": "DGM",
+  "source": "ecogr"
+ },
+ "drazice": {
+  "logo": "img/brands/logos/drazice.png",
+  "name": "Drazice",
+  "source": "terem"
+ },
+ "econoce": {
+  "logo": "img/brands/logos/econoce.svg",
+  "name": "ECONOCE",
+  "source": "ecogr"
+ },
+ "ecotherm": {
+  "logo": "img/brands/logos/ecotherm.png",
+  "name": "EcoTherm",
+  "source": "teplodvor"
+ },
+ "elcon": {
+  "logo": "img/brands/logos/elcon.png",
+  "name": "ELCON",
+  "source": "teplodvor"
+ },
+ "energoflex": {
+  "logo": "img/brands/logos/energoflex.png",
+  "name": "ENERGOFLEX",
+  "source": "teplodvor"
+ },
+ "far": {
+  "logo": "img/brands/logos/far.png",
+  "name": "FAR",
+  "source": "terem"
+ },
+ "feringer": {
+  "logo": "img/brands/logos/feringer.png",
+  "name": "Ферингер",
+  "source": "teplodvor"
+ },
+ "gebo": {
+  "logo": "img/brands/logos/gebo.png",
+  "name": "GEBO",
+  "source": "teplodvor"
+ },
+ "geizer": {
+  "logo": "img/brands/logos/geizer.png",
+  "name": "ГЕЙЗЕР",
+  "source": "terem"
+ },
+ "grand-meyer": {
+  "logo": "img/brands/logos/grand-meyer.png",
+  "name": "Grand Meyer",
+  "source": "teplodvor"
+ },
+ "greenpump": {
+  "logo": "img/brands/logos/greenpump.png",
+  "name": "GREENPUMP",
+  "source": "teplodvor"
+ },
+ "ibo": {
+  "logo": "img/brands/logos/ibo.png",
+  "name": "IBO",
+  "source": "teplodvor"
+ },
+ "icma": {
+  "logo": "img/brands/logos/icma.png",
+  "name": "ICMA",
+  "source": "teplodvor"
+ },
+ "ipro": {
+  "logo": "img/brands/logos/ipro.png",
+  "name": "ИПРО",
+  "source": "teplodvor"
+ },
+ "itap": {
+  "logo": "img/brands/logos/itap.png",
+  "name": "ITAP",
+  "source": "terem"
+ },
+ "k-flex": {
+  "logo": "img/brands/logos/k-flex.png",
+  "name": "K-Flex",
+  "source": "terem"
+ },
+ "kg-elektronik": {
+  "logo": "img/brands/logos/kg-elektronik.png",
+  "name": "KG Elektronik",
+  "source": "teplodvor"
+ },
+ "kotlov": {
+  "logo": "img/logo-kotlov.png",
+  "name": "KOTLOV",
+  "source": "own"
+ },
+ "krats": {
+  "logo": "img/brands/logos/krats.png",
+  "name": "KRATS",
+  "source": "terem"
+ },
+ "lammin": {
+  "logo": "img/brands/logos/lammin.png",
+  "name": "Lammin",
+  "source": "teplodvor"
+ },
+ "luganskii-lmz": {
+  "logo": "img/brands/logos/luganskii-lmz.png",
+  "name": "Луганский ЛМЗ",
+  "source": "teplodvor"
+ },
+ "maincor": {
+  "logo": "img/brands/logos/maincor.png",
+  "name": "Maincor",
+  "source": "teplodvor"
+ },
+ "maxpump": {
+  "logo": "img/brands/logos/maxpump.png",
+  "name": "MAXPUMP",
+  "source": "teplodvor"
+ },
+ "midea": {
+  "logo": "img/brands/logos/midea.png",
+  "name": "MIDEA",
+  "source": "teplodvor"
+ },
+ "mixfor": {
+  "logo": "img/brands/logos/mixfor.png",
+  "name": "MIXFOR",
+  "source": "teplodvor"
+ },
+ "mora-top": {
+  "logo": "img/brands/logos/mora-top.png",
+  "name": "MORA-TOP",
+  "source": "teplodvor"
+ },
+ "neptun": {
+  "logo": "img/brands/logos/neptun.png",
+  "name": "Neptun",
+  "source": "teplodvor"
+ },
+ "ogint": {
+  "logo": "img/brands/logos/ogint.png",
+  "name": "OGINT",
+  "source": "teplodvor"
+ },
+ "ondo": {
+  "logo": "img/brands/logos/ondo.png",
+  "name": "ONDO",
+  "source": "teplodvor"
+ },
+ "ostendorf": {
+  "logo": "img/brands/logos/ostendorf.png",
+  "name": "OSTENDORF",
+  "source": "terem"
+ },
+ "perfecto-linea": {
+  "logo": "img/brands/logos/perfecto-linea.svg",
+  "name": "PERFECTO LINEA",
+  "source": "ecogr"
+ },
+ "pradex": {
+  "logo": "img/brands/logos/pradex.png",
+  "name": "PRADEX",
+  "source": "teplodvor"
+ },
+ "pro-aqua": {
+  "logo": "img/brands/logos/pro-aqua.png",
+  "name": "PRO AQUA",
+  "source": "teplodvor"
+ },
+ "rexau": {
+  "logo": "img/brands/logos/rexau.png",
+  "name": "РЕХАУ",
+  "source": "terem"
+ },
+ "ridan": {
+  "logo": "img/brands/logos/ridan.png",
+  "name": "РИДАН",
+  "source": "terem"
+ },
+ "rosma": {
+  "logo": "img/brands/logos/rosma.png",
+  "name": "РОСМА",
+  "source": "terem"
+ },
+ "rosturplast": {
+  "logo": "img/brands/logos/rosturplast.png",
+  "name": "РосТурПласт",
+  "source": "teplodvor"
+ },
+ "sanha": {
+  "logo": "img/brands/logos/sanha.png",
+  "name": "SANHA",
+  "source": "terem"
+ },
+ "sawo": {
+  "logo": "img/brands/logos/sawo.png",
+  "name": "SAWO",
+  "source": "teplodvor"
+ },
+ "shimge": {
+  "logo": "img/brands/logos/shimge.png",
+  "name": "SHIMGE",
+  "source": "teplodvor"
+ },
+ "shinhoo": {
+  "logo": "img/brands/logos/shinhoo.png",
+  "name": "Shinhoo",
+  "source": "terem"
+ },
+ "skamol": {
+  "logo": "img/brands/logos/skamol.png",
+  "name": "Skamol",
+  "source": "teplodvor"
+ },
+ "skat": {
+  "logo": "img/brands/logos/skat.png",
+  "name": "SKAT",
+  "source": "teplodvor"
+ },
+ "sogrei": {
+  "logo": "img/brands/logos/sogrei.png",
+  "name": "Согрей",
+  "source": "teplodvor"
+ },
+ "solaris": {
+  "logo": "img/brands/logos/solaris.svg",
+  "name": "SOLARIS",
+  "source": "ecogr"
+ },
+ "stahlmann": {
+  "logo": "img/brands/logos/stahlmann.png",
+  "name": "Stahlmann",
+  "source": "terem"
+ },
+ "starfix": {
+  "logo": "img/brands/logos/starfix.svg",
+  "name": "STARFIX",
+  "source": "ecogr"
+ },
+ "startul": {
+  "logo": "img/brands/logos/startul.svg",
+  "name": "STARTUL",
+  "source": "ecogr"
+ },
+ "sti": {
+  "logo": "img/brands/logos/sti.png",
+  "name": "STI",
+  "source": "teplodvor"
+ },
+ "tecline": {
+  "logo": "img/brands/logos/tecline.png",
+  "name": "TECLine",
+  "source": "teplodvor"
+ },
+ "tecofi": {
+  "logo": "img/brands/logos/tecofi.png",
+  "name": "TECOFI",
+  "source": "terem"
+ },
+ "teplolyuks": {
+  "logo": "img/brands/logos/teplolyuks.png",
+  "name": "Теплолюкс",
+  "source": "terem"
+ },
+ "teplosila": {
+  "logo": "img/brands/logos/teplosila.png",
+  "name": "ТЕПЛОСИЛА",
+  "source": "terem"
+ },
+ "tim": {
+  "logo": "img/brands/logos/tim.png",
+  "name": "TIM",
+  "source": "teplodvor"
+ },
+ "toptul": {
+  "logo": "img/brands/logos/toptul.svg",
+  "name": "TOPTUL",
+  "source": "ecogr"
+ },
+ "tsvetlit": {
+  "logo": "img/brands/logos/tsvetlit.png",
+  "name": "Цветлит",
+  "source": "teplodvor"
+ },
+ "unidelta": {
+  "logo": "img/brands/logos/unidelta.png",
+  "name": "UNIDELTA",
+  "source": "teplodvor"
+ },
+ "unigb": {
+  "logo": "img/brands/logos/unigb.png",
+  "name": "UniGB",
+  "source": "terem"
+ },
+ "unipak": {
+  "logo": "img/brands/logos/unipak.png",
+  "name": "UNIPAK",
+  "source": "teplodvor"
+ },
+ "valfex": {
+  "logo": "img/brands/logos/valfex.png",
+  "name": "Valfex",
+  "source": "teplodvor"
+ },
+ "valtec": {
+  "logo": "img/brands/logos/valtec.png",
+  "name": "VALTEC",
+  "source": "cok"
+ },
+ "vgr": {
+  "logo": "img/brands/logos/vgr.png",
+  "name": "VGR",
+  "source": "terem"
+ },
+ "volat": {
+  "logo": "img/brands/logos/volat.svg",
+  "name": "ВОЛАТ",
+  "source": "ecogr"
+ },
+ "walraven": {
+  "logo": "img/brands/logos/walraven.png",
+  "name": "WALRAVEN",
+  "source": "terem"
+ },
+ "xemkor": {
+  "logo": "img/brands/logos/xemkor.png",
+  "name": "ХЕМКОР",
+  "source": "teplodvor"
+ },
+ "zetkama": {
+  "logo": "img/brands/logos/zetkama.png",
+  "name": "ZETKAMA",
+  "source": "terem"
+ },
+ "zota": {
+  "logo": "img/brands/logos/zota.png",
+  "name": "ZOTA",
+  "source": "terem"
+ }
+}

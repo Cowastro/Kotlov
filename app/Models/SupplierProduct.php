@@ -13,6 +13,11 @@ class SupplierProduct extends Model
 
     public const STOCK_STATUS_ALWAYS_AVAILABLE = 'always_available';
 
+    public const STOCK_STATUS_MISSING_FROM_FEED = 'missing_from_feed';
+
+    /** Written by file syncs (Чистый берег) for a row that left the supplier's file: the 0 is not the supplier's number. */
+    public const STOCK_TEXT_MISSING_FROM_FILE = 'Нет в файле поставщика';
+
     protected $fillable = [
         'supplier_id',
         'supplier_sync_id',
@@ -137,6 +142,33 @@ class SupplierProduct extends Model
         return $this->stock_quantity !== null
             && $confirmedAt !== null
             && $confirmedAt->gte(($now ?? now())->copy()->subHours(self::STALE_AFTER_HOURS));
+    }
+
+    /**
+     * The exact «Свободно» and unit a file sync wrote into stock_text («…: 0.5 тыс шт»), when the integer
+     * stock_quantity cannot hold it. Null when the text has no such number or it equals the stored quantity.
+     *
+     * @return array{quantity: float, unit: string}|null
+     */
+    public function exactFileStock(): ?array
+    {
+        // Only the file sync's own wording: other suppliers' texts («…: 3 дня») are not quantities.
+        if (! preg_match('/^На складе [^:]+:\s*(\d+(?:[.,]\d+)?)\s*(\S.*)?$/u', (string) $this->stock_text, $m)) {
+            return null;
+        }
+        $quantity = (float) str_replace(',', '.', $m[1]);
+        $unit = trim($m[2] ?? '');
+        $plainUnit = $unit === '' || in_array(mb_strtolower(rtrim($unit, '.')), ['шт', 'штук'], true);
+        if ($this->stock_quantity !== null && abs($quantity - (float) $this->stock_quantity) < 0.0005 && $plainUnit) {
+            return null;
+        }
+
+        return ['quantity' => $quantity, 'unit' => $plainUnit ? 'шт.' : $unit];
+    }
+
+    public function isMissingFromFeed(): bool
+    {
+        return $this->stock_status === self::STOCK_STATUS_MISSING_FROM_FEED || $this->stock_text === self::STOCK_TEXT_MISSING_FROM_FILE;
     }
 
     public function confirmsAvailability(?CarbonInterface $now = null): bool

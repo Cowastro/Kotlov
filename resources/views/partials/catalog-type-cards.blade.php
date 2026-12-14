@@ -53,14 +53,14 @@
                 background: var(--type-fill);
             }
 
-            .catalog-type-card--flame { --type-ink: #a63c1c; --type-fill: #fff0e9; }
-            .catalog-type-card--lightning { --type-ink: #2257ba; --type-fill: #eaf1ff; }
-            .catalog-type-card--wood { --type-ink: #80502e; --type-fill: #f7eee5; }
-            .catalog-type-card--pellets { --type-ink: #42633b; --type-fill: #eef4e9; }
-            .catalog-type-card--indirect { --type-ink: #684694; --type-fill: #f3edfa; }
-            .catalog-type-card--combined { --type-ink: #17615c; --type-fill: #e7f5f2; }
-            .catalog-type-card--equipment { --type-ink: #48576b; --type-fill: #edf1f6; }
-            .catalog-type-card--water { --type-ink: #0a6c99; --type-fill: #e5f4fb; }
+            .catalog-type-card--flame { --type-ink: #fff; --type-fill: #101010; }
+            .catalog-type-card--lightning { --type-ink: #fff; --type-fill: #101010; }
+            .catalog-type-card--wood { --type-ink: #fff; --type-fill: #101010; }
+            .catalog-type-card--pellets { --type-ink: #fff; --type-fill: #101010; }
+            .catalog-type-card--indirect { --type-ink: #fff; --type-fill: #101010; }
+            .catalog-type-card--combined { --type-ink: #fff; --type-fill: #101010; }
+            .catalog-type-card--equipment { --type-ink: #fff; --type-fill: #101010; }
+            .catalog-type-card--water { --type-ink: #fff; --type-fill: #101010; }
 
             .catalog-type-card__icon .icon { font-size: 21px; }
 

@@ -1,0 +1,11 @@
+# Hidden CRM polling and 503 bursts
+
+Read-only production access-log audit on 2026-12-11 (Minsk): maximum observed 201 Livewire POSTs/minute at 10:38. Main page families were mail list/detail, order list/detail and commercial documents. Livewire 503s included suppliers (12), mail list (4), reviews (2), commercial documents (2), later deal-by list (2). The refusals at 14:01:44, 14:06:44 and 15:21:44 coincided with batches of polling POSTs from multiple page families. Counts are requests, not unique managers, and Referer does not identify the component/method or prove a tab was hidden.
+
+The installed Livewire code assigns metadata.type=poll and throttles hidden tabs probabilistically to 5%, not zero. Timers are synchronized by interval within each page; browser background wake-ups can also batch work. Every CRM page includes the inbox indicator (10 seconds), database notifications and possibly table/dialog polling. Thus unused tabs still generate requests competing in the four-slot interactive pool. This is a confirmed avoidable source of work; logs lack request duration and do not prove which specific query held a slot during an earlier rejection.
+
+A current MySQL sample showed 2-4 connections, below the documented 30 limit. This is not a measurement of earlier peak occupancy. Hosting denied read access to /proc/locks, and the access log has no duration field. No claim of a measured single slow-query root cause is made.
+
+Change: in the admin panel only, cancel scheduled poll actions while document.visibilityState is hidden, before HTTP admission. Clicks, submissions, model updates and other user actions are untouched. Visible pages continue existing timers; returning to a page resumes on its next normal tick, without replay or cursor reset. Database notifications remain stored server-side. Tradeoff: hidden CRM tabs do not refresh counters/toasts until visible again. This does not stop server jobs or Telegram delivery. All capacity ceilings, database guards and business data remain unchanged.
+
+Tests: node --test tests/JavaScript/admin-background-polling.test.mjs. Follow-up production comparison should measure Livewire requests/503s over comparable active use and add bounded privacy-safe timing if rejection persists. Do not remove admission control or replay writes.

@@ -71,7 +71,7 @@
     .fp-request__photo-note { position:absolute; left:18px; right:18px; bottom:18px; padding:18px 20px; border-radius:16px; background:#fff; }
     .fp-request__form { padding:36px; border-radius:26px; background:#fff; box-shadow:0 22px 60px rgba(35,44,48,.09); }
     .fp-request__contacts { display:flex; flex-wrap:wrap; gap:16px; margin:20px 0 26px; }
-    .fp-request__contacts a { color:#20262b!important; font-weight:600; }
+    .fp-request__contacts a { color:#101010!important; font-weight:600; }
     .fp-faq { padding:105px 0; background:#fff; }
     .fp-faq__intro { position:sticky; top:120px; }
     @media (max-width:1199px) { .fp-hero__visual { min-height:560px; } .fp-system__collage { min-height:550px; } }

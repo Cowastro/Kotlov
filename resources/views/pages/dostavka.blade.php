@@ -4,10 +4,6 @@
 @section('description', 'Способы доставки и оплаты KOTLOV: самовывоз в Минске, график поездок по Беларуси, доставка транспортной компанией и тариф Европочты до отделения.')
 
 @section('content')
-@php
-    $delivery = config('shop.delivery_methods', []);
-    $money = fn ($amount) => number_format($amount, $amount == (int) $amount ? 0 : 2, ',', ' ').' BYN';
-@endphp
 
 <main id="wrapper" class="delivery-page">
     <div class="container">
@@ -43,57 +39,7 @@
 
         <section class="delivery-section" id="delivery-methods" aria-labelledby="delivery-methods-title">
             <h2 id="delivery-methods-title">Способы доставки</h2>
-            <div class="delivery-methods">
-                <article class="delivery-method">
-                    <span class="delivery-page__icon"><x-heroicon-o-home-modern aria-hidden="true"/></span>
-                    <h3>Минск и МКАД‑2</h3>
-                    <p class="delivery-method__rate">{{ $money($delivery['courier']['price'] ?? 10) }}<sup>*</sup></p>
-                    <p>Доставим нашим транспортом до адреса. От {{ $money($delivery['courier']['free_from'] ?? 400) }} — бесплатно.</p>
-                </article>
-                <article class="delivery-method">
-                    <span class="delivery-page__icon"><x-heroicon-o-calendar-days aria-hidden="true"/></span>
-                    <h3>Города по графику</h3>
-                    <p class="delivery-method__rate">До {{ $money($delivery['own_transport']['price'] ?? 30) }}<sup>*</sup></p>
-                    <p>Свой транспорт по регулярным маршрутам. От {{ $money($delivery['own_transport']['free_from'] ?? 1000) }} — бесплатно.</p>
-                    <a class="delivery-text-link" href="#delivery-route-days">Посмотреть график <x-heroicon-o-arrow-down aria-hidden="true"/></a>
-                </article>
-                <article class="delivery-method">
-                    <span class="delivery-page__icon"><x-heroicon-o-truck aria-hidden="true"/></span>
-                    <h3>Транспортная компания</h3>
-                    <p class="delivery-method__rate">{{ $money($delivery['transport']['price'] ?? 60) }}<sup>*</sup></p>
-                    <p>По всей Беларуси. От {{ $money($delivery['transport']['free_from'] ?? 1000) }} — бесплатно. Срок согласует менеджер.</p>
-                </article>
-                <article class="delivery-method">
-                    <span class="delivery-page__icon"><x-heroicon-o-building-storefront aria-hidden="true"/></span>
-                    <h3>Самовывоз в Минске</h3>
-                    <p class="delivery-method__rate">Бесплатно</p>
-                    <p>{{ $delivery['pickup']['address'] ?? 'г. Минск, ул. Селицкого, д. 23/10' }}</p>
-                    <p>Самовывоз: {{ $delivery['pickup']['work_time'] ?? 'по предварительному согласованию с консультантом' }}.</p>
-                </article>
-                <article class="delivery-method delivery-method--parcel">
-                    <span class="delivery-page__icon"><x-heroicon-o-cube aria-hidden="true"/></span>
-                    <div>
-                        <h3>Европочта до отделения</h3>
-                        <p>Для одного или нескольких товаров с подтверждёнными весом и размерами, если они помещаются в одну коробку. В оформлении доступны стандартные посылки до {{ \App\Services\Shipping\EvropochtaCheckout::MAX_CHECKOUT_WEIGHT }} кг в регионы.</p>
-                        <p>Выберите отделение и проверьте тариф. Доступны наложенный платёж при получении и предоплата на расчётный счёт.</p>
-                    </div>
-                    <a class="delivery-button delivery-button--primary" href="{{ route('evropochta.calculator') }}">
-                        <x-heroicon-o-calculator aria-hidden="true"/> Рассчитать тариф
-                    </a>
-                </article>
-            </div>
-
-            <div class="delivery-routes">
-                @include('partials.own-transport-schedule', ['collapsible' => true, 'routesAnchor' => 'delivery-route-days'])
-            </div>
-
-            <div class="delivery-page__note">
-                <x-heroicon-o-information-circle aria-hidden="true"/>
-                <div>
-                    <p><strong>*</strong> Для крупногабаритных товаров и товаров весом свыше 80 кг стоимость и условия доставки согласовываются с продавцом.</p>
-                    <p>Доставка камней для бани — платная при любой сумме заказа.</p>
-                </div>
-            </div>
+            @include('partials.delivery.methods')
         </section>
 
         @include('partials.webpay-compliance')

@@ -633,7 +633,7 @@ class SupplierResource extends Resource
             ->first();
 
         return $lastRun
-            ? 'Последнее обновление '.($lastRun instanceof \DateTimeInterface ? $lastRun->format('d.m.Y H:i') : (string) $lastRun)
+            ? 'Последнее обновление (Минск) '.\Illuminate\Support\Carbon::parse($lastRun)->setTimezone('Europe/Minsk')->format('d.m.Y H:i')
             : 'Дата обновления пока не зафиксирована';
     }
 

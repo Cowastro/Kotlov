@@ -101,6 +101,33 @@ class EvropochtaShipmentManagementTest extends TestCase
         $this->assertTrue($saved->statusHistory()->where('user_id', $this->manager->id)->exists());
     }
 
+    public function test_recipient_phone_is_saved_only_when_carrier_returns_the_new_number(): void
+    {
+        $order = $this->order();
+        $receiver = ['surname' => 'Иванова', 'name' => 'Анна', 'phone_number' => '375291234567'];
+        $ready = $this->statusResponse(0, 'Заявка создана') + ['delivery_type' => ['value' => 1]];
+        Http::fake([self::URL => function ($request) use (&$receiver, $ready) {
+            if ($request->method() === 'PATCH') {
+                $this->assertSame(['receiver' => ['phone_number' => '375331234567']], $request->data());
+                $receiver['phone_number'] = '+375 (33) 123-45-67';
+
+                return Http::response(['message' => 'Внесены изменения в заявку']);
+            }
+
+            return Http::response($ready + ['receiver' => $receiver]);
+        }]);
+
+        Livewire::test(ListShipments::class)
+            ->mountTableAction('correctEvropochtaRecipient', $order)
+            ->assertTableActionDataSet(['receiver_phone_number' => '375291234567'])
+            ->setTableActionData(['receiver_phone_number' => '+375 (33) 123-45-67'])
+            ->callMountedTableAction()
+            ->assertHasNoTableActionErrors();
+        $this->assertSame('375331234567', $order->fresh()->evropochta_quote['recipient']['receiver_phone_number']);
+        $this->assertSame($order->customer_phone, $order->fresh()->customer_phone);
+        Http::assertSentCount(4);
+    }
+
     public function test_recipient_update_checks_that_shipment_is_still_editable(): void
     {
         $order = $this->order();

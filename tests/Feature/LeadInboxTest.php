@@ -57,8 +57,8 @@ class LeadInboxTest extends TestCase
             ->assertSee('Вопрос 11')
             ->assertSee('Ответ в Telegram');
 
-        $queue = Livewire::test(ListContactRequests::class)->assertSet('columnsLayoutVersion', 'compact-v2');
-        $this->assertTrue($queue->instance()->isTableColumnToggledHidden('product_name'));
+        $queue = Livewire::test(ListContactRequests::class)->assertSet('columnsLayoutVersion', 'compact-v3');
+        $this->assertFalse($queue->instance()->isTableColumnToggledHidden('product_name'));
         $this->assertTrue($queue->instance()->isTableColumnToggledHidden('next_follow_up_at'));
         $queue
             ->assertCanSeeTableRecords([$lead])

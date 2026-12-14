@@ -345,9 +345,6 @@
                                     </div>
                                 @endif
 
-                                @if ($canBuy && ! $b2bOffer && $product->sku === \App\Http\Controllers\ProductDeliveryEstimateController::SKU && config('services.evropochta.checkout_enabled'))
-                                    @include('partials.product-delivery-estimate')
-                                @endif
 
                                 @if (in_array($product->sku, ['KOTLOV-023090', 'KOTLOV-023094', 'KOTLOV-000295'], true) || isset(\App\Services\Suppliers\SakovichPelletKits::OPTIONS[$product->sku]))
                                     <a class="link text-decoration-underline d-inline-block mb-16" href="{{ url('/kotly-na-pelletah').'?brand='.$product->brand_id.'#sakovich-kit-heading' }}">Сравнить комплекты с горелкой и бункером</a>
@@ -453,6 +450,13 @@
                                     <p class="mb-16"><a href="#compatible-electric-products" class="link fw-semibold">{{ $showCompatibleInserts ? 'Подобрать совместимый очаг' : 'Подобрать совместимый портал' }}</a></p>
                                 @endif
 
+                                @if ($productAccessoryLinks->isNotEmpty())
+                                    <p class="mb-16"><a href="#product-accessories" class="link fw-semibold">Выбрать аксессуары и комплектующие ↓</a></p>
+                                @endif
+                                @if ($compatibleModelLinks->isNotEmpty())
+                                    <p class="mb-16"><a href="#compatible-models" class="link fw-semibold">Посмотреть совместимые модели ↓</a></p>
+                                @endif
+
                                 @if ($variantSelector)
                                     <div class="product-model-selector mb-16" aria-label="{{ $variantSelector['title'] }}">
                                         <p class="product-model-selector__title">{{ $variantSelector['title'] }}</p>
@@ -508,7 +512,8 @@
                                         @php
                                             $reportedStock = $product->lastReportedSupplierStock();
                                         @endphp
-                                        <span class="stock check-stock fw-medium" style="color:#b45309;">
+                                        <span class="stock check-stock fw-medium">
+                                            <i class="icon icon-Question"></i>
                                             @if ($reportedStock)
                                                 В наличии на {{ $reportedStock->last_stock_synced_at->copy()->setTimezone('Europe/Minsk')->format('d.m.Y') }}:
                                                 {{ $reportedStock->stock_quantity }} {{ in_array($product->unit, [null, '', 'шт', 'шт.'], true) ? 'шт.' : $product->unit }}
@@ -605,7 +610,7 @@
                                                 <strong>Не знаете, какие элементы нужны?</strong>
                                                 <span>Соберите весь дымоход в калькуляторе — он подберёт трубы, колена и крепления под ваш котёл или печь</span>
                                             </a>
-                                            <style>.chimney-product-calc-hint{display:block;margin-top:12px;padding:12px 14px;border:1px dashed #df4145;border-radius:12px;color:inherit;font-size:13px;line-height:1.45}.chimney-product-calc-hint strong{display:block;color:#df4145;font-size:14px}.chimney-product-calc-hint:hover{background:#fff5f5}</style>
+                                            <style>.chimney-product-calc-hint{display:block;margin-top:12px;padding:12px 14px;border:1px dashed #DC4646;border-radius:12px;color:inherit;font-size:13px;line-height:1.45}.chimney-product-calc-hint strong{display:block;color:#DC4646;font-size:14px}.chimney-product-calc-hint:hover{background:#fff5f5}</style>
                                         @endif
                                         @if (! $b2bOffer && in_array('installment_6', config('shop.checkout_payment_methods', []), true))
                                             <p class="text-caption-01 cl-text-2 text-center mt-8 mb-0">
@@ -658,6 +663,11 @@
                                 </a>
                             @endif
 
+                            {{-- Монтаж под ключ: монтажники из админки для категории товара и выбранного посетителем города --}}
+                            @if (($installerPlacements ?? collect())->isNotEmpty())
+                                @include('partials.product-installer-block')
+                            @endif
+
                             @if ($heaterEquipment !== null)
                                 @include('partials.heater-equipment')
                             @endif
@@ -693,14 +703,15 @@
 
                             {{-- Доставка --}}
                             <div class="tf-product-delivery-return">
-                                <div class="product-delivery">
+                                <a class="product-delivery link" href="#delivery-info" data-open-product-tab="delivery-info">
                                     <i class="icon icon-Timer"></i>
                                     <p>
                                         Доставка по всей Беларуси.
                                         <span class="fw-semibold">Минск — 1-2 дня.</span>
                                         Регионы — <span class="fw-semibold">2-5 дней.</span>
+                                        <span class="text-decoration-underline">Способы и тарифы</span>
                                     </p>
-                                </div>
+                                </a>
                                 <div class="product-delivery return">
                                     <i class="icon icon-ArrowClockwise"></i>
                                     <p>
@@ -858,6 +869,8 @@
                         return [trim((string) $label) => (string) $value];
                     })->all();
                 $documents = is_array($product->documents) ? array_filter($product->documents) : [];
+                $drawings = collect(is_array($product->drawings) ? $product->drawings : [])
+                    ->filter(fn ($drawing) => is_array($drawing) && filled($drawing['url'] ?? null))->values();
                 $xoControllerManualUrl = '/docs/kotlov-xo-controller-1-2os-ru.pdf';
                 $isXoCeramicPro100 = $product->slug === 'pelletnaya-gorelka-kotlov-xo-ceramic-pro-100-kvt';
                 $renderedProductContent = (string) $product->content;
@@ -995,6 +1008,13 @@
                     <li class="nav-tab-item" role="presentation">
                         <a href="#documents" data-bs-toggle="tab" class="tf-btn-tab" role="tab">
                             <span class="h5 fw-medium">Документы</span>
+                        </a>
+                    </li>
+                @endif
+                @if ($drawings->isNotEmpty())
+                    <li class="nav-tab-item" role="presentation">
+                        <a href="#drawings" data-bs-toggle="tab" class="tf-btn-tab" role="tab">
+                            <span class="h5 fw-medium">Размеры и графики</span>
                         </a>
                     </li>
                 @endif
@@ -1235,6 +1255,22 @@
                     </div>
                 @endif
 
+                {{-- Размеры и графики --}}
+                @if ($drawings->isNotEmpty())
+                    <div class="tab-pane" id="drawings" role="tabpanel">
+                        <div class="product-drawings">
+                            @foreach ($drawings as $drawing)
+                                <figure class="product-drawings__item">
+                                    <a href="{{ $drawing['url'] }}" target="_blank" rel="noopener" title="Открыть в полном размере">
+                                        <img src="{{ $drawing['url'] }}" alt="{{ ($drawing['label'] ?? 'Схема') . ': ' . $product->name }}" loading="lazy" decoding="async">
+                                    </a>
+                                    <figcaption>{{ $drawing['label'] ?? 'Схема' }}</figcaption>
+                                </figure>
+                            @endforeach
+                        </div>
+                    </div>
+                @endif
+
                 {{-- Отзывы --}}
                 @if ($videoUrl)
                     <div class="tab-pane" id="video" role="tabpanel">
@@ -1427,34 +1463,20 @@
                     </div>
                 </div>
 
-                {{-- Доставка и оплата --}}
+                {{-- Доставка и оплата: тот же блок, что на /dostavka --}}
                 <div class="tab-pane" id="delivery-info" role="tabpanel">
-                    <div class="tab-content_desc tf-grid-layout md-col-2">
-                        <div class="box-desc">
-                            <h5 class="desc_title">Доставка</h5>
-                            <div class="desc_info">
-                                <ul class="list">
-                                    <li class="cl-text-2">— По Минску: 1-2 рабочих дня</li>
-                                    <li class="cl-text-2">— По регионам: 2-5 рабочих дней</li>
-                                    <li class="cl-text-2">— Крупногабаритное оборудование — по договорённости</li>
-                                    <li class="cl-text-2">— Самовывоз со склада KOTLOV: {{ config('shop.delivery_methods.pickup.address') }} · по предварительному согласованию</li>
-                                </ul>
-                            </div>
-                        </div>
-                        <div class="box-desc">
-                            <h5 class="desc_title">Оплата</h5>
-                            <div class="desc_info">
-                                <ul class="list">
-                                    <li class="cl-text-2">— Наличными при получении</li>
-                                    @unless(config('shop.limited_payment_mode', true))
-                                    <li class="cl-text-2">— Банковской картой</li>
-                                    <li class="cl-text-2">— Безналичный расчёт (для юрлиц)</li>
-                                    @endunless
-                                    <li class="cl-text-2">— Рассрочка 0%</li>
-                                </ul>
-                            </div>
-                        </div>
-                    </div>
+                    @php
+                        $parcelEstimate = null;
+                        if (($canBuy ?? false) && ! ($b2bOffer ?? null) && config('services.evropochta.checkout_enabled')) {
+                            $parcelAssessment = app(\App\Services\Shipping\EvropochtaCheckout::class)->assess([['id' => $product->id, 'quantity' => 1]]);
+                            if ($parcelAssessment['parcel'] !== null) {
+                                $parcelEstimate = ['url' => route('product.delivery-estimate.item', $product->id)];
+                            } elseif (str_contains((string) $parcelAssessment['message'], 'превышает')) {
+                                $parcelEstimate = ['message' => $parcelAssessment['message']];
+                            }
+                        }
+                    @endphp
+                    @include('partials.delivery.product-tab', ['parcelEstimate' => $parcelEstimate])
                     <x-order-confirmation-notice
                         class="mt-24"
                         :availability-confirmed="$product->slug === 'pelletnaya-gorelka-kotlov-xo-evo-18-kvt-eb140' && (int) $product->stock_qty > 0"
@@ -1541,6 +1563,8 @@
     @include('partials.heater-equipment-cards')
 
     {{-- Похожие товары --}}
+    @include('partials.product-accessories')
+
     @if ($relatedProducts->count() > 0)
         <section class="flat-spacing">
             <div class="container">
@@ -1624,13 +1648,14 @@
 
 .gas-meter-fit {
     padding: 15px 16px;
-    border: 1px solid #dfe6dd;
+    border: 1px solid #ebebeb;
+    border-left: 3px solid var(--primary, #DC4646);
     border-radius: 12px;
-    background: #f7faf6;
+    background: #f7f7f7;
 }
 .gas-meter-fit__eyebrow {
     margin: 0 0 3px;
-    color: #27833f;
+    color: var(--primary, #DC4646);
     font-size: 12px;
     font-weight: 700;
     letter-spacing: .04em;
@@ -1660,6 +1685,18 @@
 @push('scripts')
 <script>
 document.addEventListener('DOMContentLoaded', function () {
+    document.querySelectorAll('[data-open-product-tab]').forEach(function (link) {
+        link.addEventListener('click', function (event) {
+            const tab = document.querySelector('a[href="#' + link.dataset.openProductTab + '"][data-bs-toggle="tab"]');
+            if (!tab) return;
+            event.preventDefault();
+            tab.click();
+            tab.scrollIntoView({ behavior: 'smooth', block: 'start' });
+        });
+    });
+    if (window.location.hash === '#delivery-info') {
+        document.querySelector('a[href="#delivery-info"][data-bs-toggle="tab"]')?.click();
+    }
     if (window.location.hash === '#customer-reviews') {
         const reviewsTab = document.querySelector('a[href="#customer-reviews"]');
         if (reviewsTab) {

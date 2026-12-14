@@ -30,7 +30,7 @@
     .po-field input, .po-field select, .po-field textarea { width:100%; padding:12px 14px; border:1px solid var(--line); border-radius:10px; background:#fff; }
     .po-types { display:grid; grid-template-columns:1fr 1fr; gap:12px; }
     .po-type { display:flex; gap:12px; padding:16px; border:1px solid var(--line); border-radius:14px; cursor:pointer; }
-    .po-type:has(input:checked) { border-color:#1d252c; box-shadow:0 0 0 2px #1d252c inset; }
+    .po-type:has(input:checked) { border-color:#101010; box-shadow:0 0 0 2px #101010 inset; }
     .po-type strong { display:block; }
     .po-type small { color:var(--text-2); }
     .po-point { position:relative; margin-bottom:14px; padding:18px; border:1px solid var(--line); border-radius:14px; background:var(--bg-2); }

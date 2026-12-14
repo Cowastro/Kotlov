@@ -19,6 +19,9 @@ class IncomingMailTelegramNotifier
 
     public function send(CrmMailMessage $message): bool
     {
+        if (app(\App\Services\DotReview\DotReview::class)->suppressesLegacy($message)) {
+            return false;
+        }
         $assessment = null;
         if (config('mail_intent.enabled') && $message->direction === 'incoming' && ! $message->mailbox?->isPersonal() && ! $message->mailbox?->isServiceMailbox()) {
             $assessment = CrmMailAssessment::where('message_id', $message->id)->first() ?? app(MailMeaning::class)->record($message);

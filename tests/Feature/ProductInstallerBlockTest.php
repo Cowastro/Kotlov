@@ -1,0 +1,286 @@
+<?php
+
+namespace Tests\Feature;
+
+use App\Mail\InstallerLeadMail;
+use App\Models\Category;
+use App\Models\City;
+use App\Models\InstallerPlacement;
+use App\Models\InstallerProfile;
+use App\Models\InstallRequest;
+use App\Models\InstallRequestLead;
+use App\Models\Product;
+use App\Models\Supplier;
+use App\Models\SupplierProduct;
+use App\Services\InstallerLeads\InstallerLeadDispatcher;
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Mail;
+use Illuminate\Support\Str;
+use Tests\TestCase;
+
+class ProductInstallerBlockTest extends TestCase
+{
+    use RefreshDatabase;
+
+    private City $minsk;
+
+    private City $brest;
+
+    private Category $gas;
+
+    private Category $wallGas;
+
+    private Category $electric;
+
+    private Product $boiler;
+
+    private InstallerProfile $misters;
+
+    private InstallerPlacement $placement;
+
+    protected function setUp(): void
+    {
+        parent::setUp();
+        config(['installer_leads.enabled' => true, 'services.turnstile.enabled' => false]);
+        $this->minsk = $this->city('minsk', 'Минск', 'в Минске');
+        $this->brest = $this->city('brest', 'Брест', 'в Бресте');
+        $this->gas = Category::query()->create(['parent_id' => 0, 'name' => 'Газовые котлы', 'slug' => 'gazovye', 'is_active' => true]);
+        $this->wallGas = Category::query()->create(['parent_id' => $this->gas->id, 'name' => 'Настенные газовые котлы', 'slug' => 'nastennye-gazovye-test', 'is_active' => true]);
+        $this->electric = Category::query()->create(['parent_id' => 0, 'name' => 'Электрические котлы', 'slug' => 'elektricheskie', 'is_active' => true]);
+        $this->boiler = $this->product($this->wallGas, 'gas-boiler-test', 'Газовый котёл Тест 24', 'GAS-24');
+        $this->misters = $this->installer('up-misters-test', 'УП «МИСТЕРС»', 'misters@example.test');
+        $this->placement = InstallerPlacement::query()->create([
+            'installer_profile_id' => $this->misters->id, 'city_id' => $this->minsk->id, 'category_id' => $this->gas->id, 'is_active' => true,
+        ]);
+    }
+
+    public function test_gas_boiler_subcategory_in_chosen_minsk_shows_the_block_and_the_installer(): void
+    {
+        $response = $this->chosenCity('minsk')->get($this->url($this->boiler))->assertOk();
+
+        $response->assertSee('Монтаж под ключ в Минске')
+            ->assertDontSee('Выбрать монтажника')
+            ->assertSee('УП «МИСТЕРС»')
+            ->assertDontSee('tel:+375440000000', false)
+            ->assertDontSee('installer-placements/'.$this->placement->id.'/profile', false)
+            ->assertSee('Заказать обратный звонок')
+            ->assertSee('Монтажник перезвонит и уточнит стоимость и состав работ')
+            ->assertDontSee('Реклама</span>', false)
+            ->assertDontSee('подключение газа')
+            ->assertDontSee('первый пуск');
+        // The purchase stays as it was and comes before the block (on the phone: before the specifications tab).
+        $html = $response->getContent();
+        $this->assertStringContainsString('btn-add-to-cart', $html);
+        $this->assertLessThan(strpos($html, 'data-product-installer-block'), strpos($html, 'btn-add-to-cart'));
+        $this->assertLessThan(strpos($html, 'section-product-description'), strpos($html, 'data-product-installer-block'));
+    }
+
+    public function test_city_detected_automatically_counts_as_well(): void
+    {
+        // Detected by IP (the cookie the site sets with source «auto») and the default Minsk show the block.
+        $this->withUnencryptedCookie('selected_city', 'minsk')->withUnencryptedCookie('selected_city_source', 'auto')
+            ->get($this->url($this->boiler))->assertOk()->assertSee('data-product-installer-block', false);
+        $this->get($this->url($this->boiler))->assertOk()->assertSee('data-product-installer-block', false);
+    }
+
+    public function test_no_block_in_another_city_chosen_or_detected(): void
+    {
+        $this->chosenCity('brest')->get($this->url($this->boiler))->assertOk()->assertDontSee('data-product-installer-block', false);
+        $this->withUnencryptedCookie('selected_city', 'brest')->withUnencryptedCookie('selected_city_source', 'auto')
+            ->get($this->url($this->boiler))->assertOk()->assertDontSee('data-product-installer-block', false);
+    }
+
+    public function test_no_block_for_an_electric_boiler_in_minsk_even_with_gas_in_its_name(): void
+    {
+        $electric = $this->product($this->electric, 'electric-boiler-test', 'Электрокотёл (замена газового котла) 9 кВт', 'EL-9');
+
+        $this->chosenCity('minsk')->get($this->url($electric))->assertOk()->assertDontSee('data-product-installer-block', false);
+    }
+
+    public function test_inactive_or_expired_placement_is_not_shown(): void
+    {
+        $this->placement->update(['ends_at' => now()->subDay()]);
+        $this->chosenCity('minsk')->get($this->url($this->boiler))->assertOk()->assertDontSee('data-product-installer-block', false);
+
+        $this->placement->update(['ends_at' => null, 'is_active' => false]);
+        $this->chosenCity('minsk')->get($this->url($this->boiler))->assertOk()->assertDontSee('data-product-installer-block', false);
+    }
+
+    public function test_paid_place_is_marked_reklama(): void
+    {
+        $this->placement->update(['is_advertisement' => true]);
+
+        $this->chosenCity('minsk')->get($this->url($this->boiler))->assertOk()->assertSee('Реклама</span>', false);
+    }
+
+    public function test_profile_link_opens_the_profile_and_counts_the_click(): void
+    {
+        $this->get(route('installer-placements.profile', ['placement' => $this->placement->id, 'product' => $this->boiler->id]))
+            ->assertRedirect(route('installers.show', $this->misters->slug));
+        $this->get(route('installers.show', $this->misters->slug))->assertOk()->assertSee('УП «МИСТЕРС»');
+
+        $this->assertDatabaseHas('installer_placement_events', [
+            'installer_placement_id' => $this->placement->id, 'event' => 'profile', 'product_id' => $this->boiler->id,
+        ]);
+    }
+
+    public function test_seeing_the_block_counts_an_impression(): void
+    {
+        $this->postJson(route('installer-placements.impressions'), ['placements' => [$this->placement->id], 'product_id' => $this->boiler->id])
+            ->assertOk();
+
+        $this->assertDatabaseHas('installer_placement_events', [
+            'installer_placement_id' => $this->placement->id, 'event' => 'impression', 'product_id' => $this->boiler->id,
+        ]);
+    }
+
+    public function test_request_reaches_only_the_chosen_installer_and_lands_in_crm(): void
+    {
+        Mail::fake();
+        // Another active installer who takes every request from the general queue must not get this one.
+        $other = $this->installer('other-installer', 'Другой монтаж', 'other@example.test');
+
+        $this->chosenCity('minsk')->from($this->url($this->boiler))
+            ->post(route('install-requests.store'), $this->form())
+            ->assertRedirect($this->url($this->boiler))
+            ->assertSessionHas('success');
+
+        $this->assertSame(1, InstallRequest::query()->count());
+        $request = InstallRequest::query()->first();
+        $this->assertSame('product_page', $request->source);
+        $this->assertSame($this->boiler->id, $request->product_id);
+        $this->assertSame('Минск', $request->city);
+        $this->assertSame($this->misters->id, $request->installer_profile_id);
+        $this->assertSame($this->placement->id, $request->installer_placement_id);
+        $this->assertSame('GAS-24', $request->project_details['product_sku']);
+        $this->assertSame('УП «МИСТЕРС»', $request->project_details['installer_name']);
+        $this->assertNotNull($request->leads_sent_at);
+
+        // Delivered to the chosen installer only: one lead, one e-mail to its address.
+        $this->assertSame([$this->misters->id], InstallRequestLead::query()->pluck('installer_profile_id')->all());
+        Mail::assertSent(InstallerLeadMail::class, 1);
+        Mail::assertSent(InstallerLeadMail::class, fn (InstallerLeadMail $mail) => $mail->hasTo('misters@example.test'));
+        Mail::assertNotSent(InstallerLeadMail::class, fn (InstallerLeadMail $mail) => $mail->hasTo($other->email));
+        // And never offered to the general queue.
+        $this->assertFalse(app(InstallerLeadDispatcher::class)->pending()->contains('id', $request->id));
+
+        $this->assertDatabaseHas('installer_placement_events', [
+            'installer_placement_id' => $this->placement->id, 'event' => 'request', 'install_request_id' => $request->id,
+        ]);
+    }
+
+    public function test_admin_sees_that_the_request_went_to_the_installer(): void
+    {
+        Mail::fake();
+        $this->chosenCity('minsk')->from($this->url($this->boiler))->post(route('install-requests.store'), $this->form());
+        $request = InstallRequest::query()->firstOrFail();
+        $admin = \App\Models\User::factory()->create(['role' => 'admin', 'is_active' => true]);
+
+        $this->actingAs($admin)->get('/admin/install-requests')->assertOk()
+            ->assertSee('Передана монтажнику')->assertSee('Отправлена')->assertSee('Карточка товара');
+        $this->actingAs($admin)->get('/admin/install-requests/'.$request->id)->assertOk()
+            ->assertSee('GAS-24')->assertSee('Отправлено: 1');
+        $this->actingAs($admin)->get('/admin/installer-placements')->assertOk()
+            ->assertSee('Заявки на звонок')->assertSee('Показы блока');
+    }
+
+    public function test_one_submission_makes_one_request(): void
+    {
+        Mail::fake();
+        $form = $this->form();
+
+        $this->chosenCity('minsk')->from($this->url($this->boiler))->post(route('install-requests.store'), $form)->assertSessionHas('success');
+        $this->chosenCity('minsk')->from($this->url($this->boiler))->post(route('install-requests.store'), $form)->assertSessionHas('success');
+
+        $this->assertSame(1, InstallRequest::query()->count());
+        Mail::assertSent(InstallerLeadMail::class, 1);
+    }
+
+    public function test_installer_switched_off_before_submission_makes_no_request_and_asks_to_choose_again(): void
+    {
+        Mail::fake();
+        $this->placement->update(['is_active' => false]);
+
+        $this->chosenCity('minsk')->from($this->url($this->boiler))
+            ->post(route('install-requests.store'), $this->form())
+            ->assertRedirect($this->url($this->boiler))
+            ->assertSessionHasErrors('installer_placement_id')
+            ->assertSessionHas('installer_choice_reopen', true);
+
+        $this->assertSame(0, InstallRequest::query()->count());
+        $this->assertSame(0, InstallRequestLead::query()->count());
+        Mail::assertNothingSent();
+    }
+
+    public function test_installer_not_offered_for_this_product_or_city_is_rejected(): void
+    {
+        Mail::fake();
+        $electric = $this->product($this->electric, 'electric-boiler-2', 'Электрокотёл 12 кВт', 'EL-12');
+
+        $this->chosenCity('minsk')->from($this->url($electric))
+            ->post(route('install-requests.store'), ['product_id' => $electric->id] + $this->form())
+            ->assertSessionHasErrors('installer_placement_id');
+        $this->chosenCity('brest')->from($this->url($this->boiler))
+            ->post(route('install-requests.store'), $this->form())
+            ->assertSessionHasErrors('installer_placement_id');
+        $this->misters->update(['status' => 'paused']);
+        $this->chosenCity('minsk')->from($this->url($this->boiler))
+            ->post(route('install-requests.store'), $this->form())
+            ->assertSessionHasErrors('installer_placement_id');
+
+        $this->assertSame(0, InstallRequest::query()->count());
+        Mail::assertNothingSent();
+    }
+
+    /** @return array<string, mixed> */
+    private function form(): array
+    {
+        return [
+            'source' => 'product_page',
+            'product_id' => $this->boiler->id,
+            'installer_placement_id' => $this->placement->id,
+            'submission_id' => (string) Str::uuid(),
+            'customer_name' => 'Тестовый клиент',
+            'customer_phone' => '+375291112233',
+            'description' => 'Частный дом',
+        ];
+    }
+
+    private function chosenCity(string $slug): static
+    {
+        return $this->withUnencryptedCookie('selected_city', $slug)->withUnencryptedCookie('selected_city_source', 'manual');
+    }
+
+    private function url(Product $product): string
+    {
+        return 'https://kotlov.by/'.$product->category->slug.'/'.$product->slug;
+    }
+
+    private function city(string $slug, string $name, string $in): City
+    {
+        return City::query()->create(['slug' => $slug, 'name' => $name, 'name_in' => $in, 'name_title' => $name,
+            'region' => $slug === 'minsk' ? 'Минск' : null, 'is_active' => true, 'storefront_enabled' => false]);
+    }
+
+    private function product(Category $category, string $slug, string $name, string $sku): Product
+    {
+        $product = Product::query()->create(['category_id' => $category->id, 'name' => $name, 'slug' => $slug, 'sku' => $sku,
+            'price' => 2000, 'is_active' => true, 'is_archived' => false, 'in_stock' => true, 'availability_status' => Product::AVAILABILITY_IN_STOCK]);
+        $supplier = Supplier::query()->firstOrCreate(['code' => 'installer-test-supplier'], ['name' => 'Поставщик', 'is_active' => true]);
+        SupplierProduct::query()->create(['supplier_id' => $supplier->id, 'product_id' => $product->id, 'supplier_article' => $sku,
+            'in_stock' => true, 'stock_quantity' => 3, 'price_byn' => 1500, 'match_status' => 'matched', 'last_stock_synced_at' => now()]);
+
+        return $product->load('category');
+    }
+
+    private function installer(string $slug, string $company, string $email): InstallerProfile
+    {
+        return InstallerProfile::query()->create([
+            'user_id' => \App\Models\User::factory()->create(['role' => 'installer'])->id,
+            'contact_name' => 'Леонид', 'company_name' => $company, 'email' => $email, 'phone' => '+375440000000',
+            'city' => 'Минск', 'region' => 'Минск', 'work_regions' => ['Минск'], 'work_cities' => ['Минск'],
+            'specializations' => ['heating'], 'short_description' => 'Монтаж котельных и инженерных систем.',
+            'slug' => $slug, 'status' => 'active', 'is_published' => true, 'lead_notifications' => true,
+        ]);
+    }
+}

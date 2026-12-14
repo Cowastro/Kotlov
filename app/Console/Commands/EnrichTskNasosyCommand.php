@@ -34,6 +34,8 @@ class EnrichTskNasosyCommand extends Command
         {--sheet-url= : Override the default Google Sheet URL}
         {--limit= : Process only the first N linked products}
         {--sleep=600 : Delay between card requests, ms}
+        {--full : Everything from the card: full-size photos, missing specs, documents (PDF), charts and dimension drawings}
+        {--redo : With --full: also cards done in the last 30 days}
         {--in-stock-only : Only products currently in stock}
         {--only-missing : Only products missing a photo or description}
         {--max-current-attrs= : Process only products with this many or fewer current attribute rows}
@@ -49,9 +51,25 @@ class EnrichTskNasosyCommand extends Command
     private const IMAGE_DIR = 'img/products/tsk-nasosy';
     private const DEFAULT_SHEET_URL = 'https://docs.google.com/spreadsheets/d/1NlqXqVky2cDDAELEEKKAO0e07mpZjpkhLOQN13YWiuU/edit';
 
+    private const DOCS_DIR = 'docs/tsk-nasosy';
+    private const DRAWINGS_DIR = 'img/products/tsk-nasosy/razmery';
+    private const SKIP_FILE = '';
+
+    private const MAX_FILE_BYTES = 40 * 1024 * 1024;
+
+    /** @var array<string, true> files that will never fit, per run */
+    private array $skippedFiles = [];
+
+    private const STATE_PATH = 'suppliers/tsk-nasosy/aqualider-full-done.json';
+
     private bool $apply;
+
+    /** @var array<int, string> product id => date of the last --full pass */
+    private array $done = [];
     private array $stats = ['linked' => 0, 'candidates' => 0, 'scraped' => 0, 'images' => 0,
-                            'content' => 0, 'attrs' => 0, 'url_updated' => 0, 'fetch_failed' => 0, 'errors' => 0];
+                            'content' => 0, 'attrs' => 0, 'url_updated' => 0, 'fetch_failed' => 0, 'errors' => 0,
+                            'documents' => 0, 'drawings' => 0, 'files_downloaded' => 0, 'skipped_done' => 0,
+                            'files_incomplete' => 0, 'files_skipped' => 0];
 
     public function handle(): int
     {
@@ -97,6 +115,11 @@ class EnrichTskNasosyCommand extends Command
             ->get(['sp.id as sp_id', 'sp.supplier_article', 'sp.source_url', 'sp.in_stock',
                    'p.id as product_id', 'p.category_id', 'p.name', 'p.images', 'p.content', DB::raw('COALESCE(pav.attribute_rows, 0) as attribute_rows')]);
 
+        $full = (bool) $this->option('full');
+        if ($full) {
+            $this->aqualiderPauseMs = max(0, (int) $this->option('sleep'));
+            $this->done = json_decode((string) (\Illuminate\Support\Facades\Storage::disk('local')->get(self::STATE_PATH) ?? '[]'), true) ?: [];
+        }
         $candidates = [];
         foreach ($rows as $r) {
             $article = $this->foldArticle((string) $r->supplier_article);
@@ -106,6 +129,11 @@ class EnrichTskNasosyCommand extends Command
             }
             $this->stats['linked']++;
             if ($this->option('only-missing') && ! $this->needsContent($r)) {
+                continue;
+            }
+            if ($full && ! $this->option('redo') && isset($this->done[(int) $r->product_id])
+                && strtotime($this->done[(int) $r->product_id]) > time() - 30 * 86400) {
+                $this->stats['skipped_done']++;
                 continue;
             }
             $r->card_url = $url;
@@ -118,7 +146,7 @@ class EnrichTskNasosyCommand extends Command
         $candidates = array_slice($candidates, 0, $limit);
 
         if (! $this->apply) {
-            foreach (['linked', 'candidates'] as $key) {
+            foreach (['linked', 'candidates', 'skipped_done'] as $key) {
                 $this->line("metric.tsk_enrich.{$key}={$this->stats[$key]}");
             }
             $this->line('metric.tsk_enrich.map=' . count($map));
@@ -136,6 +164,9 @@ class EnrichTskNasosyCommand extends Command
                 $this->warn("[error] {$r->supplier_article}: " . $e->getMessage());
             }
             usleep((int) $this->option('sleep') * 1000);
+        }
+        if ($full && $this->apply) {
+            \Illuminate\Support\Facades\Storage::disk('local')->put(self::STATE_PATH, json_encode($this->done));
         }
 
         $this->newLine();
@@ -162,6 +193,12 @@ class EnrichTskNasosyCommand extends Command
 
         $pid = (int) $r->product_id;
         $catId = (int) $r->category_id;
+
+        if ($this->option('full')) {
+            $this->enrichFull($r, $html, $d, $now);
+
+            return;
+        }
 
         $onlyAi = (bool) $this->option('only-ai');
 
@@ -195,6 +232,207 @@ class EnrichTskNasosyCommand extends Command
         $this->line(sprintf('<fg=cyan>%s</> #%d %s | фото:%d specs:%d',
             $r->supplier_article, $pid, mb_substr((string) $r->name, 0, 40),
             count($d['images']), count($d['specs'])));
+    }
+
+    /** --full: everything the card offers, without touching what our own sources filled. */
+    private function enrichFull(object $r, string $html, array $d, $now): void
+    {
+        $pid = (int) $r->product_id;
+        $x = $this->parseCardExtras($html);
+
+        // Photos: our earlier aqualider downloads (aq-*) were medium size — replace them with the
+        // full-size set; photos from any other source stay.
+        $current = array_values(array_filter((array) json_decode((string) $r->images, true), fn ($v) => is_string($v) && trim($v) !== ''));
+        $ownAqualider = $current !== [] && ! array_filter($current, fn (string $p) => ! str_contains($p, '/aq-'.$pid.'-'));
+        $photos = $x['images'] !== [] ? $x['images'] : $d['images'];
+        if ($current === [] || ($ownAqualider && count($photos) >= 1)) {
+            $this->stats['images'] += $this->downloadCardImages($pid, $photos, self::IMAGE_DIR, true);
+        }
+
+        // Characteristics: add the ones the card lacks; existing values stay.
+        if ($d['specs'] !== []) {
+            $this->stats['attrs'] += $this->writeCardSpecs($pid, (int) $r->category_id, $d['specs']);
+        }
+
+        $update = [];
+        $documents = [];
+        $seenFiles = [];
+        $labelCount = [];
+        $documentsComplete = true;
+        foreach ($x['documents'] as $doc) {
+            $local = $this->storeFile($doc['url'], self::DOCS_DIR.'/'.basename(parse_url($doc['url'], PHP_URL_PATH)), 'application/pdf');
+            if ($local === self::SKIP_FILE) {
+                continue; // too large or gone at the supplier: the card gets the rest
+            }
+            if ($local === null) {
+                $documentsComplete = false;
+
+                continue;
+            }
+            // The supplier lists some files twice under different addresses.
+            $hash = md5_file(public_path($local)) ?: $local;
+            if (isset($seenFiles[$hash])) {
+                continue;
+            }
+            $seenFiles[$hash] = true;
+            $n = $labelCount[$doc['label']] = ($labelCount[$doc['label']] ?? 0) + 1;
+            $label = $n > 1 ? preg_replace('/ \(PDF\)$/u', '', $doc['label']).", файл {$n} (PDF)" : $doc['label'];
+            $documents[] = ['label' => $label, 'url' => '/'.$local];
+        }
+        // A partial download must not replace the documents the card already shows.
+        if (! $documentsComplete) {
+            $this->stats['files_incomplete']++;
+        } elseif ($documents !== []) {
+            $kept = array_values(array_filter((array) json_decode((string) DB::table('products')->where('id', $pid)->value('documents'), true),
+                fn ($doc) => ! str_starts_with((string) (is_array($doc) ? ($doc['url'] ?? '') : $doc), '/'.self::DOCS_DIR.'/')));
+            $update['documents'] = json_encode(array_merge($kept, $documents), JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+            $this->stats['documents'] += count($documents);
+        }
+
+        $drawings = [];
+        $drawingsComplete = true;
+        foreach ($x['drawings'] as $drawing) {
+            $file = str_contains($drawing['url'], '/api/grafik')
+                ? 'grafik-'.preg_replace('/[^0-9A-Za-z]+/', '-', (string) $r->supplier_article).'-'.substr(md5($drawing['url']), 0, 8).'.png'
+                : basename((string) parse_url($drawing['url'], PHP_URL_PATH));
+            $local = $this->storeFile($drawing['url'], self::DRAWINGS_DIR.'/'.$file, 'image/');
+            if ($local === self::SKIP_FILE) {
+                continue;
+            }
+            if ($local === null) {
+                $drawingsComplete = false;
+
+                continue;
+            }
+            $drawings[] = ['label' => $drawing['label'], 'url' => '/'.$local];
+        }
+        if (! $drawingsComplete) {
+            $this->stats['files_incomplete']++;
+        } elseif ($drawings !== []) {
+            $update['drawings'] = json_encode($drawings, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+            $this->stats['drawings'] += count($drawings);
+        }
+        if ($update !== []) {
+            DB::table('products')->where('id', $pid)->update($update + ['updated_at' => $now]);
+        }
+
+        if (! (bool) $this->option('skip-ai') && trim((string) $r->content) === '') {
+            $this->generateAiContent($pid, (string) $r->name, $x['desc_text'] !== '' ? $x['desc_text'] : $d['desc'], $d['specs'], $now);
+        }
+        if ($r->source_url !== $r->card_url) {
+            DB::table('supplier_products')->where('id', $r->sp_id)->update(['source_url' => $r->card_url, 'updated_at' => $now]);
+            $this->stats['url_updated']++;
+        }
+        if ($documentsComplete && $drawingsComplete) {
+            $this->done[$pid] = $now->toDateString(); // incomplete cards are retried next run
+        }
+        $this->line(sprintf('audit.tsk_enrich.card=%d:%d:%d:%d:%d', $pid, count($photos), count($d['specs']), count($documents), count($drawings)));
+    }
+
+    /**
+     * Download once into public/$relative (documents and drawings repeat across a series).
+     * Returns the relative path, null when the file could not be fetched this time (the card is
+     * retried), or SKIP_FILE when it will never fit: larger than MAX_FILE_BYTES or gone (404/410).
+     */
+    private function storeFile(string $url, string $relative, string $typePrefix): ?string
+    {
+        if (isset($this->skippedFiles[$url])) {
+            return self::SKIP_FILE;
+        }
+        $path = public_path($relative);
+        if (is_file($path) && filesize($path) > 0) {
+            // Charts saved before the mark was painted over are cleaned in place, no new request.
+            if (str_contains($url, '/api/grafik')) {
+                $png = (string) file_get_contents($path);
+                $clean = $this->withoutChartWatermark($png);
+                if ($clean !== $png) {
+                    file_put_contents($path, $clean);
+                }
+            }
+
+            return $relative;
+        }
+        $client = fn () => \Illuminate\Support\Facades\Http::timeout(60)
+            ->withHeaders(['User-Agent' => 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/124 Safari/537.36']);
+        try {
+            // Ask the size first: a 67 MB series catalogue is not worth downloading on every card.
+            if ($typePrefix === 'application/pdf') {
+                $head = $client()->head($url);
+                $length = (int) $head->header('Content-Length');
+                if (in_array($head->status(), [404, 410], true) || $length > self::MAX_FILE_BYTES) {
+                    return $this->skipFile($url);
+                }
+            }
+            $response = $client()->get($url);
+        } catch (\Throwable) {
+            return null;
+        } finally {
+            $this->aqualiderPause();
+        }
+        if (in_array($response->status(), [404, 410], true)) {
+            return $this->skipFile($url);
+        }
+        $body = $response->body();
+        if (strlen($body) > self::MAX_FILE_BYTES) {
+            return $this->skipFile($url);
+        }
+        if (! $response->successful() || ! str_starts_with((string) $response->header('Content-Type'), $typePrefix) || $body === '') {
+            return null;
+        }
+        if (str_contains($url, '/api/grafik')) {
+            $body = $this->withoutChartWatermark($body);
+        }
+        if (! is_dir(dirname($path))) {
+            mkdir(dirname($path), 0755, true);
+        }
+        file_put_contents($path, $body);
+        $this->stats['files_downloaded']++;
+
+        return $relative;
+    }
+
+    private function skipFile(string $url): string
+    {
+        $this->skippedFiles[$url] = true;
+        $this->stats['files_skipped']++;
+
+        return self::SKIP_FILE;
+    }
+
+    /**
+     * The head/flow chart carries a light «aqualider.by» mark in its top-right corner;
+     * the supplier stays hidden on our site, so the mark is painted over.
+     */
+    public function withoutChartWatermark(string $png): string
+    {
+        $image = @imagecreatefromstring($png);
+        if ($image === false) {
+            return $png;
+        }
+        $w = imagesx($image);
+        $h = imagesy($image);
+        $box = null;
+        // The mark is drawn in a light slate grey (≈195,202,211); grid lines are lighter (≈232).
+        for ($y = (int) ($h * 0.04); $y < (int) ($h * 0.12); $y++) {
+            for ($x = (int) ($w * 0.80); $x < $w - 6; $x++) {
+                $c = imagecolorat($image, $x, $y);
+                [$r, $g, $b] = [($c >> 16) & 0xFF, ($c >> 8) & 0xFF, $c & 0xFF];
+                if ($r >= 170 && $r <= 225 && $b - $r >= 8 && $b - $r <= 30) {
+                    $box = $box === null ? [$x, $y, $x, $y] : [min($box[0], $x), min($box[1], $y), max($box[2], $x), max($box[3], $y)];
+                }
+            }
+        }
+        if ($box === null) {
+            imagedestroy($image);
+
+            return $png;
+        }
+        imagefilledrectangle($image, $box[0] - 3, $box[1] - 3, min($w - 7, $box[2] + 3), $box[3] + 3, imagecolorallocate($image, 255, 255, 255));
+        ob_start();
+        imagepng($image);
+        imagedestroy($image);
+
+        return (string) ob_get_clean();
     }
 
     private function generateAiContent(int $pid, string $name, string $rawDesc, array $specs, $now): void
@@ -290,7 +528,6 @@ class EnrichTskNasosyCommand extends Command
         $ctx = stream_context_create([
             'http' => ['method' => 'GET', 'timeout' => 180, 'follow_location' => 1, 'max_redirects' => 10,
                        'header' => "User-Agent: Mozilla/5.0 (compatible; KotlovBot/1.0)\r\nAccept: */*"],
-            'ssl'  => ['verify_peer' => false, 'verify_peer_name' => false],
         ]);
         $bin = @file_get_contents($export, false, $ctx);
         if ($bin === false || $bin === '' || str_starts_with(ltrim($bin), '<')) {

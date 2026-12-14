@@ -3,6 +3,7 @@
 namespace App\Services\Orders;
 
 use App\Models\OrderItem;
+use App\Services\Suppliers\SupplierPriceFileStatus;
 use Illuminate\Support\Carbon;
 
 /** Present current stock separately from order history and the manager's fulfillment decision. */
@@ -36,6 +37,9 @@ class OrderItemAvailabilityDisplay
 
         return collect([
             $at ? 'Данные склада: '.Carbon::parse($at)->timezone('Europe/Minsk')->format('d.m.Y H:i') : null,
+            ! empty($current['newer_than_check']) ? 'новее последней проверки наличия' : null,
+            ! empty($current['newer_unconfirmed_row']) ? 'у поставщика есть данные от '.Carbon::parse($current['newer_source_updated_at'])->timezone('Europe/Minsk')->format('d.m.Y H:i').', но не по проверенной строке или каналу · проверьте наличие заново' : null,
+            ($current['stock_source'] ?? null) === 'onec' ? null : app(SupplierPriceFileStatus::class)->orderNote(isset($current['supplier_id']) ? (int) $current['supplier_id'] : null, $at),
             $decision,
         ])->filter()->implode(' · ');
     }
