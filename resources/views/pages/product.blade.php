@@ -663,6 +663,11 @@
                                 </a>
                             @endif
 
+                            {{-- Монтаж под ключ: монтажники из админки для категории товара и выбранного посетителем города --}}
+                            @if (($installerPlacements ?? collect())->isNotEmpty())
+                                @include('partials.product-installer-block')
+                            @endif
+
                             @if ($heaterEquipment !== null)
                                 @include('partials.heater-equipment')
                             @endif

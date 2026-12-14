@@ -20,6 +20,7 @@ class InstallRequestsTable
     public static function configure(Table $table): Table
     {
         return $table
+            ->modifyQueryUsing(fn ($query) => $query->with('leads'))
             ->columns([
                 TextColumn::make('customer_name')
                     ->label('Клиент')
@@ -76,6 +77,33 @@ class InstallRequestsTable
                     ->searchable()
                     ->placeholder('-')
                     ->sortable(),
+                // Whether the request reached the installer: e-mail sent, link opened, request taken.
+                TextColumn::make('installer_delivery')
+                    ->label('Передана монтажнику')
+                    ->state(function ($record): ?string {
+                        $leads = $record->leads;
+                        if ($leads->isEmpty()) {
+                            return $record->installer_placement_id ? 'Не отправлена' : null;
+                        }
+                        $taken = $leads->whereNotNull('taken_at')->count();
+                        $opened = $leads->whereNotNull('opened_at')->count();
+                        $sent = $leads->whereNotNull('notified_at')->count();
+
+                        return match (true) {
+                            $taken > 0 => 'Взята'.($leads->count() > 1 ? " ({$taken})" : ''),
+                            $opened > 0 => 'Открыта',
+                            $sent > 0 => 'Отправлена '.$leads->max('notified_at')?->format('d.m H:i'),
+                            default => 'Не отправлена',
+                        };
+                    })
+                    ->badge()
+                    ->color(fn (?string $state): string => match (true) {
+                        str_starts_with((string) $state, 'Взята') => 'success',
+                        $state === 'Открыта' => 'info',
+                        str_starts_with((string) $state, 'Отправлена') => 'warning',
+                        default => 'danger',
+                    })
+                    ->placeholder('-'),
                 TextColumn::make('status')
                     ->label('Статус')
                     ->badge()
@@ -113,7 +141,7 @@ class InstallRequestsTable
                         'pellet_burner_promo' => 'Акция KOTLOV XO',
                         'pellet_burner_evo_promo' => 'Распродажа KOTLOV XO EVO',
                         'pellet_burner_hotta_promo' => 'Распродажа HOTTA Ceramik',
-                        'product_page' => 'Товар',
+                        'product_page' => 'Карточка товара',
                         'cart' => 'Корзина',
                         'admin' => 'Админка',
                         'other' => 'Другое',

@@ -20,6 +20,7 @@ use App\Models\CrmMailThread;
 use App\Models\EmailSubscriber;
 use App\Models\Faq;
 use App\Models\InstallerApplication;
+use App\Models\InstallerPlacement;
 use App\Models\InstallerProfile;
 use App\Models\InstallRequest;
 use App\Models\IntegrationCategory;
@@ -99,6 +100,7 @@ final class AdminRoleAccess
         EmailSubscriber::class,
         Faq::class,
         InstallerApplication::class,
+        InstallerPlacement::class,
         InstallerProfile::class,
         InstallRequest::class,
         IntegrationCategory::class,

@@ -17,7 +17,9 @@ class SendToInstallersAction
             ->label(fn (InstallRequest $record): string => $record->leads()->whereNotNull('notified_at')->exists() ? 'Монтажникам ещё' : 'Монтажникам')
             ->icon('heroicon-o-paper-airplane')
             ->color('info')
-            ->visible(fn (InstallRequest $record): bool => ! in_array($record->status, ['done', 'cancelled'], true))
+            // A request where the client chose the installer on a product card stays with that installer.
+            ->visible(fn (InstallRequest $record): bool => ! in_array($record->status, ['done', 'cancelled'], true)
+                && $record->installer_placement_id === null)
             ->requiresConfirmation()
             ->modalHeading('Разослать заявку монтажникам?')
             ->modalDescription(function (InstallRequest $record): string {
