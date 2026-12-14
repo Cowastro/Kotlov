@@ -53,7 +53,7 @@ final class PumpSelectorCatalog
         $catalog = app(PumpCatalog::class);
         $materials = app(PumpCatalogMaterials::class);
         $filters = app(PumpSelectorFilters::class);
-        $facets = array_fill_keys(array_keys(PumpSelectorFilters::LABELS), []);
+        $facets = array_fill_keys(array_keys(PumpSelectorFilters::LABELS + PumpSelectorFilters::EXTRA_LABELS), []);
         $facets['connection'] = ['threaded' => 'Резьбовое', 'flanged' => 'Фланцевое'];
         $needsStock = $input['sort'] === 'stock' || ($input['availability'] ?? '') === 'stock';
         $query->with(['category', 'brand']);
@@ -70,9 +70,16 @@ final class PumpSelectorCatalog
                 foreach ($technical['labels'] as $field => $labels) {
                     $facets[$field] = array_replace($facets[$field], $labels);
                 }
-                foreach (array_keys(PumpSelectorFilters::LABELS) as $field) {
+                foreach (array_keys(PumpSelectorFilters::fields($input['tip'])) as $field) {
                     if (! in_array($field, ['connection', 'dn'], true) && ($input[$field] ?? '') !== '' && ($input[$field] ?? null) !== null
                         && (string) ($technical['options'][$field] ?? '') !== (string) $input[$field]) {
+                        continue 2;
+                    }
+                }
+                foreach (PumpSelectorFilters::numericFields($input['tip']) as $field => [, $fact, $minimum]) {
+                    if (($input[$field] ?? '') !== '' && ($input[$field] ?? null) !== null
+                        && (! isset($technical['numbers'][$fact])
+                            || ($minimum ? $technical['numbers'][$fact] < $input[$field] : $technical['numbers'][$fact] > $input[$field]))) {
                         continue 2;
                     }
                 }

@@ -6,8 +6,22 @@
     const mobile = matchMedia('(max-width: 700px)');
     if (mobile.matches) filterPanel.open = false;
     mobile.addEventListener('change', event => { filterPanel.open = !event.matches; });
+    root.querySelector('[name=tip]').addEventListener('change', event => {
+        const form = event.target.form;
+        const current = new FormData(form);
+        const params = new URLSearchParams();
+        // Preserve the duty point, not the previous type's dimensions or selected SKU.
+        for (const key of ['tip', 'mode', 'q', 'h', 'qunit', 'hunit', 'hz', 'sort']) {
+            const value = current.get(key);
+            if (value !== null && value !== '') params.set(key, value);
+        }
+        params.set('hydraulic', root.querySelector('[data-duty-show-all]').checked ? 'all' : 'passes');
+        params.set('run', ['q', 'h'].every(key => Number(params.get(key)) > 0) ? '1' : '0');
+        location.assign(`${form.action}?${params}`);
+    });
     root.querySelector('[name=brand]').addEventListener('change', event => {
-        if (event.target.value === 'IMP PUMPS') root.querySelector('[type=checkbox][name=include_imp]').checked = true;
+        const toggle = root.querySelector('[type=checkbox][name=include_imp]');
+        if (event.target.value === 'IMP PUMPS' && toggle) toggle.checked = true;
     });
     root.querySelector('[data-duty-show-all]').addEventListener('change', event => {
         const form = event.target.form;

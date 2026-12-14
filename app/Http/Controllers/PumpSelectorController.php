@@ -7,6 +7,7 @@ use App\Models\PumpCatalogGraph;
 use App\Models\PumpPerformanceCurve;
 use App\Services\PumpDutyPoint;
 use App\Services\PumpSelectorCatalog;
+use App\Services\PumpSelectorFilters;
 use App\Support\Catalog\PumpCatalog;
 use Dompdf\Dompdf;
 use Illuminate\Http\Request;
@@ -64,12 +65,21 @@ class PumpSelectorController extends Controller
             'power_min' => 'nullable|numeric|min:0|max:100000', 'power_max' => ['nullable', 'numeric', 'min:0', 'max:100000', Rule::when(is_numeric($request->input('power_min')), 'gte:power_min')],
             'selected' => 'nullable|string|max:40', 'run' => 'sometimes|boolean', 'page' => 'sometimes|integer|min:1|max:100000',
         ]));
+        $extra = $request->validate(array_fill_keys(array_keys(PumpSelectorFilters::EXTRA_LABELS), 'nullable|string|max:100')
+            + array_fill_keys(array_keys(PumpSelectorFilters::NUMERIC), 'nullable|numeric|gt:0|max:10000'));
+        $input = array_replace(array_fill_keys(array_keys(PumpSelectorFilters::EXTRA_LABELS + PumpSelectorFilters::NUMERIC), ''), $input, $extra);
+        $active = PumpSelectorFilters::fields($input['tip']) + PumpSelectorFilters::numericFields($input['tip']);
+        foreach (array_keys(PumpSelectorFilters::LABELS + PumpSelectorFilters::EXTRA_LABELS + PumpSelectorFilters::NUMERIC) as $field) {
+            if (! isset($active[$field])) {
+                $input[$field] = '';
+            }
+        }
         foreach (['length', 'dn'] as $field) {
             if ($input[$field] !== '' && $input[$field] !== null) {
                 $input[$field] = (string) (float) $input[$field];
             }
         }
-        foreach (['purpose', 'execution', 'material', 'control'] as $field) {
+        foreach (['purpose', 'execution', 'material', 'control', ...array_keys(PumpSelectorFilters::EXTRA_LABELS)] as $field) {
             $input[$field] = mb_strtolower(trim((string) $input[$field]));
         }
 
