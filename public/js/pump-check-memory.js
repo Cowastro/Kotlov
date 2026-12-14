@@ -72,7 +72,7 @@
             }
             return null;
         },
-        summary(id, href, evidence = {}) {
+        summary(id, href, evidence = {}, speeds = {}) {
             const saved = read(id, href);
             if (!saved) return null;
             const {params, record} = saved;
@@ -89,7 +89,9 @@
             }
             const format = value => new Intl.NumberFormat('ru', {maximumSignificantDigits: 10}).format(Number(value));
             const point = `${format(params.q)} ${params.qunit === 'lmin' ? 'л/мин' : 'м³/ч'} · ${format(params.h)} ${params.hunit === 'bar' ? 'бар' : 'м'}`;
-            return {point, state, label: labels[state]};
+            const speed = state !== 'stale' && result?.evidence && speeds && typeof speeds === 'object'
+                ? speeds[`${result.selection}:${params.hz}`] : null;
+            return {point, state, label: labels[state], speed: typeof speed === 'string' ? speed : null};
         },
         clear(id) {
             if (!validId(id)) return;
