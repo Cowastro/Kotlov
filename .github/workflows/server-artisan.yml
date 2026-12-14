@@ -224,9 +224,28 @@ jobs:
                 fi
                 ;;
               diagnose-error-kinds)
-                test -f storage/logs/laravel.log
-                # Last 200 log lines, kept in a variable: only counts and a line number are printed.
-                recent_log="$(awk '{line[NR % 200] = $0} END {for (i = NR - 199; i <= NR; i++) if (i > 0) print line[i % 200]}' storage/logs/laravel.log)"
+                application_log="$(ls -t storage/logs/laravel*.log 2>/dev/null | awk 'NR == 1 {print}')"
+                test -f "$application_log"
+                # Large framework traces exceed 200 lines. Keep the latest full exception,
+                # but print only code locations, symbol names and aggregate counts.
+                recent_log="$(awk '{line[NR % 2000] = $0} END {for (i = NR - 1999; i <= NR; i++) if (i > 0) print line[i % 2000]}' "$application_log" | awk '/^\[[0-9-]+ [0-9:]+\].*\.(ERROR|CRITICAL):/ {block=""} {block=block $0 ORS} END {printf "%s", block}')"
+                normalized_log="$(tr -d '\\' <<< "$recent_log")"
+                error_source="$(grep -oE '/app/[A-Za-z0-9_/]+\.php[:(][0-9]+' <<< "$normalized_log" | tr '(' ':' | awk 'NR == 1 {print}' || true)"
+                echo "error_source=${error_source:-none}"
+                error_key="$(grep -oE 'Undefined array key ["\x27]?[0-9A-Za-z_]+' <<< "$normalized_log" | awk 'END {print $NF}' | tr -cd '0-9A-Za-z_' || true)"
+                echo "error_key=${error_key:-none}"
+                error_variable="$(grep -oE 'Undefined variable \$[A-Za-z_][A-Za-z0-9_]*' <<< "$normalized_log" | awk 'END {print $NF}' | tr -cd '0-9A-Za-z_' || true)"
+                echo "error_variable=${error_variable:-none}"
+                error_template="$(grep -oE '/resources/views/[A-Za-z0-9_/-]+\.blade\.php' <<< "$normalized_log" | awk 'END {print}' || true)"
+                echo "error_template=${error_template:-none}"
+                error_method="$(grep -oE 'Call to undefined (method|function) [A-Za-z0-9_:]+\(' <<< "$normalized_log" | awk 'END {print $NF}' | tr -cd '0-9A-Za-z_:' || true)"
+                echo "error_method=${error_method:-none}"
+                error_relation="$(grep -oE 'undefined relationship \[[A-Za-z0-9_]+\]' <<< "$normalized_log" | awk 'END {print $NF}' | tr -cd '0-9A-Za-z_' || true)"
+                echo "error_relation=${error_relation:-none}"
+                error_class="$(grep -oE '\([A-Za-z0-9_]+(Exception|Error)\(code' <<< "$normalized_log" | awk 'NR == 1 {print}' | sed -E 's/^\(//; s/\(code$//' || true)"
+                echo "error_class=${error_class:-none}"
+                error_vendor="$(grep -oE '/vendor/[A-Za-z0-9_./-]+\.php:[0-9]+' <<< "$normalized_log" | awk 'NR == 1 {print}' || true)"
+                echo "error_vendor=${error_vendor:-none}"
                 echo "parse_errors=$(grep -Eic 'ParseError|syntax error|unexpected token' <<< "$recent_log" || true)"
                 echo "view_errors=$(grep -Eic 'ViewException|chimney-selector' <<< "$recent_log" || true)"
                 echo "type_errors=$(grep -Eic 'TypeError|ArgumentCountError' <<< "$recent_log" || true)"
@@ -361,6 +380,12 @@ jobs:
           echo "warning_lines=$(grep -Eic 'warning|warn' "$detail_log" || true)"
           echo "detail_log=$detail_log"
           if [[ "$TASK" == "diagnose-error-kinds" ]]; then
+            grep -E '^error_source=(none|/app/[A-Za-z0-9_/]+\.php:[0-9]+)$' "$detail_log" || true
+            grep -E '^error_key=[0-9A-Za-z_]+$' "$detail_log" || true
+            grep -E '^error_variable=[0-9A-Za-z_]+$|^error_template=(none|/resources/views/[A-Za-z0-9_/-]+\.blade\.php)$' "$detail_log" || true
+            grep -E '^error_method=[0-9A-Za-z_:]+$' "$detail_log" || true
+            grep -E '^error_relation=[0-9A-Za-z_]+$' "$detail_log" || true
+            grep -E '^error_class=[0-9A-Za-z_]+$|^error_vendor=(none|/vendor/[A-Za-z0-9_./-]+\.php:[0-9]+)$' "$detail_log" || true
             grep -E '^(parse_errors|view_errors|type_errors|memory_errors|undefined_errors|database_errors|parse_line|unexpected_end|unclosed_delimiter|unexpected_identifier|unexpected_closer|unexpected_separator|unexpected_blade_end)=[0-9]*$' "$detail_log" || true
           fi
           if [[ "$TASK" == "deploy-safe" && "$status" -ne 0 ]]; then
@@ -1358,6 +1383,9 @@ jobs:
             echo "safe_kotlov_sbg_alignment_metrics_begin"
             grep -E '^metric\.[a-z_]+=[a-z_0-9-]+$' "$detail_log" || true
             echo "safe_kotlov_sbg_alignment_metrics_end"
+          fi
+          if [[ "${ARTISAN_ARGV[0]:-}" == "pumps:import-curves" ]]; then
+            grep -E '^curves_(validated|applied)=[0-9]+$' "$detail_log" || true
           fi
           if [[ "${ARTISAN_ARGV[0]:-}" == "pumps:selector-release" ]]; then
             echo "safe_pump_selector_release_begin"

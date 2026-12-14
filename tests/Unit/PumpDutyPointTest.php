@@ -7,6 +7,19 @@ use PHPUnit\Framework\TestCase;
 
 class PumpDutyPointTest extends TestCase
 {
+    public function test_digitization_precision_is_not_a_pump_tolerance_or_automatic_pass(): void
+    {
+        foreach ([62.4, 62, 61.6] as $head) {
+            $result = PumpDutyPoint::evaluate([[0, 70], [18, $head]], 18, 62, .5);
+            $this->assertSame('unknown', $result['status']);
+            $this->assertTrue($result['uncertain']);
+            $this->assertSame(.5, $result['uncertainty']);
+        }
+        $this->assertSame('passes', PumpDutyPoint::evaluate([[0, 70], [18, 63]], 18, 62, .5)['status']);
+        $this->assertSame('insufficient', PumpDutyPoint::evaluate([[0, 70], [18, 61]], 18, 62, .5)['status']);
+        $this->assertNull(PumpDutyPoint::evaluate([[0, 70], [18, 63]], 19, 62, .5)['head']);
+    }
+
     public function test_interpolates_only_between_paired_points_and_reports_actual_margin(): void
     {
         $this->assertSame(18.0, PumpDutyPoint::flow(300, 'lmin'));
