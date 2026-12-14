@@ -58,6 +58,11 @@
         const card = data.candidates.find(row => row.id === id || row.variants?.some(variant => variant.id === id)); if (!card) return;
         const variant = card.variants?.find(row => row.id === id);
         const c = variant ? {...card, ...variant} : card;
+        const selectedInput = root.querySelector('[data-duty-selected]');
+        if (selectedInput && updateUrl) {
+            selectedInput.name = 'selected';
+            selectedInput.value = c.id;
+        }
         choices.set(c.product_id, id);
         root.querySelectorAll('[data-duty-select]').forEach(button => button.setAttribute('aria-pressed', String(Number(button.closest('[data-product-id]').dataset.productId) === c.product_id)));
         find('name').textContent = c.name;

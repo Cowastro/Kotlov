@@ -10,6 +10,7 @@
     <div class="duty-layout">
     <form method="get" action="{{ route('pump-selector') }}" class="duty-panel duty-input">
         <h2>Параметры системы</h2><input type="hidden" name="run" value="1">
+        <input type="hidden" data-duty-selected @if($input['selected']) name="selected" @endif value="{{ $input['selected'] }}">
         <label>Тип насоса<select name="tip">@foreach(\App\Support\Catalog\PumpCatalog::SELECTOR_TYPES as $key=>$type)<option value="{{ $key }}" @selected($input['tip']===$key)>{{ $type[0] }}</option>@endforeach</select></label>
         <div class="duty-modes"><label><input type="radio" name="mode" value="direct" @checked($input['mode']==='direct')> Знаю Q/H</label><label><input type="radio" name="mode" value="calculate" @checked($input['mode']==='calculate')> Рассчитать</label></div>
         <div class="duty-method" data-duty-method @if($input['mode']!=='calculate') hidden @endif>
