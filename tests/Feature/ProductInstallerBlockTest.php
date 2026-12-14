@@ -59,11 +59,12 @@ class ProductInstallerBlockTest extends TestCase
         $response = $this->chosenCity('minsk')->get($this->url($this->boiler))->assertOk();
 
         $response->assertSee('Монтаж под ключ в Минске')
-            ->assertSee('Выбрать монтажника')
+            ->assertDontSee('Выбрать монтажника')
             ->assertSee('УП «МИСТЕРС»')
-            ->assertSee('Запросить стоимость монтажа')
-            ->assertSee('Стоимость и состав работ уточнит исполнитель')
-            ->assertSee(route('installer-placements.profile', ['placement' => $this->placement->id, 'product' => $this->boiler->id]), false)
+            ->assertDontSee('tel:+375440000000', false)
+            ->assertDontSee('installer-placements/'.$this->placement->id.'/profile', false)
+            ->assertSee('Заказать обратный звонок')
+            ->assertSee('Монтажник перезвонит и уточнит стоимость и состав работ')
             ->assertDontSee('Реклама</span>', false)
             ->assertDontSee('подключение газа')
             ->assertDontSee('первый пуск');
@@ -123,7 +124,7 @@ class ProductInstallerBlockTest extends TestCase
         ]);
     }
 
-    public function test_opening_the_list_counts_an_impression(): void
+    public function test_seeing_the_block_counts_an_impression(): void
     {
         $this->postJson(route('installer-placements.impressions'), ['placements' => [$this->placement->id], 'product_id' => $this->boiler->id])
             ->assertOk();
@@ -180,7 +181,7 @@ class ProductInstallerBlockTest extends TestCase
         $this->actingAs($admin)->get('/admin/install-requests/'.$request->id)->assertOk()
             ->assertSee('GAS-24')->assertSee('Отправлено: 1');
         $this->actingAs($admin)->get('/admin/installer-placements')->assertOk()
-            ->assertSee('Заявки')->assertSee('Переходы в профиль');
+            ->assertSee('Заявки на звонок')->assertSee('Показы блока');
     }
 
     public function test_one_submission_makes_one_request(): void

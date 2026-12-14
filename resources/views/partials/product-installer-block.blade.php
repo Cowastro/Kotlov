@@ -1,98 +1,70 @@
 {{--
-    «Монтаж под ключ» on a product card: installers configured in the admin (Каталог → Монтажники на карточках)
-    for the product's category and the city the visitor chose. No price is promised: the installer quotes it.
+    «Монтаж под ключ» on a product card: installers configured in the admin (Партнёры → Монтажники на карточках)
+    for the product's category and the visitor's city. No price is promised: the installer quotes it.
 --}}
 @php
     /** @var \Illuminate\Support\Collection<int, \App\Models\InstallerPlacement> $installerPlacements */
     $installerCityIn = $installerCity?->name_in ?: 'в городе '.$installerCity?->name;
     $installerSubmissionId = (string) \Illuminate\Support\Str::uuid();
 @endphp
-<aside class="product-installer-block mb-16" aria-labelledby="product-installer-title" data-product-installer-block>
+<aside class="product-installer-block mb-16" aria-labelledby="product-installer-title" data-product-installer-block
+    data-placements="{{ $installerPlacements->pluck('id')->implode(',') }}" data-product-id="{{ $product->id }}">
     <h2 id="product-installer-title" class="product-installer-block__title">Монтаж под ключ {{ $installerCityIn }}</h2>
-    <p class="product-installer-block__text">
-        Подберите монтажника для этого котла и запросите стоимость.
-        Стоимость и состав работ уточнит исполнитель.
-    </p>
     @error('installer_placement_id')
         <p class="product-installer-block__error" role="alert">{{ $message }}</p>
     @enderror
-    <button type="button" class="tf-btn btn-outline animate-btn w-100" data-bs-toggle="modal" data-bs-target="#installerChoice"
-        data-installer-choice-open data-analytics-event="product_installer_choice_open">
-        Выбрать монтажника
-    </button>
+    @foreach ($installerPlacements as $placement)
+        @php
+            $installer = $placement->installerProfile;
+            $installerName = $installer->company_name ?: $installer->contact_name;
+        @endphp
+        <article class="installer-choice-card">
+            <img class="installer-choice-card__photo" loading="lazy" alt=""
+                src="{{ asset($installer->logo ?: ($installer->photo ?: 'img/products/product-placeholder.jpg')) }}">
+            <div>
+                <h3 class="installer-choice-card__name">
+                    {{ $installerName }}
+                    @if ($placement->is_advertisement)
+                        <span class="installer-choice-card__ad">Реклама</span>
+                    @endif
+                </h3>
+                <p class="installer-choice-card__meta">{{ $installer->city ?: $installerCity->name }}</p>
+            </div>
+            <div class="installer-choice-card__actions">
+                <button type="button" class="tf-btn animate-btn w-100" data-bs-toggle="modal" data-bs-target="#installerRequest"
+                    data-installer-request-open data-placement-id="{{ $placement->id }}" data-installer-name="{{ $installerName }}">
+                    Заказать обратный звонок
+                </button>
+            </div>
+        </article>
+    @endforeach
+    <p class="installer-choice-note">Монтажник перезвонит и уточнит стоимость и состав работ.</p>
 </aside>
 
 @push('scripts')
 <style>
     .product-installer-block { padding: 16px 18px; border-left: 3px solid #DC4646; border-radius: 12px; background: #f7f7f7; }
-    .product-installer-block__title { margin: 0 0 6px; color: #101010; font-size: 17px; font-weight: 700; line-height: 1.3; }
-    .product-installer-block__text { margin: 0 0 12px; color: #696E73; font-size: 14px; line-height: 1.45; }
-    .product-installer-block__error { margin: 0 0 12px; color: #DC4646; font-size: 14px; font-weight: 600; }
-    .installer-choice-card { display: grid; grid-template-columns: 64px minmax(0, 1fr); gap: 14px; padding: 16px; border: 1px solid #ebebeb; border-radius: 14px; background: #fff; }
+    .product-installer-block__title { margin: 0 0 12px; color: #101010; font-size: 17px; font-weight: 700; line-height: 1.3; }
+        .product-installer-block__error { margin: 0 0 12px; color: #DC4646; font-size: 14px; font-weight: 600; }
+    .installer-choice-card { display: grid; grid-template-columns: 56px minmax(0, 1fr); gap: 12px 14px; align-items: center; padding: 14px; border: 1px solid #ebebeb; border-radius: 14px; background: #fff; }
     .installer-choice-card + .installer-choice-card { margin-top: 12px; }
-    .installer-choice-card__photo { width: 64px; height: 64px; border-radius: 12px; object-fit: cover; background: #f7f7f7; }
+    .installer-choice-card__photo { width: 56px; height: 56px; border-radius: 12px; object-fit: cover; background: #f7f7f7; }
     .installer-choice-card__name { margin: 0; color: #101010; font-size: 16px; font-weight: 700; line-height: 1.3; }
-    .installer-choice-card__meta { margin: 2px 0 6px; color: #696E73; font-size: 13px; }
-    .installer-choice-card__text { margin: 0 0 12px; color: #101010; font-size: 14px; line-height: 1.45; }
+    .installer-choice-card__meta { margin: 2px 0 2px; color: #696E73; font-size: 13px; }
     .installer-choice-card__ad { display: inline-block; margin-left: 6px; padding: 1px 6px; border: 1px solid #ebebeb; border-radius: 6px; color: #696E73; font-size: 11px; font-weight: 600; vertical-align: middle; }
-    .installer-choice-card__actions { display: flex; flex-wrap: wrap; gap: 8px; }
+    .installer-choice-card__actions { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: 8px; }
     .installer-choice-card__actions .tf-btn { flex: 1 1 160px; justify-content: center; height: auto; min-height: 44px; padding-block: 10px; white-space: normal; text-align: center; }
-    #installerChoice .modal-heading, #installerRequest .modal-heading { padding-right: 44px; }
-    .installer-choice-card__actions .installer-choice-card__profile { border: 1px solid #101010; background: #fff; color: #101010; }
-    .installer-choice-card__actions .installer-choice-card__profile:hover { background: #101010; color: #fff; }
-    .installer-choice-note { margin: 14px 0 0; color: #696E73; font-size: 13px; line-height: 1.45; }
+    #installerRequest .modal-heading { padding-right: 44px; }
+    .installer-choice-note { margin: 10px 0 0; color: #696E73; font-size: 13px; line-height: 1.45; }
     .installer-request-target { margin-bottom: 16px; padding: 12px 14px; border-left: 3px solid #DC4646; border-radius: 10px; background: #f7f7f7; font-size: 14px; line-height: 1.45; }
 </style>
-
-<div class="modal modalCentered fade modal-log" id="installerChoice" tabindex="-1" aria-labelledby="installer-choice-title">
-    <div class="modal-dialog modal-dialog-centered">
-        <div class="modal-content">
-            <button type="button" class="icon-close-popup" data-bs-dismiss="modal" aria-label="Закрыть окно"><i class="icon-X2"></i></button>
-            <div class="modal-heading">
-                <h3 class="title-pop mb-8" id="installer-choice-title">Монтажники {{ $installerCityIn }}</h3>
-                <p class="desc-pop cl-text-2 mb-16">Для товара «{{ $product->name }}»</p>
-            </div>
-            <div class="modal-main" data-installer-choice-list data-placements="{{ $installerPlacements->pluck('id')->implode(',') }}" data-product-id="{{ $product->id }}">
-                @foreach ($installerPlacements as $placement)
-                    @php($installer = $placement->installerProfile)
-                    <article class="installer-choice-card">
-                        <img class="installer-choice-card__photo" loading="lazy" alt=""
-                            src="{{ asset($installer->logo ?: ($installer->photo ?: 'img/products/product-placeholder.jpg')) }}">
-                        <div>
-                            <h4 class="installer-choice-card__name">
-                                {{ $installer->company_name ?: $installer->contact_name }}
-                                @if ($placement->is_advertisement)
-                                    <span class="installer-choice-card__ad">Реклама</span>
-                                @endif
-                            </h4>
-                            <p class="installer-choice-card__meta">{{ $installer->city ?: $installerCity->name }}</p>
-                            @if ($installer->short_description)
-                                <p class="installer-choice-card__text">{{ $installer->short_description }}</p>
-                            @endif
-                            <div class="installer-choice-card__actions">
-                                <a class="tf-btn installer-choice-card__profile" href="{{ route('installer-placements.profile', ['placement' => $placement->id, 'product' => $product->id]) }}"
-                                    target="_blank" rel="noopener">Профиль</a>
-                                <button type="button" class="tf-btn animate-btn" data-bs-toggle="modal" data-bs-target="#installerRequest"
-                                    data-installer-request-open data-placement-id="{{ $placement->id }}"
-                                    data-installer-name="{{ $installer->company_name ?: $installer->contact_name }}">
-                                    Запросить стоимость монтажа
-                                </button>
-                            </div>
-                        </div>
-                    </article>
-                @endforeach
-                <p class="installer-choice-note">Стоимость и состав работ уточнит исполнитель после разговора с вами.</p>
-            </div>
-        </div>
-    </div>
-</div>
 
 <div class="modal modalCentered fade modal-log" id="installerRequest" tabindex="-1" aria-labelledby="installer-request-title">
     <div class="modal-dialog modal-dialog-centered">
         <div class="modal-content">
             <button type="button" class="icon-close-popup" data-bs-dismiss="modal" aria-label="Закрыть окно"><i class="icon-X2"></i></button>
             <div class="modal-heading">
-                <h3 class="title-pop mb-8" id="installer-request-title">Запросить стоимость монтажа</h3>
+                <h3 class="title-pop mb-8" id="installer-request-title">Обратный звонок монтажника</h3>
             </div>
             <div class="modal-main">
                 <div class="installer-request-target">
@@ -122,9 +94,9 @@
                         </fieldset>
                     </div>
                     <div class="group-action">
-                        <button type="submit" class="tf-btn animate-btn w-100" data-installer-request-submit>Отправить запрос</button>
+                        <button type="submit" class="tf-btn animate-btn w-100" data-installer-request-submit>Жду звонка</button>
                     </div>
-                    <p class="installer-choice-note">Заявку получит выбранный исполнитель. Стоимость и состав работ он уточнит у вас.</p>
+                    <p class="installer-choice-note">Заявку получит выбранный монтажник: он перезвонит и уточнит стоимость и состав работ.</p>
                 </form>
             </div>
         </div>
@@ -133,25 +105,28 @@
 
 <script>
 (() => {
-    const list = document.querySelector('[data-installer-choice-list]');
-    const choice = document.getElementById('installerChoice');
-    if (!list || !choice) return;
-    let counted = false;
-    choice.addEventListener('shown.bs.modal', () => {
-        if (counted) return;
-        counted = true;
-        const token = document.querySelector('meta[name="csrf-token"]')?.content || '';
-        fetch(@json(route('installer-placements.impressions')), {
-            method: 'POST',
-            headers: {'Content-Type': 'application/json', 'X-CSRF-TOKEN': token, 'Accept': 'application/json'},
-            body: JSON.stringify({placements: list.dataset.placements.split(',').map(Number), product_id: Number(list.dataset.productId)}),
-            keepalive: true,
-        }).catch(() => {});
-    });
-    document.querySelectorAll('[data-installer-request-open]').forEach((button) => button.addEventListener('click', () => {
+    const block = document.querySelector('[data-product-installer-block]');
+    if (!block) return;
+    const productId = Number(block.dataset.productId);
+    const send = (placements) => fetch(@json(route('installer-placements.impressions')), {
+        method: 'POST',
+        headers: {'Content-Type': 'application/json', 'Accept': 'application/json',
+            'X-CSRF-TOKEN': document.querySelector('meta[name="csrf-token"]')?.content || ''},
+        body: JSON.stringify({placements, product_id: productId}),
+        keepalive: true,
+    }).catch(() => {});
+    // An impression is the block seen on the screen, once per page.
+    if ('IntersectionObserver' in window) {
+        const observer = new IntersectionObserver((entries) => {
+            if (!entries.some((entry) => entry.isIntersecting)) return;
+            observer.disconnect();
+            send(block.dataset.placements.split(',').map(Number));
+        }, {threshold: 0.5});
+        observer.observe(block);
+    }
+    block.querySelectorAll('[data-installer-request-open]').forEach((button) => button.addEventListener('click', () => {
         document.querySelector('[data-installer-request-placement]').value = button.dataset.placementId;
         document.querySelector('[data-installer-request-name]').textContent = button.dataset.installerName;
-        bootstrap.Modal.getInstance(choice)?.hide();
     }));
     const form = document.querySelector('[data-installer-request-form]');
     form?.addEventListener('submit', () => {
@@ -159,9 +134,6 @@
         submit.disabled = true;
         submit.textContent = 'Отправляем…';
     });
-    @if (session('installer_choice_reopen'))
-        window.addEventListener('load', () => bootstrap.Modal.getOrCreateInstance(choice).show());
-    @endif
 })();
 </script>
 @endpush
