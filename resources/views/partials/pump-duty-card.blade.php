@@ -1,6 +1,6 @@
 @php
     $speed = preg_match('/скорость\s*(\d+)/iu', $candidate['version'] ?? '', $speedMatch) ? 'Скорость '.$speedMatch[1] : null;
-    $fit = $candidate['excess'] ? 'Большой запас' : ($candidate['uncertain'] ? 'Проверить точку' : (($candidate['status']==='passes' || ($candidate['graph_status']??null)==='passes') ? ($candidate['catalogue_graph']??false ? 'По графику' : 'По паспорту') : ($candidate['status']==='insufficient' ? 'Не хватает H' : ($candidate['status']==='outside' ? 'Вне кривой' : 'Нет данных Q–H'))));
+    $fit = $candidate['excess'] ? 'Большой запас' : ($candidate['uncertain'] ? 'Проверить точку' : ($candidate['boundary'] ? 'У границы кривой' : (($candidate['status']==='passes' || ($candidate['graph_status']??null)==='passes') ? ($candidate['catalogue_graph']??false ? 'По графику' : 'По паспорту') : ($candidate['status']==='insufficient' ? 'Не хватает H' : ($candidate['status']==='outside' ? 'Вне кривой' : 'Нет данных Q–H')))));
     $shortSpecs = [];
     if(isset($candidate['installation']['power_kw'])) $shortSpecs[] = $candidate['installation']['power_kw'].' кВт';
     if(isset($candidate['filter_values']['length'])) $shortSpecs[] = $candidate['filter_values']['length'].' мм';
@@ -18,7 +18,7 @@
         </span>
         <span class="duty-mini-specs">{{ implode(' · ',array_slice(array_unique($shortSpecs),0,3)) }}</span>
         <span class="duty-card-bottom">
-            <span data-card-fit class="duty-fit {{ $candidate['excess']||$candidate['uncertain']?'is-warning':'' }}" title="{{ $candidate['status_label'] }}. {{ $candidate['source']['note']??'' }}">{{ $fit }}</span>
+            <span data-card-fit class="duty-fit {{ $candidate['excess']||$candidate['uncertain']||$candidate['boundary']||in_array($candidate['status'],['insufficient','outside'],true)?'is-warning':'' }} {{ $candidate['head']===null && $candidate['status']==='unknown'?'is-muted':'' }}" title="{{ $candidate['status_label'] }}. {{ $candidate['source']['note']??'' }}">{{ $fit }}</span>
             <span data-card-metrics>@if($candidate['head']!==null)H {{ number_format($candidate['head'],2,',',' ') }} м <span>·</span> запас <b>{{ $candidate['margin']>=0?'+':'' }}{{ number_format($candidate['margin'],2,',',' ') }} м</b>@endif</span>
         </span>
         @if($candidate['source']['synthetic']??false)<small class="duty-warning">ДЕМО · не для заказа</small>@endif

@@ -86,11 +86,13 @@
         find('result').textContent = c.head === null ? (c.status === 'outside' ? 'Рабочая точка вне диапазона. Соответствие не подтверждено.' : 'Гидравлическое соответствие не подтверждено.') : `H при Q ${c.uncertainty ? '≈' : '='} ${num(c.head)} м · запас ${c.margin >= 0 ? '+' : ''}${num(c.margin)} м · ${c.uncertain ? 'в пределах точности графика — требуется проверка' : (c.catalogue_graph ? (c.graph_status === 'passes' ? 'по изображению есть запас — исполнение сверить' : 'по изображению напора недостаточно') : (c.status === 'passes' ? 'по гидравлике проходит' : 'напора недостаточно'))}${c.uncertainty ? ` · точность чтения ±${num(c.uncertainty)} м` : ''}`;
         find('result').classList.toggle('is-warning', c.excess || c.uncertain);
         if (c.excess) find('result').textContent += ' · Слишком большой запас: проверьте регулирование или выберите меньший насос.';
+        if (c.boundary) find('result').textContent += ' · Точка у границы проверенной кривой.';
         const selectedCard = root.querySelector(`[data-product-id="${c.product_id}"]`);
         const fit = selectedCard.querySelector('[data-card-fit]');
-        fit.textContent = c.excess ? 'Большой запас' : (c.uncertain ? 'Проверить точку' : ((c.status === 'passes' || c.graph_status === 'passes') ? (c.catalogue_graph ? 'По графику' : 'По паспорту') : (c.status === 'insufficient' ? 'Не хватает H' : (c.status === 'outside' ? 'Вне кривой' : 'Нет данных Q–H'))));
+        fit.textContent = c.excess ? 'Большой запас' : (c.uncertain ? 'Проверить точку' : (c.boundary ? 'У границы кривой' : ((c.status === 'passes' || c.graph_status === 'passes') ? (c.catalogue_graph ? 'По графику' : 'По паспорту') : (c.status === 'insufficient' ? 'Не хватает H' : (c.status === 'outside' ? 'Вне кривой' : 'Нет данных Q–H')))));
         fit.title = c.status_label;
-        fit.classList.toggle('is-warning', c.excess || c.uncertain);
+        fit.classList.toggle('is-warning', c.excess || c.uncertain || c.boundary || ['insufficient','outside'].includes(c.status));
+        fit.classList.toggle('is-muted', c.head === null && c.status === 'unknown');
         selectedCard.querySelector('[data-card-version]').textContent = /скорость\s*\d/iu.test(c.version || '') ? ` · ${variantName(c)}` : '';
         selectedCard.querySelector('[data-card-metrics]').textContent = c.head === null ? '' : `H ${compactNum(c.head)} м · запас ${c.margin >= 0 ? '+' : ''}${compactNum(c.margin)} м`;
         const docs = find('docs'); docs.replaceChildren();

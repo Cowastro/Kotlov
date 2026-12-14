@@ -114,4 +114,13 @@ class PumpSelectorCompactTest extends TestCase
         $this->assertSame('25', $response['selected']['filter_values']['dn']);
         $this->get('/tools/pump-selector?tip=circulation&q=6&h=3&length=999')->assertOk()->assertViewHas('total', 0);
     }
+
+    public function test_exact_inline_type_is_not_mixed_into_legacy_circulation_category(): void
+    {
+        $product = $this->product('INLINE-IN-LEGACY-CATEGORY');
+        $graph = $this->graph($product, [63]);
+        $graph->update(['pump_type' => 'monoblock']);
+        $this->get('/tools/pump-selector?tip=circulation&q=6&h=3')->assertOk()->assertViewHas('total', 0);
+        $this->get('/tools/pump-selector?tip=monoblock&q=6&h=3')->assertOk()->assertViewHas('total', 1);
+    }
 }

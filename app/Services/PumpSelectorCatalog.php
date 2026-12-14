@@ -20,7 +20,16 @@ final class PumpSelectorCatalog
         $hasCurves = Schema::hasTable('pump_performance_curves');
         $hasGraphs = Schema::hasTable('pump_catalog_graphs');
         $query = Product::active()->notArchived()->whereHas('category')->where(function ($query) use ($input, $hasCurves, $hasGraphs) {
-            $query->whereHas('category', fn ($category) => $category->whereIn('slug', PumpCatalog::SELECTOR_TYPES[$input['tip']][1]));
+            $query->where(function ($native) use ($input, $hasCurves, $hasGraphs) {
+                $native->whereHas('category', fn ($category) => $category->whereIn('slug', PumpCatalog::SELECTOR_TYPES[$input['tip']][1]));
+                // Exact curve classification overrides a legacy broad category (e.g. inline in circulation).
+                if ($hasGraphs) {
+                    $native->whereNotIn('products.id', PumpCatalogGraph::select('product_id')->where('pump_type', '!=', $input['tip']));
+                }
+                if ($hasCurves) {
+                    $native->whereNotIn('products.id', PumpPerformanceCurve::select('product_id')->whereNotNull('pump_type')->where('pump_type', '!=', $input['tip']));
+                }
+            });
             if ($hasCurves) {
                 $query->orWhereIn('products.id', PumpPerformanceCurve::select('product_id')->where('pump_type', $input['tip'])->where('frequency_hz', $input['hz']));
             }
