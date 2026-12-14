@@ -125,6 +125,28 @@ test('insufficient, outside, uncertain and excessive head remain distinct', () =
     }
 });
 
+test('head surplus and shortage are shown in metres, with honest uncertainty and no stale amount', () => {
+    const {memory} = fixture();
+    for (const [changes, label] of [
+        [{margin: 0.716}, 'Хватает · запас +0,7 м'],
+        [{margin: -2.842, status: 'insufficient', graph_status: 'insufficient'}, 'Не хватает 2,8 м'],
+        [{margin: 0}, 'Хватает · запас 0 м'],
+        [{margin: 0.016, uncertain: true}, 'Уточнить · разница +0,016 м'],
+        [{margin: -0.024, uncertain: true}, 'Уточнить · разница −0,024 м'],
+        [{margin: 59.88, excess: true}, 'Большой запас +59,9 м'],
+        [{margin: 0.716, boundary: true}, 'Край графика · запас +0,7 м'],
+        [{margin: 0.716, status: 'outside', graph_status: 'outside'}, 'Точка вне графика'],
+        [{margin: 0.716, evidence_key: null}, 'Не подтверждено'],
+        [{margin: '0.716'}, 'Напора хватает'],
+        [{margin: Infinity}, 'Напора хватает'],
+        [{margin: -1}, 'Напора хватает']
+    ]) {
+        memory.save(42, params, {...result, ...changes});
+        assert.equal(memory.summary(42, href(42), currentEvidence).label, label);
+        assert.equal(memory.summary(42, href(42), {}).label, changes.evidence_key === null ? 'Не подтверждено' : 'Проверить заново');
+    }
+});
+
 test('changed curves, missing evidence and a different frequency cannot show old success', () => {
     const {memory} = fixture();
     memory.save(42, params, result);
@@ -171,7 +193,7 @@ test('a different point or speed cannot inherit the previous positive verdict', 
 
 test('the card displays the compact verdict and removes it after reset', () => {
     const {memory} = fixture();
-    memory.save(42, params, result);
+    memory.save(42, params, {...result, margin: 0.716});
     const events = {}, point = {}, status = {dataset: {}};
     const box = {hidden: true, querySelector: selector => selector === '[data-pump-last-point]' ? point : status};
     const link = {href: href(42), addEventListener() {}};
@@ -187,7 +209,7 @@ test('the card displays the compact verdict and removes it after reset', () => {
     assert.equal(box.hidden, false);
     assert.equal(point.textContent, '100 л/мин · 0,3 бар · ск. 2');
     assert.match(box.title, /Скорость 2/);
-    assert.equal(status.textContent, 'Напора хватает');
+    assert.equal(status.textContent, 'Хватает · запас +0,7 м');
     assert.equal(status.dataset.state, 'passes');
     memory.clear(42);
     events.pageshow();
