@@ -11,6 +11,6 @@
     @else
         <p class="pump-check__description">Задайте нужные расход и напор и сравните насосы по рабочей точке. Для этой модели расчётной кривой пока нет.</p>
     @endif
-    <a class="pump-check__action" href="{{ $pumpProductCheck['url'] }}">{{ $pumpProductCheck['ready'] ? 'Проверить рабочую точку' : ($pumpProductCheck['has_graph'] ? 'Открыть график и подбор' : 'Подобрать по расходу и напору') }}<span aria-hidden="true">→</span></a>
+    <a class="pump-check__action" href="{{ $pumpProductCheck['url'] }}" aria-label="{{ $pumpProductCheck['ready'] ? 'Проверить рабочую точку' : ($pumpProductCheck['has_graph'] ? 'Открыть график и подбор' : 'Подобрать по расходу и напору') }}"><span class="pump-check__action-full">{{ $pumpProductCheck['ready'] ? 'Проверить рабочую точку' : ($pumpProductCheck['has_graph'] ? 'Открыть график и подбор' : 'Подобрать по расходу и напору') }}</span><span class="pump-check__action-mobile" aria-hidden="true">{{ $pumpProductCheck['ready'] ? 'Проверить' : ($pumpProductCheck['has_graph'] ? 'График' : 'Подобрать') }}</span><span class="pump-check__arrow" aria-hidden="true">→</span></a>
     <a class="pump-check__help" href="{{ $pumpProductCheck['help_url'] }}">{{ $pumpProductCheck['help_label'] }} <span aria-hidden="true">↗</span></a>
 </aside>
