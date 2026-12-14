@@ -43,6 +43,49 @@ class CreateKiperCardsCommandTest extends TestCase
         $this->assertSame(['Форма выходного напряжения' => 'Чистая синусоида', 'Мощность, ВА' => '1000', 'Срок службы' => '~ 12лет'], $page['specs']);
     }
 
+    public function test_g_energy_batteries_and_a_wrong_price_link_fixed_by_hand(): void
+    {
+        $image = imagecreatetruecolor(500, 500);
+        imagefilledrectangle($image, 80, 40, 420, 460, imagecolorallocate($image, 90, 200, 60));
+        imagefilledrectangle($image, 0, 0, 500, 30, imagecolorallocate($image, 30, 30, 30));
+        ob_start();
+        imagepng($image);
+        $png = (string) ob_get_clean();
+        Http::fake([
+            'www.kiper.by/upload/*' => Http::response($png, 200, ['Content-Type' => 'image/png']),
+            'www.kiper.by/catalog/g-energy/*' => Http::response(self::PAGE),
+            'www.kiper.by/catalog/ups-smart/ibp-kiper-power-smart-universal-1500-1500va-1000w/' => Http::response(self::PAGE),
+            '*' => Http::response('', 404),
+        ]);
+        Category::query()->firstOrCreate(['slug' => 'istochniki-besperebojnogo-pitaniya'], ['name' => 'ИБП', 'parent_id' => 0, 'is_active' => true]);
+        $supplier = Supplier::query()->create(['code' => 'kiper', 'name' => 'ООО «Кипер Трэйд»', 'is_active' => true]);
+        $offer = fn (string $article, string $name, string $url, float $retail) => SupplierProduct::query()->create([
+            'supplier_id' => $supplier->id, 'supplier_article' => $article, 'supplier_article_normalized' => $article, 'supplier_name' => $name,
+            'source_url' => $url, 'price_byn' => $retail * 0.9, 'in_stock' => true, 'stock_status' => 'in_stock', 'match_status' => 'unmatched',
+            'last_stock_synced_at' => now(), 'last_synced_at' => now(),
+            // Saved before G-energy was a brand of the price: no family in the row.
+            'raw' => ['retail' => $retail, 'family' => '', 'model' => '', 'section' => 'Аккумуляторные батареи промышленные AGM & GEL', 'description' => ''],
+        ]);
+        $offer('7746', 'Аккумуляторная батарея G-energy 12-7', 'https://www.kiper.by/catalog/g-energy/akkumulyatornaya-batareya-g-energy-12-7/', 26.4);
+        $offer('8934', 'Источник бесперебойного питания Kiper Power Smart Universal 1500 (1500VA/1000W)',
+            'https://www.kiper.by/catalog/ups-smart/ibp-kiper-power-smart-universal-1500-1500va-900w/', 636);
+
+        $this->artisan('supplier:kiper-create', ['--apply' => true, '--only' => '7746,8934',
+            '--page' => ['8934=https://www.kiper.by/catalog/ups-smart/ibp-kiper-power-smart-universal-1500-1500va-1000w/']])
+            ->expectsOutputToContain('metric.kiper_create.created=2')
+            ->expectsOutputToContain('metric.kiper_create.errors=0')
+            ->assertSuccessful();
+        $battery = Product::query()->where('sku', 'KIPER-7746')->sole();
+        $this->assertSame(['G-energy', 26.4], [$battery->brand?->name, (float) $battery->price]);
+        $ups = Product::query()->where('sku', 'KIPER-8934')->sole();
+        $this->assertSame('https://www.kiper.by/catalog/ups-smart/ibp-kiper-power-smart-universal-1500-1500va-1000w/', $ups->content_source_url);
+        foreach ([$battery, $ups] as $card) {
+            foreach ((array) $card->images as $path) {
+                @unlink(public_path($path));
+            }
+        }
+    }
+
     public function test_cards_are_made_for_offers_without_a_card_but_never_twice_for_a_model(): void
     {
         $image = imagecreatetruecolor(500, 500);
