@@ -21,7 +21,7 @@ class PumpSelectorController extends Controller
         $product = Product::active()->notArchived()->with('brand')->findOrFail($productId);
         $curve = PumpPerformanceCurve::findOrFail($curveId);
         abort_unless($curve->trustedFor($product, (int) $input['hz']), 404);
-        $evaluation = PumpDutyPoint::evaluate($curve->points, (float) $input['q'], (float) $input['h']);
+        $evaluation = PumpDutyPoint::evaluate($curve->points, (float) $input['q'], (float) $input['h'], $curve->head_uncertainty_m ?? 0);
         $pdf = new Dompdf(['isRemoteEnabled' => false, 'defaultFont' => 'DejaVu Sans']);
         $pdf->loadHtml(view('pages.pump-selector-report', compact('product', 'curve', 'input', 'evaluation'))->render());
         $pdf->setPaper('A4');
@@ -55,15 +55,27 @@ class PumpSelectorController extends Controller
         }
         $q = $input['q'] !== '' && $input['q'] !== null ? PumpDutyPoint::flow((float) $input['q'], $input['qunit']) : null;
         $h = $input['h'] !== '' && $input['h'] !== null ? PumpDutyPoint::head((float) $input['h'], $input['hunit']) : null;
-        $query = Product::active()->notArchived()->whereHas('category', fn ($query) => $query->whereIn('slug', PumpCatalog::SELECTOR_TYPES[$input['tip']][1]));
+        $hasCurves = Schema::hasTable('pump_performance_curves');
+        $reviewedIds = $hasCurves ? PumpPerformanceCurve::select('product_id')->where('pump_type', $input['tip'])->where('frequency_hz', $input['hz'])->where('source_kind', 'manufacturer') : null;
+        // Reviewed In-Line models can live in legacy circulation categories. Keep their URLs intact.
+        $query = Product::active()->notArchived()->whereHas('category')->where(function ($query) use ($input, $reviewedIds) {
+            $query->whereHas('category', fn ($category) => $category->whereIn('slug', PumpCatalog::SELECTOR_TYPES[$input['tip']][1]));
+            if ($reviewedIds) {
+                $query->orWhereIn('products.id', $reviewedIds);
+            }
+        });
         if ($input['brand']) {
             $query->whereHas('brand', fn ($query) => $query->where('name', $input['brand']));
         }
         // Bounded catalogue read. No supplier/private price fields are sent to the browser.
+        if ($hasCurves) {
+            // Do not lose reviewed models behind the bounded catalogue's first 600 IDs.
+            $query->orderByDesc(PumpPerformanceCurve::selectRaw('COUNT(*)')->whereColumn('product_id', 'products.id')->where('frequency_hz', $input['hz']));
+        }
         $products = $query->withSupplierChannels()->with(['category', 'brand', 'allAttributeValues.attribute', 'allAttributeValues.option', 'supplier.latestChannelTransition'])->orderBy('id')->limit(601)->get();
         $limited = $products->count() > 600;
         $products = $products->take(600);
-        $curves = Schema::hasTable('pump_performance_curves')
+        $curves = $hasCurves
             ? PumpPerformanceCurve::whereIn('product_id', $products->modelKeys())->orderBy('id')->get()->groupBy('product_id') : collect();
         $candidates = [];
         foreach ($products as $product) {
@@ -87,9 +99,9 @@ class PumpSelectorController extends Controller
                     || ($input['power_max'] !== '' && $input['power_max'] !== null && (! isset($installation['power_kw']) || $installation['power_kw'] > $input['power_max']))) {
                     continue;
                 }
-                $evaluation = PumpDutyPoint::evaluate($q !== null && $h !== null ? $curve?->points : null, $q ?? 0, $h ?? 0);
+                $evaluation = PumpDutyPoint::evaluate($q !== null && $h !== null ? $curve?->points : null, $q ?? 0, $h ?? 0, $curve?->head_uncertainty_m ?? 0);
                 $statusLabel = $evaluation['status'] === 'unknown'
-                    ? ($curve ? 'Введите расход и напор' : ($materials['graph'] ? 'График есть · расчёт не подключён' : 'Нет числовых данных Q–H'))
+                    ? ($evaluation['uncertain'] ? 'В пределах точности графика · проверить' : ($curve ? 'Введите расход и напор' : ($materials['graph'] ? 'График есть · расчёт не подключён' : 'Нет числовых данных Q–H')))
                     : PumpDutyPoint::LABELS[$evaluation['status']];
                 $candidates[] = [
                     'id' => $product->id.'-'.($curve?->id ?? 'none'), 'product_id' => $product->id,
@@ -103,7 +115,7 @@ class PumpSelectorController extends Controller
                     'available' => $product->publicAvailabilityStatus() === Product::AVAILABILITY_IN_STOCK,
                     'version' => $curve?->version, 'hz' => $curve?->frequency_hz, 'rpm' => $curve?->speed_rpm,
                     'impeller' => $curve?->impeller_mm, 'points' => $curve?->points ?? [],
-                    'source' => $curve ? ['url' => $curve->source_url, 'revision' => $curve->source_revision, 'page' => $curve->source_page, 'synthetic' => $curve->source_kind === 'synthetic'] : null,
+                    'source' => $curve ? ['url' => $curve->source_url, 'revision' => $curve->source_revision, 'page' => $curve->source_page, 'synthetic' => $curve->source_kind === 'synthetic', 'digitization' => $curve->digitization] : null,
                     'documents' => $curve?->publicDocuments() ?? [], 'installation' => $installation,
                     'catalog_materials' => $materials, 'status_label' => $statusLabel,
                     ...$evaluation,
@@ -111,7 +123,7 @@ class PumpSelectorController extends Controller
             }
         }
         usort($candidates, function ($a, $b) use ($input) {
-            $rank = fn ($row) => [array_search($row['status'], ['passes', 'insufficient', 'outside', 'unknown']), $row['excess'] ? 1 : 0, abs($row['margin'] ?? INF), $row['id']];
+            $rank = fn ($row) => [$row['uncertain'] ? 1 : ['passes' => 0, 'insufficient' => 2, 'outside' => 3, 'unknown' => 4][$row['status']], empty($row['points']) ? 1 : 0, $row['excess'] ? 1 : 0, abs($row['margin'] ?? INF), $row['id']];
 
             return match ($input['sort']) {
                 'price' => [$a['price'] ?? INF, $rank($a)] <=> [$b['price'] ?? INF, $rank($b)],

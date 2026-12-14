@@ -9,7 +9,7 @@ class PumpPerformanceCurve extends Model
 {
     protected $guarded = ['id'];
 
-    protected $casts = ['points' => 'array', 'documents' => 'array', 'installation' => 'array', 'verified_at' => 'datetime'];
+    protected $casts = ['points' => 'array', 'documents' => 'array', 'installation' => 'array', 'digitization' => 'array', 'head_uncertainty_m' => 'float', 'verified_at' => 'datetime'];
 
     /** A rename / changed SKU invalidates the attestation until reviewed. */
     public static function identity(Product $product): string

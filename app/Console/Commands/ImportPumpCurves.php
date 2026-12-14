@@ -32,6 +32,14 @@ class ImportPumpCurves extends Command
                     'points' => 'required|array|min:2|max:500', 'source_url' => 'required|url:https|max:2048',
                     'source_revision' => 'required|string|max:255', 'source_page' => 'required|string|max:255',
                     'source_kind' => ['required', Rule::in(['manufacturer'])],
+                    'expected_product_name' => 'sometimes|required|string|max:500',
+                    'pump_type' => ['sometimes', Rule::in(['monoblock', 'multistage'])],
+                    'head_uncertainty_m' => 'required_with:digitization|numeric|gt:0|max:20',
+                    'digitization' => 'sometimes|array:manufacturer_article,source_sha256,method,note',
+                    'digitization.manufacturer_article' => 'required_with:digitization|string|max:100',
+                    'digitization.source_sha256' => ['required_with:digitization', 'regex:/^[a-f0-9]{64}$/'],
+                    'digitization.method' => ['required_with:digitization', Rule::in(['graph_digitization'])],
+                    'digitization.note' => 'required_with:digitization|string|max:1500',
                     'documents' => 'sometimes|array|max:30', 'documents.*.title' => 'required|string|max:255',
                     'documents.*.url' => 'required|url:https|max:2048', 'documents.*.redistributable' => 'required|accepted',
                     'documents.*.rights' => 'required|string|max:500',
@@ -46,8 +54,19 @@ class ImportPumpCurves extends Command
                 if ($product->sku !== $data['sku'] || $product->brand?->name !== $data['brand'] || ! PumpDutyPoint::valid($data['points'])) {
                     throw new \RuntimeException('Exact brand / SKU mismatch or invalid paired points for product '.$product->id);
                 }
+                if (isset($data['expected_product_name']) && $product->name !== $data['expected_product_name']) {
+                    throw new \RuntimeException('Product execution changed; review required for '.$product->sku);
+                }
+                if (isset($data['digitization'])) {
+                    $article = preg_quote($data['digitization']['manufacturer_article'], '~');
+                    $drawings = json_encode($product->drawings ?? [], JSON_UNESCAPED_SLASHES);
+                    if (! preg_match('~grafik-'.$article.'[-.]~', $drawings)) {
+                        throw new \RuntimeException('Manufacturer article is not matched to existing product graph for '.$product->sku);
+                    }
+                }
                 $data['article'] = $data['sku'];
-                unset($data['sku']);
+                unset($data['sku'], $data['expected_product_name']);
+                $data['impeller_mm'] ??= null;
                 $data['identity_hash'] = PumpPerformanceCurve::identity($product);
                 $data['verified_at'] = now();
                 $records[] = $data;
@@ -60,6 +79,8 @@ class ImportPumpCurves extends Command
                 });
             }
             $this->info(count($records).' validated curve(s). '.($this->option('apply') ? 'Applied.' : 'Dry run; nothing written.'));
+            $this->line('curves_validated='.count($records));
+            $this->line('curves_applied='.($this->option('apply') ? count($records) : 0));
 
             return self::SUCCESS;
         } catch (\Throwable $e) {

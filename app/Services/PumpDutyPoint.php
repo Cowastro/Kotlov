@@ -17,9 +17,10 @@ final class PumpDutyPoint
         return $unit === 'bar' ? $value * 100000 / (1000 * 9.80665) : $value;
     }
 
-    public static function evaluate(?array $points, float $q, float $required): array
+    public static function evaluate(?array $points, float $q, float $required, float $uncertainty = 0): array
     {
-        $result = ['status' => 'unknown', 'head' => null, 'margin' => null, 'boundary' => false, 'excess' => false];
+        $uncertainty = max(0, $uncertainty);
+        $result = ['status' => 'unknown', 'head' => null, 'margin' => null, 'boundary' => false, 'excess' => false, 'uncertainty' => $uncertainty, 'uncertain' => false];
         if (! self::valid($points)) {
             return $result;
         }
@@ -34,7 +35,9 @@ final class PumpDutyPoint
                 $h = $y + ($point[1] - $y) * ($q - $x) / ($point[0] - $x);
                 $margin = $h - $required;
 
-                return ['status' => $margin >= -0.000001 ? 'passes' : 'insufficient', 'head' => round($h, 3), 'margin' => round($margin, 3), 'boundary' => min($q - $first, $last - $q) <= ($last - $first) * .05, 'excess' => $margin > max(10, $required * .25)];
+                $uncertain = $uncertainty > 0 && abs($margin) <= $uncertainty + .000001;
+
+                return ['status' => $uncertain ? 'unknown' : ($margin >= -0.000001 ? 'passes' : 'insufficient'), 'head' => round($h, 3), 'margin' => round($margin, 3), 'boundary' => min($q - $first, $last - $q) <= ($last - $first) * .05, 'excess' => $margin > max(10, $required * .25), 'uncertainty' => $uncertainty, 'uncertain' => $uncertain];
             }
         }
 

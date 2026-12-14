@@ -224,9 +224,12 @@ jobs:
                 fi
                 ;;
               diagnose-error-kinds)
-                test -f storage/logs/laravel.log
+                application_log="$(ls -t storage/logs/laravel*.log 2>/dev/null | awk 'NR == 1 {print}')"
+                test -f "$application_log"
                 # Last 200 log lines, kept in a variable: only counts and a line number are printed.
-                recent_log="$(awk '{line[NR % 200] = $0} END {for (i = NR - 199; i <= NR; i++) if (i > 0) print line[i % 200]}' storage/logs/laravel.log)"
+                recent_log="$(awk '{line[NR % 200] = $0} END {for (i = NR - 199; i <= NR; i++) if (i > 0) print line[i % 200]}' "$application_log")"
+                error_source="$(grep -oE '/app/[A-Za-z0-9_/]+\.php:[0-9]+' <<< "$recent_log" | awk 'NR == 1 {print}' || true)"
+                echo "error_source=${error_source:-none}"
                 echo "parse_errors=$(grep -Eic 'ParseError|syntax error|unexpected token' <<< "$recent_log" || true)"
                 echo "view_errors=$(grep -Eic 'ViewException|chimney-selector' <<< "$recent_log" || true)"
                 echo "type_errors=$(grep -Eic 'TypeError|ArgumentCountError' <<< "$recent_log" || true)"
@@ -361,6 +364,7 @@ jobs:
           echo "warning_lines=$(grep -Eic 'warning|warn' "$detail_log" || true)"
           echo "detail_log=$detail_log"
           if [[ "$TASK" == "diagnose-error-kinds" ]]; then
+            grep -E '^error_source=(none|/app/[A-Za-z0-9_/]+\.php:[0-9]+)$' "$detail_log" || true
             grep -E '^(parse_errors|view_errors|type_errors|memory_errors|undefined_errors|database_errors|parse_line|unexpected_end|unclosed_delimiter|unexpected_identifier|unexpected_closer|unexpected_separator|unexpected_blade_end)=[0-9]*$' "$detail_log" || true
           fi
           if [[ "$TASK" == "deploy-safe" && "$status" -ne 0 ]]; then
@@ -1358,6 +1362,9 @@ jobs:
             echo "safe_kotlov_sbg_alignment_metrics_begin"
             grep -E '^metric\.[a-z_]+=[a-z_0-9-]+$' "$detail_log" || true
             echo "safe_kotlov_sbg_alignment_metrics_end"
+          fi
+          if [[ "${ARTISAN_ARGV[0]:-}" == "pumps:import-curves" ]]; then
+            grep -E '^curves_(validated|applied)=[0-9]+$' "$detail_log" || true
           fi
           if [[ "${ARTISAN_ARGV[0]:-}" == "pumps:selector-release" ]]; then
             echo "safe_pump_selector_release_begin"
