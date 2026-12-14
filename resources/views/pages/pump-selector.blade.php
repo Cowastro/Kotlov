@@ -30,6 +30,7 @@
             <label>Наличие<select name="availability"><option value="">Любое</option><option value="stock" @selected($input['availability']==='stock')>Подтверждено в наличии</option></select></label>
             <label>Сортировка<select name="sort"><option value="duty" @selected($input['sort']==='duty')>По рабочей точке</option><option value="price" @selected($input['sort']==='price')>По цене</option><option value="stock" @selected($input['sort']==='stock')>Сначала в наличии</option></select></label>
         </div></details>
+        <input type="hidden" name="include_imp" value="0"><label class="duty-brand-toggle"><input type="checkbox" name="include_imp" value="1" @checked($input['include_imp'])> Показывать IMP PUMPS</label>
         <details @if(collect(['orientation','inlet','outlet'])->contains(fn($key)=>!empty($input[$key]))) open @endif><summary>Дополнительные присоединения</summary>
             <label>Ориентация<select name="orientation"><option value="">Любая</option><option value="horizontal" @selected($input['orientation']==='horizontal')>Горизонтальная</option><option value="vertical" @selected($input['orientation']==='vertical')>Вертикальная</option></select></label>
             <div class="duty-pair"><label>Вход (например DN50)<input name="inlet" value="{{ $input['inlet'] }}"></label><label>Выход (DN32)<input name="outlet" value="{{ $input['outlet'] }}"></label></div>

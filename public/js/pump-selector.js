@@ -6,6 +6,9 @@
     const mobile = matchMedia('(max-width: 700px)');
     if (mobile.matches) filterPanel.open = false;
     mobile.addEventListener('change', event => { filterPanel.open = !event.matches; });
+    root.querySelector('[name=brand]').addEventListener('change', event => {
+        if (event.target.value === 'IMP PUMPS') root.querySelector('[type=checkbox][name=include_imp]').checked = true;
+    });
     const find = name => root.querySelector(`[data-duty-${name}]`);
     const node = (tag, text, parent, attrs = {}) => {
         const el = document.createElement(tag); el.textContent = text;

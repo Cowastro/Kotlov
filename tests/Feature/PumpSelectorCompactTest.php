@@ -123,4 +123,23 @@ class PumpSelectorCompactTest extends TestCase
         $this->get('/tools/pump-selector?tip=circulation&q=6&h=3')->assertOk()->assertViewHas('total', 0);
         $this->get('/tools/pump-selector?tip=monoblock&q=6&h=3')->assertOk()->assertViewHas('total', 1);
     }
+
+    public function test_imp_visibility_toggle_does_not_break_explicit_brand_or_saved_variant_links(): void
+    {
+        $product = $this->product('SYNTHETIC-IMP');
+        $product->brand->update(['name' => 'IMP PUMPS']);
+        $graph = $this->graph($product, [3.3]);
+        $this->get('/tools/pump-selector?tip=circulation&q=6&h=3')->assertOk()->assertViewHas('total', 0);
+        $this->get('/tools/pump-selector?tip=circulation&q=6&h=3&include_imp=1')->assertOk()->assertViewHas('total', 1);
+        $this->get('/tools/pump-selector?tip=circulation&q=6&h=3&brand=IMP%20PUMPS')->assertOk()->assertViewHas('total', 1);
+        $id = $product->id.'-g'.$graph->id.'-0';
+        $this->get('/tools/pump-selector?tip=circulation&q=6&h=3&selected='.$id)->assertOk()->assertViewHas('total', 1);
+        $otherBrand = Brand::create(['name' => 'OTHER SYNTHETIC', 'slug' => 'other-synthetic']);
+        $other = $this->product('OTHER-SAVED-LINK');
+        $other->update(['brand_id' => $otherBrand->id]);
+        $other->unsetRelation('brand');
+        $otherGraph = $this->graph($other, [3.4]);
+        $otherId = $other->id.'-g'.$otherGraph->id.'-0';
+        $this->get('/tools/pump-selector?tip=circulation&q=6&h=3&selected='.$otherId)->assertOk()->assertViewHas('total', 1);
+    }
 }

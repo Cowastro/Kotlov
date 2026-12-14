@@ -45,7 +45,9 @@ class PumpSelectorController extends Controller
 
     private function input(Request $request): array
     {
-        $input = array_replace(['tip' => 'multistage', 'mode' => 'direct', 'q' => '', 'h' => '', 'qunit' => 'm3h', 'hunit' => 'm', 'hz' => 50, 'brand' => '', 'voltage' => '', 'orientation' => '', 'inlet' => '', 'outlet' => '', 'connection' => '', 'power_min' => '', 'power_max' => '', 'purpose' => '', 'execution' => '', 'length' => '', 'dn' => '', 'material' => '', 'control' => '', 'hydraulic' => 'all', 'reserve_max' => '', 'availability' => '', 'sort' => 'duty', 'selected' => '', 'run' => false, 'page' => 1], $request->validate([
+        $selectedImp = is_string($selection = $request->input('selected')) && preg_match('/^(\d+)-(?:\d+|g\d+-\d+|none)$/', $selection, $selectedProduct)
+            && Product::whereKey($selectedProduct[1])->whereHas('brand', fn ($brand) => $brand->where('name', 'IMP PUMPS'))->exists();
+        $input = array_replace(['tip' => 'multistage', 'mode' => 'direct', 'q' => '', 'h' => '', 'qunit' => 'm3h', 'hunit' => 'm', 'hz' => 50, 'brand' => '', 'voltage' => '', 'orientation' => '', 'inlet' => '', 'outlet' => '', 'connection' => '', 'power_min' => '', 'power_max' => '', 'purpose' => '', 'execution' => '', 'length' => '', 'dn' => '', 'material' => '', 'control' => '', 'hydraulic' => 'all', 'reserve_max' => '', 'availability' => '', 'include_imp' => $request->input('tip', 'multistage') !== 'circulation' || $request->input('brand') === 'IMP PUMPS' || $selectedImp, 'sort' => 'duty', 'selected' => '', 'run' => false, 'page' => 1], $request->validate([
             'tip' => ['sometimes', Rule::in(array_keys(PumpCatalog::SELECTOR_TYPES))],
             'mode' => ['sometimes', Rule::in(['direct', 'calculate'])],
             'q' => 'nullable|numeric|gt:0|max:100000', 'h' => 'nullable|numeric|gt:0|max:10000',
@@ -58,7 +60,7 @@ class PumpSelectorController extends Controller
             'purpose' => 'nullable|string|max:100', 'execution' => 'nullable|string|max:100', 'material' => 'nullable|string|max:100', 'control' => 'nullable|string|max:100',
             'length' => 'nullable|numeric|gt:0|max:10000', 'dn' => 'nullable|numeric|gt:0|max:10000',
             'hydraulic' => ['sometimes', Rule::in(['all', 'passes', 'verified'])], 'reserve_max' => 'nullable|numeric|min:0|max:10000',
-            'availability' => ['nullable', Rule::in(['stock'])],
+            'availability' => ['nullable', Rule::in(['stock'])], 'include_imp' => 'sometimes|boolean',
             'power_min' => 'nullable|numeric|min:0|max:100000', 'power_max' => ['nullable', 'numeric', 'min:0', 'max:100000', Rule::when(is_numeric($request->input('power_min')), 'gte:power_min')],
             'selected' => 'nullable|string|max:40', 'run' => 'sometimes|boolean', 'page' => 'sometimes|integer|min:1|max:100000',
         ]));

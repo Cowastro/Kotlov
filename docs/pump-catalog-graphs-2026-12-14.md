@@ -81,6 +81,8 @@ Duty sorting now compares reasonable mathematical passes before oversized passes
 
 Visible filters use only stated product specs, relevant structured attribute values or the exact variant's installation data: purpose, execution, mounting length (mm), DN, connection, casing material, control, power range, brand and supply. Conflicting/unknown technical values do not satisfy a filter. Additional controls select mathematical passes or reviewed passports, limit nonnegative head reserve in metres, or require confirmed stock. Arbitrary percentage matching and allowance bands are not introduced. Existing orientation/inlet/outlet/units URLs remain supported.
 
+An explicit “Показывать IMP PUMPS” toggle is available. It defaults off for circulation and on for other pump types. Choosing the IMP brand or opening an old exact IMP variant URL keeps that model visible; a saved link to another brand does not enable IMP. All retail prices and public availability continue to come from the same product resolvers.
+
 ## Validation
 
 - Synthetic image tests exclude both dashed extensions and reject wrong units, inconsistent OCR ticks and wrong SHA.

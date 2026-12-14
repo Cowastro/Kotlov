@@ -16,3 +16,5 @@
 .duty h2{line-height:1.35}.duty-input label{line-height:1.35}.duty-primary{font-size:13px;line-height:18px}.duty-reset{line-height:1.5}.duty-input summary{line-height:1.5}.duty-select{line-height:1.4}
 @media(min-width:701px){.duty-input .duty-filter-grid label{margin-bottom:4px}.duty-input .duty-filter-grid select,.duty-input .duty-filter-grid input{height:32px;margin-top:3px}.duty-input .duty-filter-grid{gap:0 10px}}
 .duty-fit.is-muted{background:#f0f2f4;color:#69737c}
+
+.duty-input .duty-brand-toggle{display:flex;align-items:center;gap:7px;font-size:12px;margin:6px 0 12px}.duty-input .duty-brand-toggle input[type=checkbox]{display:inline-block;width:15px;height:15px;padding:0;margin:0;accent-color:var(--accent);flex:none}

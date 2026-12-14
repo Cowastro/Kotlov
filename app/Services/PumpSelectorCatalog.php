@@ -38,6 +38,9 @@ final class PumpSelectorCatalog
             }
         });
         $brands = Brand::whereIn('id', (clone $query)->select('products.brand_id'))->orderBy('name')->pluck('name')->all();
+        if (! ($input['include_imp'] ?? true)) {
+            $query->where(fn ($query) => $query->whereDoesntHave('brand')->orWhereHas('brand', fn ($brand) => $brand->where('name', '!=', 'IMP PUMPS')));
+        }
         if ($input['brand']) {
             $query->whereHas('brand', fn ($brand) => $brand->where('name', $input['brand']));
         }
