@@ -61,6 +61,11 @@ class ContactRequestsTable
                     ->searchable()
                     ->toggleable(),
 
+                ViewColumn::make('related_orders')
+                    ->label('Заказы клиента')
+                    ->view('filament.contact-requests.orders-list-column')
+                    ->disabledClick(),
+
                 TextColumn::make('city')
                     ->label('Город')
                     ->placeholder('—')

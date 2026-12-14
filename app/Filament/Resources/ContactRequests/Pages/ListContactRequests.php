@@ -23,6 +23,18 @@ class ListContactRequests extends ListRecords
     #[Locked]
     public string $columnsLayoutVersion = 'compact-v1';
 
+    protected ?array $relatedOrdersCache = null;
+
+    public function relatedOrdersFor(ContactRequest $record): array
+    {
+        if ($this->relatedOrdersCache === null) {
+            $page = $this->getTableRecords();
+            $records = $page instanceof \Illuminate\Support\Collection ? $page : $page->getCollection();
+            $this->relatedOrdersCache = app(\App\Services\Crm\ContactRequestContext::class)->ordersForPage($records, auth()->user());
+        }
+        return $this->relatedOrdersCache[$record->id] ?? ['orders' => [], 'orders_more' => false];
+    }
+
     public function mount(): void
     {
         $this->columnsLayoutVersion = 'compact-v3';
