@@ -31,9 +31,7 @@
                 <p class="installer-choice-card__meta">{{ $installer->city ?: $installerCity->name }}</p>
             </div>
             <div class="installer-choice-card__actions">
-                <a class="tf-btn installer-choice-card__profile" href="{{ route('installer-placements.profile', ['placement' => $placement->id, 'product' => $product->id]) }}"
-                    target="_blank" rel="noopener">Профиль</a>
-                <button type="button" class="tf-btn animate-btn" data-bs-toggle="modal" data-bs-target="#installerRequest"
+                <button type="button" class="tf-btn animate-btn w-100" data-bs-toggle="modal" data-bs-target="#installerRequest"
                     data-installer-request-open data-placement-id="{{ $placement->id }}" data-installer-name="{{ $installerName }}">
                     Заказать обратный звонок
                 </button>
@@ -57,8 +55,6 @@
     .installer-choice-card__actions { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: 8px; }
     .installer-choice-card__actions .tf-btn { flex: 1 1 160px; justify-content: center; height: auto; min-height: 44px; padding-block: 10px; white-space: normal; text-align: center; }
     #installerRequest .modal-heading { padding-right: 44px; }
-    .installer-choice-card__actions .installer-choice-card__profile { border: 1px solid #101010; background: #fff; color: #101010; }
-    .installer-choice-card__actions .installer-choice-card__profile:hover { background: #101010; color: #fff; }
     .installer-choice-note { margin: 10px 0 0; color: #696E73; font-size: 13px; line-height: 1.45; }
     .installer-request-target { margin-bottom: 16px; padding: 12px 14px; border-left: 3px solid #DC4646; border-radius: 10px; background: #f7f7f7; font-size: 14px; line-height: 1.45; }
 </style>

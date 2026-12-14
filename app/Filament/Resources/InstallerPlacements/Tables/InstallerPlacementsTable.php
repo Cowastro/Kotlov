@@ -17,7 +17,6 @@ class InstallerPlacementsTable
         return $table
             ->modifyQueryUsing(fn (Builder $query) => $query->with(['installerProfile', 'city', 'category'])->withCount([
                 'events as impressions_count' => fn (Builder $q) => $q->where('event', InstallerPlacement::EVENT_IMPRESSION),
-                'events as profile_clicks_count' => fn (Builder $q) => $q->where('event', InstallerPlacement::EVENT_PROFILE),
                 'events as requests_count' => fn (Builder $q) => $q->where('event', InstallerPlacement::EVENT_REQUEST),
             ]))
             ->columns([
@@ -31,7 +30,6 @@ class InstallerPlacementsTable
                 TextColumn::make('starts_at')->label('С')->dateTime('d.m.Y')->placeholder('—'),
                 TextColumn::make('ends_at')->label('По')->dateTime('d.m.Y')->placeholder('—'),
                 TextColumn::make('impressions_count')->label('Показы блока')->numeric(),
-                TextColumn::make('profile_clicks_count')->label('Переходы в профиль')->numeric(),
                 TextColumn::make('requests_count')->label('Заявки на звонок')->numeric(),
             ])
             ->filters([

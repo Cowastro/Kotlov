@@ -62,10 +62,9 @@ class ProductInstallerBlockTest extends TestCase
             ->assertDontSee('Выбрать монтажника')
             ->assertSee('УП «МИСТЕРС»')
             ->assertDontSee('tel:+375440000000', false)
-            ->assertSee('Профиль')
+            ->assertDontSee('installer-placements/'.$this->placement->id.'/profile', false)
             ->assertSee('Заказать обратный звонок')
             ->assertSee('Монтажник перезвонит и уточнит стоимость и состав работ')
-            ->assertSee(route('installer-placements.profile', ['placement' => $this->placement->id, 'product' => $this->boiler->id]), false)
             ->assertDontSee('Реклама</span>', false)
             ->assertDontSee('подключение газа')
             ->assertDontSee('первый пуск');
@@ -182,7 +181,7 @@ class ProductInstallerBlockTest extends TestCase
         $this->actingAs($admin)->get('/admin/install-requests/'.$request->id)->assertOk()
             ->assertSee('GAS-24')->assertSee('Отправлено: 1');
         $this->actingAs($admin)->get('/admin/installer-placements')->assertOk()
-            ->assertSee('Заявки')->assertSee('Переходы в профиль');
+            ->assertSee('Заявки на звонок')->assertSee('Показы блока');
     }
 
     public function test_one_submission_makes_one_request(): void
