@@ -28,6 +28,7 @@ class CreateKiperCardsCommand extends Command
     protected $signature = 'supplier:kiper-create
         {--only= : Comma-separated Kiper articles}
         {--limit=0 : At most this many cards}
+        {--page=* : ARTICLE=URL — the item page on kiper.by when the price links a wrong one}
         {--apply : Create, link and fill the cards}';
 
     protected $description = 'Create cards for Kiper batteries and UPS with the photos and specs of kiper.by';
@@ -35,7 +36,7 @@ class CreateKiperCardsCommand extends Command
     public const CATEGORY_SLUG = 'istochniki-besperebojnogo-pitaniya';
 
     /** Brand family of the price => brand name of the card. */
-    private const BRANDS = ['security_power' => 'Security Power', 'csb' => 'CSB', 'kiper' => 'Kiper', 'trojan' => 'Trojan', 'yuasa' => 'Yuasa'];
+    private const BRANDS = ['g_energy' => 'G-energy', 'security_power' => 'Security Power', 'csb' => 'CSB', 'kiper' => 'Kiper', 'trojan' => 'Trojan', 'yuasa' => 'Yuasa'];
 
     public function handle(KiperCatalog $catalog, ProductSourceEnricher $enricher, SyncKiperCommand $sync): int
     {
@@ -56,6 +57,13 @@ class CreateKiperCardsCommand extends Command
             }
         }
         $only = array_filter(array_map('trim', explode(',', (string) $this->option('only'))));
+        $pages = [];
+        foreach ((array) $this->option('page') as $pair) {
+            [$code, $url] = array_pad(explode('=', (string) $pair, 2), 2, '');
+            if (preg_match('/^\d+$/', $code) === 1 && str_starts_with($url, 'https://www.kiper.by/catalog/')) {
+                $pages[$code] = $url;
+            }
+        }
         $offers = SupplierProduct::query()->where('supplier_id', $supplier->id)->whereNull('product_id')
             ->where('stock_status', '!=', 'out_of_stock')
             ->when($only !== [], fn ($q) => $q->whereIn('supplier_article_normalized', $only))
@@ -67,8 +75,10 @@ class CreateKiperCardsCommand extends Command
         foreach ($offers as $offer) {
             $raw = (array) $offer->raw;
             $article = (string) $offer->supplier_article;
-            $family = (string) ($raw['family'] ?? $sync->family((string) $offer->supplier_name));
-            $model = (string) ($raw['model'] ?? $sync->modelKey((string) $offer->supplier_name));
+            // The family and model of the current rules (an offer saved before a brand was added has none).
+            $family = $sync->family((string) $offer->supplier_name);
+            $model = $sync->modelKey((string) $offer->supplier_name);
+            $url = $pages[$article] ?? (string) $offer->source_url;
             if ($model !== '' && isset($existing[$family.'|'.$model])) {
                 $stats['card_exists']++;
                 $this->line(sprintf('audit.kiper_create.card_exists=%s:%d', $article, $existing[$family.'|'.$model]));
@@ -87,7 +97,7 @@ class CreateKiperCardsCommand extends Command
 
                 continue;
             }
-            if (! str_starts_with((string) $offer->source_url, 'https://www.kiper.by/catalog/')) {
+            if (! str_starts_with($url, 'https://www.kiper.by/catalog/')) {
                 $stats['no_page']++;
                 $this->line('audit.kiper_create.no_page='.$article);
 
@@ -99,14 +109,14 @@ class CreateKiperCardsCommand extends Command
                 continue;
             }
             try {
-                $page = $catalog->page((string) $offer->source_url);
-                $product = $this->createCard($offer, (int) $categoryId, $this->brandId(self::BRANDS[$family]), $page);
+                $page = $catalog->page($url);
+                $product = $this->createCard($offer, (int) $categoryId, $this->brandId(self::BRANDS[$family]), $page, $url);
                 if ($model !== '') {
                     $existing[$family.'|'.$model] = (int) $product->id;
                 }
                 $stats['created']++;
                 $specs = collect($page['specs'])->map(fn ($v, $k) => ['key' => (string) $k, 'value' => (string) $v])->values()->all();
-                $enricher->enrichFromParsed($product, (string) $offer->source_url, [
+                $enricher->enrichFromParsed($product, $url, [
                     'images' => [],
                     'specs' => $specs,
                     'description' => trim($product->name.". \n".$page['description']),
@@ -134,7 +144,7 @@ class CreateKiperCardsCommand extends Command
     }
 
     /** @param array{title:string,images:list<string>,preview:string,description:string,specs:array<string,string>} $page */
-    private function createCard(SupplierProduct $offer, int $categoryId, int $brandId, array $page): Product
+    private function createCard(SupplierProduct $offer, int $categoryId, int $brandId, array $page, string $url): Product
     {
         $raw = (array) $offer->raw;
         $title = trim((string) $offer->supplier_name);
@@ -160,7 +170,7 @@ class CreateKiperCardsCommand extends Command
             'is_new' => true,
             'requires_price_confirmation' => false,
             'availability_status' => Product::AVAILABILITY_CHECK,
-            'content_source_url' => (string) $offer->source_url,
+            'content_source_url' => $url,
             'meta_title' => Str::limit($title, 60, '').' купить в %city%',
             'meta_description' => Str::limit($title.' — цена, наличие и доставка по Беларуси.', 175, ''),
         ]);
