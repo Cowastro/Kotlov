@@ -13,8 +13,8 @@ use Illuminate\Support\Facades\DB;
  * (empty or not above its BYN purchase price) its market price (raw.market_price) is used instead, as in
  * SyncChistyBeregCommand::retailPrice; with neither the offer is left out.
  *
- * The import never clears requires_price_confirmation. A card without the hold gets the minimum; a held card keeps
- * its price and its hold, and the minimum is recorded as an open ProductRetailProposal for a manager.
+ * A current matched offer with positive stock and a sane recommended retail takes precedence over stale/preorder
+ * prices and clears the price hold. Without that evidence the hold and manager proposal workflow remain intact.
  * A card priced by 1C (onec_retail_byn) or on sale now is not touched: its price is not the suppliers' to set.
  *
  * Used by the Чистый берег import; the other syncs (АТМОС, БЛК7, Акватеплосервис…) can move to it later.
@@ -32,10 +32,35 @@ final class SupplierRetailPrice
      */
     public function candidate(Product $product): ?array
     {
+        if ($verified = $this->confirmedStockCandidate($product)) {
+            return $verified;
+        }
         $best = null;
         foreach ($product->operationalSupplierProducts() as $offer) {
             $price = $this->offerRetail($offer);
             if ($price === null || ($best !== null && $price['price'] >= $best['price'] - 0.005)) {
+                continue;
+            }
+            $best = $price + ['supplier_id' => (int) $offer->supplier_id, 'supplier_product_id' => (int) $offer->id];
+        }
+
+        return $best;
+    }
+
+    /** A fresh price and quantity must belong to the same matched supplier row. */
+    private function confirmedStockCandidate(Product $product): ?array
+    {
+        $best = null;
+        foreach ($product->operationalSupplierProducts() as $offer) {
+            if ($offer->match_status !== 'matched' || $offer->match_confidence === 'brand_assignment'
+                || ! $offer->hasFreshPositiveStock() || ! $offer->last_synced_at
+                || $offer->last_synced_at->lt(now()->subHours(SupplierProduct::STALE_AFTER_HOURS))
+                || (float) $offer->price_byn <= 0) {
+                continue;
+            }
+            $price = $this->offerRetail($offer);
+            if ($price === null || $price['basis'] !== 'rrc'
+                || ($best !== null && $price['price'] >= $best['price'] - 0.005)) {
                 continue;
             }
             $best = $price + ['supplier_id' => (int) $offer->supplier_id, 'supplier_product_id' => (int) $offer->id];
@@ -83,6 +108,14 @@ final class SupplierRetailPrice
             return ['action' => 'sale', 'before' => $before, 'candidate' => $candidate];
         }
         $same = abs($before - $candidate['price']) < 0.005;
+        if ($product->requires_price_confirmation && $this->confirmedStockCandidate($product) !== null) {
+            return DB::transaction(function () use ($product, $before, $candidate, $same): array {
+                $product->forceFill(['price' => $candidate['price'], 'requires_price_confirmation' => false])->save();
+                $this->supersede($product);
+
+                return ['action' => $same ? 'unchanged' : 'updated', 'before' => $before, 'candidate' => $candidate];
+            });
+        }
         if ($product->requires_price_confirmation && $same) {
             // Nothing to propose: the suppliers' minimum is the held price itself; a stale proposal is closed.
             $this->supersede($product);
