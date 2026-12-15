@@ -69,7 +69,7 @@ class SyncRnProfiChunksCommand extends Command
 
     public function handle(): int
     {
-        $apply = (bool) $this->option('apply');
+        $apply = (bool) $this->option('apply') && ! $this->option('dry-run');
         if (! $apply && ! $this->option('dry-run')) {
             $this->warn('No --apply passed: running as dry-run.');
         }

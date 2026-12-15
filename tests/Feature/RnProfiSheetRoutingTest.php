@@ -21,7 +21,7 @@ class RnProfiSheetRoutingTest extends TestCase
         Artisan::shouldReceive('output')->once()->andReturn('');
         $command = new SyncRnProfiChunksCommand;
         $command->setLaravel($this->app);
-        $this->assertSame(0, $command->run(new ArrayInput(['--sheet' => [$requested], '--only-linked' => true, '--dry-run' => true, '--reconcile-stale-stock' => true, '--sleep' => 0], $command->getDefinition()), new BufferedOutput));
+        $this->assertSame(0, $command->run(new ArrayInput(['--sheet' => [$requested], '--apply' => true, '--only-linked' => true, '--dry-run' => true, '--reconcile-stale-stock' => true, '--sleep' => 0], $command->getDefinition()), new BufferedOutput));
     }
 
     public static function tabs(): array

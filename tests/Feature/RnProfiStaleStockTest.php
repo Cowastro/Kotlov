@@ -59,6 +59,7 @@ class RnProfiStaleStockTest extends TestCase
     {
         $old=$this->offer('THERMEXМОДЕЛЬHYDRAHM24','12. Котлы THERMEX');
         $canonical=$this->offer('THERMEXHYDRAHM24','12. Котлы THERMEX');
+        $old->product->update(['in_stock'=>true,'stock_qty'=>7,'availability_status'=>Product::AVAILABILITY_IN_STOCK]);
         $oldDate=$old->last_stock_synced_at->toDateTimeString();
         $tables=[];
         DB::listen(function($q)use(&$tables){if(preg_match('/^(update|insert|delete)/i',$q->sql))$tables[]=$q->sql;});
@@ -71,6 +72,9 @@ class RnProfiStaleStockTest extends TestCase
         $this->assertNull($old->delivery_days);
         $this->assertSame($oldDate,$old->last_stock_synced_at->toDateTimeString());
         $this->assertSame('500.00',$old->price_byn);
+        $this->assertFalse($old->product->fresh()->in_stock);
+        $this->assertNull($old->product->fresh()->stock_qty);
+        $this->assertSame(Product::AVAILABILITY_CHECK,$old->product->fresh()->availability_status);
         $this->assertSame('999.00',$old->product->fresh()->price);
         $this->assertSame('not_reconfirmed_in_complete_tab',$old->raw['stock_reconciliation']['reason']);
         $this->assertTrue($canonical->fresh()->in_stock);
