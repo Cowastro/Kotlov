@@ -52,6 +52,14 @@ class InstallerLeadController extends Controller
                 : 'Больше не будем присылать вам заявки. Включить их можно на этой же странице.');
         }
 
+        if ($action === 'outcome') {
+            $outcome = (string) $request->input('outcome');
+
+            return redirect($request->fullUrl())->with('lead_status', $this->taker->recordOutcome($lead, $outcome)
+                ? 'Спасибо, записали: '.mb_strtolower(InstallRequestLead::OUTCOMES[$outcome]).'.'
+                : 'Сначала возьмите заявку.');
+        }
+
         $result = $this->taker->take($lead);
 
         return redirect($request->fullUrl())->with('lead_status', match ($result) {

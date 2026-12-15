@@ -2,6 +2,7 @@
 
 namespace App\Filament\Resources\InstallRequests\Tables;
 
+use App\Models\InstallRequestLead;
 use App\Models\InstallerProfile;
 use App\Support\AdminPhoneLinks;
 use App\Filament\Resources\InstallRequests\Actions\SendToInstallersAction;
@@ -102,6 +103,21 @@ class InstallRequestsTable
                         $state === 'Открыта' => 'info',
                         str_starts_with((string) $state, 'Отправлена') => 'warning',
                         default => 'danger',
+                    })
+                    ->placeholder('-'),
+                // The installer's report after the call (page from the lead e-mail).
+                TextColumn::make('installer_outcome')
+                    ->label('Итог монтажника')
+                    ->state(fn ($record): ?string => $record->leads
+                        ->whereNotNull('outcome')->sortByDesc('outcome_at')->first()?->outcomeLabel()
+                        ?? ($record->leads->whereNotNull('taken_at')->isNotEmpty() ? 'Нет отметки' : null))
+                    ->badge()
+                    ->color(fn (?string $state): string => match ($state) {
+                        InstallRequestLead::OUTCOMES['agreed'] => 'success',
+                        InstallRequestLead::OUTCOMES['contacted'] => 'info',
+                        InstallRequestLead::OUTCOMES['not_reached'] => 'warning',
+                        InstallRequestLead::OUTCOMES['refused'] => 'danger',
+                        default => 'gray',
                     })
                     ->placeholder('-'),
                 TextColumn::make('status')
