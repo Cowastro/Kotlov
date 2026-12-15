@@ -7,7 +7,7 @@
     <meta name="referrer" content="no-referrer">
     <title>Заявка на монтаж №{{ $installRequest->id }} — KOTLOV</title>
     <style>
-        *{box-sizing:border-box}body{margin:0;background:#f5f6f8;color:#101010;font:16px/1.5 Arial,sans-serif}main{max-width:640px;margin:36px auto;padding:0 18px 40px}header{display:flex;justify-content:center;margin-bottom:24px}header img{width:155px;height:auto}.card{background:#fff;border:1px solid #e1e5e9;border-radius:20px;padding:28px;margin-bottom:16px}h1{font-size:26px;line-height:1.25;margin:0 0 8px;letter-spacing:-.4px}h2{font-size:18px;margin:0 0 12px}.muted{color:#696E73;font-size:14px;margin:0 0 20px}dl{display:grid;grid-template-columns:minmax(110px,38%) 1fr;gap:8px 14px;margin:0 0 20px}dt{color:#696E73}dd{margin:0;overflow-wrap:anywhere}.desc{white-space:pre-line;background:#f7f8fa;border-radius:12px;padding:14px;margin:0 0 20px;overflow-wrap:anywhere}button{width:100%;border:0;background:#DC4646;color:#fff;border-radius:12px;font:600 16px/1.3 Arial,sans-serif;padding:15px;cursor:pointer}button:hover{background:#c9353c}button:focus-visible{outline:3px solid #101010;outline-offset:3px}.link-button{background:none;color:#696E73;padding:6px;font:13px Arial,sans-serif;text-decoration:underline;width:auto}.link-button:hover{background:none;color:#DC4646}.notice{background:#ecf8f0;border:1px solid #bde1ca;color:#21653b;padding:14px;border-radius:12px;margin-bottom:16px}.closed{background:#fff6e5;border:1px solid #f0d9a8;color:#7a5410;padding:14px;border-radius:12px;margin:0 0 4px}.contacts{border-color:#bde1ca;background:#f6fcf8}.contacts a{color:#101010;font-weight:600}.slots{font-size:14px;color:#696E73;margin:12px 0 0;text-align:center}.footer{text-align:center;font-size:13px;color:#696E73}@media(max-width:480px){main{margin-top:20px;padding-inline:14px}.card{padding:22px 18px;border-radius:16px}h1{font-size:23px}dl{grid-template-columns:1fr;gap:2px}dd{margin-bottom:8px}}
+        *{box-sizing:border-box}body{margin:0;background:#f5f6f8;color:#101010;font:16px/1.5 Arial,sans-serif}main{max-width:640px;margin:36px auto;padding:0 18px 40px}header{display:flex;justify-content:center;margin-bottom:24px}header img{width:155px;height:auto}.card{background:#fff;border:1px solid #e1e5e9;border-radius:20px;padding:28px;margin-bottom:16px}h1{font-size:26px;line-height:1.25;margin:0 0 8px;letter-spacing:-.4px}h2{font-size:18px;margin:0 0 12px}.muted{color:#696E73;font-size:14px;margin:0 0 20px}dl{display:grid;grid-template-columns:minmax(110px,38%) 1fr;gap:8px 14px;margin:0 0 20px}dt{color:#696E73}dd{margin:0;overflow-wrap:anywhere}.desc{white-space:pre-line;background:#f7f8fa;border-radius:12px;padding:14px;margin:0 0 20px;overflow-wrap:anywhere}button{width:100%;border:0;background:#DC4646;color:#fff;border-radius:12px;font:600 16px/1.3 Arial,sans-serif;padding:15px;cursor:pointer}button:hover{background:#c9353c}button:focus-visible{outline:3px solid #101010;outline-offset:3px}.link-button{background:none;color:#696E73;padding:6px;font:13px Arial,sans-serif;text-decoration:underline;width:auto}.link-button:hover{background:none;color:#DC4646}.notice{background:#ecf8f0;border:1px solid #bde1ca;color:#21653b;padding:14px;border-radius:12px;margin-bottom:16px}.closed{background:#fff6e5;border:1px solid #f0d9a8;color:#7a5410;padding:14px;border-radius:12px;margin:0 0 4px}.contacts{border-color:#bde1ca;background:#f6fcf8}.contacts a{color:#101010;font-weight:600}.slots{font-size:14px;color:#696E73;margin:12px 0 0;text-align:center}.outcomes{display:grid;grid-template-columns:1fr 1fr;gap:10px}.outcome{background:#fff;color:#101010;border:1px solid #d5dade;font-weight:600}.outcome:hover{background:#f7f8fa;border-color:#DC4646}.outcome.is-current{background:#101010;color:#fff;border-color:#101010}@media(max-width:480px){.outcomes{grid-template-columns:1fr}}.footer{text-align:center;font-size:13px;color:#696E73}@media(max-width:480px){main{margin-top:20px;padding-inline:14px}.card{padding:22px 18px;border-radius:16px}h1{font-size:23px}dl{grid-template-columns:1fr;gap:2px}dd{margin-bottom:8px}}
     </style>
 </head>
 <body>
@@ -69,6 +69,25 @@
                 @if($installRequest->address)<dt>Адрес</dt><dd>{{ $installRequest->address }}</dd>@endif
             </dl>
             <p class="muted" style="margin:0">Клиент оставил заявку на KOTLOV.BY. Позвоните ему в течение дня и скажите, что вы с KOTLOV.BY. Заявку получили не больше {{ $maxTakers }} монтажников.</p>
+        </section>
+
+        <section class="card" aria-labelledby="outcome-title">
+            <h2 id="outcome-title">Чем закончилось?</h2>
+            @if($lead->outcome)
+                <p class="muted">Сейчас: <strong style="color:#101010">{{ $lead->outcomeLabel() }}</strong>, {{ $lead->outcome_at?->timezone(config('app.display_timezone', 'Europe/Minsk'))->format('d.m.Y H:i') }}. Можно изменить.</p>
+            @else
+                <p class="muted">Отметьте после звонка клиенту — так мы понимаем, какие заявки доходят до монтажа.</p>
+            @endif
+            <div class="outcomes">
+                @foreach(\App\Models\InstallRequestLead::OUTCOMES as $value => $label)
+                    <form method="post" action="{{ $formUrl }}">
+                        @csrf
+                        <input type="hidden" name="action" value="outcome">
+                        <input type="hidden" name="outcome" value="{{ $value }}">
+                        <button type="submit" class="outcome{{ $lead->outcome === $value ? ' is-current' : '' }}" @if($lead->outcome === $value) aria-pressed="true" @endif>{{ $label }}</button>
+                    </form>
+                @endforeach
+            </div>
         </section>
     @endif
 

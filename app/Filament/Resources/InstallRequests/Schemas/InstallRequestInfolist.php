@@ -232,7 +232,9 @@ class InstallRequestInfolist
                 default => 'не отправлено',
             };
 
-            return '<li>'.e($profile?->display_name ?? '—').($profile?->phone ? ' · '.e($profile->phone) : '').' — '.$status.'</li>';
+            $outcome = $lead->outcome ? ' · итог: <strong>'.e((string) $lead->outcomeLabel()).'</strong> '.$time($lead->outcome_at) : '';
+
+            return '<li>'.e($profile?->display_name ?? '—').($profile?->phone ? ' · '.e($profile->phone) : '').' — '.$status.$outcome.'</li>';
         })->implode('');
 
         $taken = $leads->whereNotNull('taken_at')->count();

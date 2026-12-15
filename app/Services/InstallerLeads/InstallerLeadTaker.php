@@ -61,6 +61,20 @@ class InstallerLeadTaker
         return $result;
     }
 
+    /** The installer's report on a taken request; managers hear about it in Telegram. */
+    public function recordOutcome(InstallRequestLead $lead, string $outcome): bool
+    {
+        if ($lead->taken_at === null || ! array_key_exists($outcome, InstallRequestLead::OUTCOMES)) {
+            return false;
+        }
+        if ($lead->outcome !== $outcome) {
+            $lead->forceFill(['outcome' => $outcome, 'outcome_at' => now()])->save();
+            $this->tellManagersAboutOutcome($lead->fresh(['installRequest', 'installerProfile']));
+        }
+
+        return true;
+    }
+
     public function takenCount(InstallRequest $request): int
     {
         return InstallRequestLead::query()->where('install_request_id', $request->id)->whereNotNull('taken_at')->count();
@@ -92,6 +106,27 @@ class InstallerLeadTaker
             $this->telegram->sendMessage($chatId, $text, ['disable_web_page_preview' => true]);
         } catch (\Throwable $e) {
             Log::warning('Installer lead Telegram notice failed.', ['lead_id' => $lead->id, 'error' => $e->getMessage()]);
+        }
+    }
+
+    private function tellManagersAboutOutcome(InstallRequestLead $lead): void
+    {
+        $chatId = config('services.telegram.orders_chat_id');
+        if (! config('services.telegram.bot_token') || ! $chatId) {
+            return;
+        }
+
+        $escape = fn (?string $value): string => str_replace(['_', '*', '`', '['], ['\_', '\*', '\`', '\['], (string) $value);
+        $text = implode("\n", [
+            'Монтаж №'.$lead->installRequest->id.': '.$lead->outcomeLabel(),
+            $escape($lead->installerProfile->display_name),
+            url('/admin/install-requests/'.$lead->installRequest->id),
+        ]);
+
+        try {
+            $this->telegram->sendMessage($chatId, $text, ['disable_web_page_preview' => true]);
+        } catch (\Throwable $e) {
+            Log::warning('Installer lead outcome Telegram notice failed.', ['lead_id' => $lead->id, 'error' => $e->getMessage()]);
         }
     }
 }

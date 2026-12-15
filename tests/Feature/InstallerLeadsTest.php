@@ -114,6 +114,36 @@ class InstallerLeadsTest extends TestCase
         Mail::assertNothingSent();
     }
 
+    public function test_an_installer_reports_the_outcome_only_after_taking_the_request_and_the_manager_sees_it(): void
+    {
+        Mail::fake();
+        $this->profile(['region' => 'Минск', 'email' => 'o@example.com']);
+        $request = $this->request(['region' => 'Минск']);
+        $this->artisan('installers:send-leads')->assertSuccessful();
+        $lead = InstallRequestLead::query()->firstOrFail();
+        $url = app(InstallerLeadDispatcher::class)->url($lead);
+
+        $this->get($url)->assertOk()->assertDontSee('Чем закончилось?');
+        $this->post($url, ['action' => 'outcome', 'outcome' => 'agreed'])->assertRedirect($url)->assertSessionHas('lead_status', 'Сначала возьмите заявку.');
+        $this->assertNull($lead->fresh()->outcome);
+
+        $this->post($url, ['action' => 'take'])->assertRedirect($url);
+        $this->get($url)->assertOk()->assertSee('Чем закончилось?')->assertSee('Договорились о монтаже');
+        $this->post($url, ['action' => 'outcome', 'outcome' => 'hacked'])->assertRedirect($url);
+        $this->assertNull($lead->fresh()->outcome);
+
+        $this->post($url, ['action' => 'outcome', 'outcome' => 'not_reached'])->assertRedirect($url);
+        $this->post($url, ['action' => 'outcome', 'outcome' => 'agreed'])->assertRedirect($url)
+            ->assertSessionHas('lead_status', 'Спасибо, записали: договорились о монтаже.');
+        $lead->refresh();
+        $this->assertSame('agreed', $lead->outcome);
+        $this->assertNotNull($lead->outcome_at);
+        $this->get($url)->assertOk()->assertSee('Сейчас:', false);
+
+        $html = (string) \App\Filament\Resources\InstallRequests\Schemas\InstallRequestInfolist::leadsSummary($request->fresh());
+        $this->assertStringContainsString('итог: <strong>Договорились о монтаже</strong>', $html);
+    }
+
     public function test_requests_from_before_the_mailing_or_addressed_to_one_installer_are_not_offered(): void
     {
         Mail::fake();
