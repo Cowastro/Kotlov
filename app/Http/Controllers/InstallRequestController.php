@@ -253,7 +253,7 @@ class InstallRequestController extends Controller
             'product_id' => $product->id,
             'city' => $city->name,
             'region' => $city->slug === 'minsk' ? 'Минск' : null,
-            'specialization' => 'heating',
+            'specialization' => $this->placements->specializationForProduct($product),
             'description' => $validated['description'] ?? null,
             'project_details' => [
                 'product_sku' => $product->sku,

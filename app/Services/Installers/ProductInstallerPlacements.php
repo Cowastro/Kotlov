@@ -49,6 +49,23 @@ class ProductInstallerPlacements
         return $this->cities->resolve($request)['city'];
     }
 
+    public function specializationForProduct(Product $product): string
+    {
+        $slugs = Category::query()->whereIn('id', $this->categoryChain($product))->pluck('slug');
+        foreach ([
+            'pechi-dlya-bani' => 'sauna', 'kotly-na-pelletah' => 'pellet', 'pelletnye-gorelki' => 'pellet',
+            'tverdotoplivnye' => 'solid_fuel', 'teplovyie-nasosyi' => 'heatpump',
+            'topki' => 'fireplace', 'elektrokamini' => 'fireplace', 'pechki' => 'fireplace',
+            'dymohody' => 'chimney', 'radiatory' => 'radiators', 'teplyj-pol' => 'underfloor',
+        ] as $slug => $kind) {
+            if ($slugs->contains($slug)) {
+                return $kind;
+            }
+        }
+
+        return 'heating';
+    }
+
     /** @return list<int> */
     private function categoryChain(Product $product): array
     {
