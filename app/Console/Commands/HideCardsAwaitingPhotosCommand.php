@@ -28,8 +28,9 @@ class HideCardsAwaitingPhotosCommand extends Command
     public function handle(): int
     {
         if ($this->option('publish')) {
-            $ready = Product::query()->where('created_via', Product::CREATED_VIA_AWAITING_PHOTOS)->where('is_active', false)->get(['id', 'images'])
-                ->filter(fn (Product $product): bool => $this->hasPhoto($product->images));
+            $ready = Product::query()->where('created_via', Product::CREATED_VIA_AWAITING_PHOTOS)->where('is_active', false)->where('is_archived', false)->with('supplierProducts.supplier.latestChannelTransition')
+                ->get()
+                ->filter(fn (Product $product): bool => $this->hasPhoto($product->images) || $this->hasAvailableTskOffer($product));
             if ($this->option('apply')) {
                 Product::query()->whereIn('id', $ready->pluck('id'))->update(['is_active' => true, 'created_via' => null, 'updated_at' => now()]);
             }
@@ -50,8 +51,8 @@ class HideCardsAwaitingPhotosCommand extends Command
             ->where('is_archived', false)
             ->whereNull('created_via')
             ->when($this->option('created-from'), fn ($q) => $q->where('created_at', '>=', $this->option('created-from')))
-            ->get(['id', 'images'])
-            ->reject(fn (Product $product): bool => $this->hasPhoto($product->images));
+            ->with('supplierProducts.supplier.latestChannelTransition')->get()
+            ->reject(fn (Product $product): bool => $this->hasPhoto($product->images) || $this->hasAvailableTskOffer($product));
 
         if ($this->option('apply')) {
             Product::query()->whereIn('id', $cards->pluck('id'))->update([
@@ -63,6 +64,16 @@ class HideCardsAwaitingPhotosCommand extends Command
         $this->line('metric.awaiting_photos.hidden='.$cards->count());
 
         return self::SUCCESS;
+    }
+
+    private function hasAvailableTskOffer(Product $product): bool
+    {
+        return (float) $product->price > 0 && ! $product->requires_price_confirmation
+            && $product->operationalSupplierProducts()->contains(
+                fn ($offer): bool => $offer->supplier?->code === 'tsk_nasosy'
+                    && $offer->supplier->is_active && $offer->match_status === 'matched'
+                    && $offer->stock_status !== 'missing_from_feed' && $offer->hasFreshPositiveStock()
+            );
     }
 
     private function hasPhoto(mixed $images): bool
