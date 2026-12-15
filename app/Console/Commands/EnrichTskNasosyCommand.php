@@ -38,6 +38,7 @@ class EnrichTskNasosyCommand extends Command
         {--redo : With --full: also cards done in the last 30 days}
         {--in-stock-only : Only products currently in stock}
         {--only-missing : Only products missing a photo or description}
+        {--images-only : Fetch missing photos and exact source URLs only; leave texts, specs and documents unchanged}
         {--max-current-attrs= : Process only products with this many or fewer current attribute rows}
         {--overwrite-images : Replace existing photos (default: keep)}
         {--skip-ai : Skip AI description generation}
@@ -74,6 +75,10 @@ class EnrichTskNasosyCommand extends Command
     public function handle(): int
     {
         $this->apply = (bool) $this->option('apply') && ! $this->option('dry-run');
+        if ($this->option('images-only') && ($this->option('full') || $this->option('only-ai'))) {
+            $this->error('--images-only cannot be combined with --full or --only-ai');
+            return self::FAILURE;
+        }
         $this->line($this->apply ? '<fg=red;options=bold>APPLY</>' : '<fg=yellow;options=bold>DRY RUN</>');
 
         $sid = (int) (DB::table('suppliers')->where('code', self::SUPPLIER_CODE)->value('id') ?? 0);
@@ -94,7 +99,7 @@ class EnrichTskNasosyCommand extends Command
             return self::FAILURE;
         }
         $this->info(sprintf('aqualider map: %d article → card links', count($map)));
-        if ($map === []) {
+        if ($map === [] && ! $this->option('images-only')) {
             return self::SUCCESS;
         }
 
@@ -124,10 +129,14 @@ class EnrichTskNasosyCommand extends Command
         foreach ($rows as $r) {
             $article = $this->foldArticle((string) $r->supplier_article);
             $url = $map[$article] ?? $map[ltrim($article, '0')] ?? null;
-            if ($url === null) {
+            if ($url === null && ! $this->option('images-only')) {
                 continue;
             }
-            $this->stats['linked']++;
+            $this->stats['linked'] += (int) ($url !== null);
+            if ($this->option('images-only') && ! $this->option('overwrite-images')
+                && array_filter((array) json_decode((string) $r->images, true), fn ($image) => is_string($image) && trim($image) !== '' && $image !== '[]')) {
+                continue;
+            }
             if ($this->option('only-missing') && ! $this->needsContent($r)) {
                 continue;
             }
@@ -181,13 +190,24 @@ class EnrichTskNasosyCommand extends Command
 
     private function enrich(object $r): void
     {
-        $html = $this->fetchCard($r->card_url);
+        if ($r->card_url === null) {
+            $found = $this->findExactTskCard((string) $r->supplier_article);
+            $html = $found['html'] ?? null;
+            $r->card_url = $found['url'] ?? '';
+        } else {
+            $html = $this->fetchCard($r->card_url);
+        }
         if ($html === null) {
             $this->stats['fetch_failed']++;
             $this->warn("[fetch] {$r->supplier_article}: {$r->card_url}");
             return;
         }
         $d = $this->parseCard($html, $r->card_url);
+        if ($this->foldArticle((string) $d['article']) !== $this->foldArticle((string) $r->supplier_article)) {
+            $this->stats['errors']++;
+            $this->warn('[article mismatch] '.$r->supplier_article);
+            return;
+        }
         $this->stats['scraped']++;
         $now = now();
 
@@ -210,7 +230,7 @@ class EnrichTskNasosyCommand extends Command
         }
 
         // Characteristics — skip if product already has any attribute values.
-        if (! $onlyAi) {
+        if (! $onlyAi && ! $this->option('images-only')) {
             $hasSpecs = DB::table('product_attribute_values')->where('product_id', $pid)->exists();
             if (! $hasSpecs && $d['specs'] !== []) {
                 $this->stats['attrs'] += $this->writeCardSpecs($pid, $catId, $d['specs']);
@@ -218,7 +238,7 @@ class EnrichTskNasosyCommand extends Command
         }
 
         // AI description: with --only-ai always regenerate; otherwise only when empty.
-        if (! (bool) $this->option('skip-ai') && ($onlyAi || trim((string) $r->content) === '')) {
+        if (! $this->option('images-only') && ! (bool) $this->option('skip-ai') && ($onlyAi || trim((string) $r->content) === '')) {
             $this->generateAiContent($pid, (string) $r->name, $d['desc'], $d['specs'], $now);
         }
 
@@ -232,6 +252,28 @@ class EnrichTskNasosyCommand extends Command
         $this->line(sprintf('<fg=cyan>%s</> #%d %s | фото:%d specs:%d',
             $r->supplier_article, $pid, mb_substr((string) $r->name, 0, 40),
             count($d['images']), count($d['specs'])));
+    }
+
+    /** A public search result is only a candidate: the card must confirm the complete supplier SKU. */
+    private function findExactTskCard(string $article): ?array
+    {
+        $html = $this->fetchCard('https://tsk-nasosy.by/search?q='.rawurlencode($article));
+        if ($html === null) {
+            return null;
+        }
+        preg_match_all('~href=["\x27]((?:https://tsk-nasosy\.by)?/p/[^"\x27]+)~', $html, $matches);
+        $urls = array_slice(array_values(array_unique(array_map(
+            fn ($url) => str_starts_with($url, '/') ? 'https://tsk-nasosy.by'.$url : $url,
+            $matches[1]
+        ))), 0, 6);
+        foreach ($urls as $url) {
+            $page = $this->fetchCard($url);
+            if ($page !== null && $this->foldArticle((string) $this->parseCard($page, $url)['article']) === $this->foldArticle($article)) {
+                return ['html' => $page, 'url' => $url];
+            }
+        }
+
+        return null;
     }
 
     /** --full: everything the card offers, without touching what our own sources filled. */
@@ -499,11 +541,35 @@ class EnrichTskNasosyCommand extends Command
             throw new \RuntimeException('Failed to download the aqualider.by sitemap.');
         }
         $map = [];
-        if (preg_match_all('#<loc>(https://aqualider\.by/p/[^<]*-(\d{4,}))</loc>#', $xml, $m)) {
-            foreach ($m[2] as $i => $article) {
-                $map[ltrim($article, '0')] = $m[1][$i];
+        $supplierId = DB::table('suppliers')->where('code', self::SUPPLIER_CODE)->value('id');
+        $articles = [];
+        foreach (DB::table('supplier_products')->where('supplier_id', $supplierId)->pluck('supplier_article') as $article) {
+            $key = $this->foldArticle((string) $article);
+            $slug = strtolower(trim(preg_replace('/[^a-zA-Z0-9]+/', '-', $key) ?? '', '-'));
+            if ($slug !== '') {
+                $articles[$slug][] = $key;
+                if (ctype_digit($slug)) {
+                    $articles[ltrim($slug, '0')][] = $key;
+                }
             }
         }
+        if (preg_match_all('#<loc>(https://aqualider\.by/p/[^<]+)</loc>#', $xml, $matches)) {
+            foreach ($matches[1] as $url) {
+                $parts = explode('-', basename((string) parse_url($url, PHP_URL_PATH)));
+                $suffix = '';
+                while ($parts !== []) {
+                    $suffix = array_pop($parts).($suffix !== '' ? '-'.$suffix : '');
+                    foreach ($articles[$suffix] ?? [] as $key) {
+                        if (isset($map[$key]) && $map[$key] !== $url) {
+                            $map[$key] = null; // ambiguous URL suffix: never choose one silently
+                        } elseif (! array_key_exists($key, $map)) {
+                            $map[$key] = $url;
+                        }
+                    }
+                }
+            }
+        }
+        $map = array_filter($map, fn ($url) => is_string($url));
 
         return $map;
     }
