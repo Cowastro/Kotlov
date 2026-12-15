@@ -10,8 +10,18 @@
 <aside class="product-installer-block mb-16" aria-labelledby="product-installer-title" data-product-installer-block
     data-placements="{{ $installerPlacements->pluck('id')->implode(',') }}" data-product-id="{{ $product->id }}">
     <header class="product-installer-block__heading">
-        <p class="product-installer-block__eyebrow">Монтаж под ключ {{ $installerCityIn }}</p>
-        <h2 id="product-installer-title" class="product-installer-block__title">{{ ($installerServiceStrip ?? false) ? 'Установка' : 'Кто установит' }}</h2>
+        @if ($installerServiceStrip ?? false)
+            <div class="product-service-strip__heading">
+                @include('partials.product-service-icon', ['serviceIcon' => 'installation'])
+                <div>
+                    <h2 id="product-installer-title" class="product-installer-block__title">Установка</h2>
+                    <p class="product-installer-block__eyebrow">Монтаж под ключ {{ $installerCityIn }}</p>
+                </div>
+            </div>
+        @else
+            <p class="product-installer-block__eyebrow">Монтаж под ключ {{ $installerCityIn }}</p>
+            <h2 id="product-installer-title" class="product-installer-block__title">Кто установит</h2>
+        @endif
     </header>
     @error('installer_placement_id')
         <p class="product-installer-block__error" role="alert">{{ $message }}</p>
@@ -21,7 +31,7 @@
             $installer = $placement->installerProfile;
             $installerName = $installer->company_name ?: $installer->contact_name;
         @endphp
-        <article class="installer-choice-card">
+        <article class="installer-choice-card {{ ($installer->logo || $installer->photo) ? 'installer-choice-card--with-photo' : '' }}">
             @if ($installer->logo || $installer->photo)
                 <img class="installer-choice-card__photo" loading="lazy" alt=""
                     src="{{ asset($installer->logo ?: $installer->photo) }}">
