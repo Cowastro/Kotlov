@@ -3,16 +3,20 @@
 namespace Tests\Feature;
 
 use App\Mail\InstallerLeadMail;
+use App\Models\B2bClient;
 use App\Models\Category;
 use App\Models\City;
 use App\Models\InstallerPlacement;
 use App\Models\InstallerProfile;
 use App\Models\InstallRequest;
 use App\Models\InstallRequestLead;
+use App\Models\PartnerBranch;
 use App\Models\Product;
 use App\Models\Supplier;
 use App\Models\SupplierProduct;
+use App\Models\User;
 use App\Services\InstallerLeads\InstallerLeadDispatcher;
+use App\Services\Installers\ProductInstallerPlacements;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Str;
@@ -174,7 +178,7 @@ class ProductInstallerBlockTest extends TestCase
         Mail::fake();
         $this->chosenCity('minsk')->from($this->url($this->boiler))->post(route('install-requests.store'), $this->form());
         $request = InstallRequest::query()->firstOrFail();
-        $admin = \App\Models\User::factory()->create(['role' => 'admin', 'is_active' => true]);
+        $admin = User::factory()->create(['role' => 'admin', 'is_active' => true]);
 
         $this->actingAs($admin)->get('/admin/install-requests')->assertOk()
             ->assertSee('Передана монтажнику')->assertSee('Отправлена')->assertSee('Карточка товара');
@@ -232,6 +236,76 @@ class ProductInstallerBlockTest extends TestCase
         Mail::assertNothingSent();
     }
 
+    public function test_misters_expansion_covers_equipment_in_other_cities_but_not_lida_or_unrelated_products(): void
+    {
+        Mail::fake();
+        $categories = $this->expandMisters();
+        foreach (['kotly', 'pechki', 'topki', 'elektrokamini', 'pechi-dlya-bani', 'radiatory', 'teplyj-pol', 'teplovyie-nasosyi', 'dymohody', 'pelletnye-gorelki'] as $slug) {
+            $product = $this->product($categories[$slug], 'equipment-'.$slug, 'Тестовое оборудование', 'TEST-'.$slug);
+            $this->assertCount(1, app(ProductInstallerPlacements::class)->forProduct($product, $this->brest));
+        }
+        $this->chosenCity('brest')->get($this->url($this->boiler))->assertOk()
+            ->assertSee('Монтаж под ключ в Бресте')->assertSee('УП «МИСТЕРС»');
+        $electric = $this->product($this->electric->fresh(), 'electric-national', 'Электрокотёл', 'E-NAT');
+        $this->assertCount(1, app(ProductInstallerPlacements::class)->forProduct($electric, $this->brest));
+        $lida = City::where('slug', 'lida')->firstOrFail();
+        $this->assertCount(0, app(ProductInstallerPlacements::class)->forProduct($this->boiler, $lida));
+        $this->chosenCity('minsk')->get(str_replace('kotlov.by', 'lida.kotlov.by', $this->url($this->boiler)))
+            ->assertOk()->assertDontSee('data-product-installer-block', false);
+        $unrelated = Category::create(['parent_id' => 0, 'slug' => 'garden-tools-test', 'name' => 'Инструмент', 'is_active' => true]);
+        $tool = $this->product($unrelated, 'garden-tool', 'Инструмент', 'TOOL');
+        $this->assertCount(0, app(ProductInstallerPlacements::class)->forProduct($tool, $this->brest));
+        $this->assertTrue($this->misters->fresh()->nationwide);
+        $this->assertContains('fireplace', $this->misters->fresh()->specializations);
+        $this->assertTrue($this->placement->fresh()->is_active);
+        $this->assertCount(1, app(ProductInstallerPlacements::class)->forProduct($this->boiler, $this->minsk));
+        $count = InstallerPlacement::count();
+        (require database_path('migrations/2026_12_15_120000_expand_misters_product_placements.php'))->up();
+        $this->assertSame($count, InstallerPlacement::count());
+        Mail::assertNothingSent();
+    }
+
+    public function test_expanded_fireplace_request_keeps_its_city_kind_and_chosen_installer(): void
+    {
+        Mail::fake();
+        $categories = $this->expandMisters();
+        $product = $this->product($categories['topki'], 'fireplace-national', 'Каминная топка', 'FP-NAT');
+        $placement = app(ProductInstallerPlacements::class)->forProduct($product, $this->brest)->sole();
+        $form = array_replace($this->form(), ['product_id' => $product->id, 'installer_placement_id' => $placement->id]);
+        $this->chosenCity('brest')->from($this->url($product))->post(route('install-requests.store'), $form)->assertSessionHas('success');
+        $request = InstallRequest::sole();
+        $this->assertSame('fireplace', $request->specialization);
+        $this->assertSame('Брест', $request->city);
+        $this->assertSame($this->misters->id, $request->installer_profile_id);
+        Mail::assertSent(InstallerLeadMail::class, 1);
+        $this->chosenCity('minsk')->from(str_replace('kotlov.by', 'lida.kotlov.by', $this->url($product)))
+            ->post('https://lida.kotlov.by/install-request', array_replace($form, ['submission_id' => (string) Str::uuid()]))
+            ->assertSessionHasErrors('installer_placement_id');
+        $this->assertSame(1, InstallRequest::count());
+        Mail::assertSent(InstallerLeadMail::class, 1);
+    }
+
+    private function expandMisters(): array
+    {
+        $this->misters->update(['slug' => 'up-misters']);
+        $lida = $this->city('lida', 'Лида', 'в Лиде');
+        $lida->update(['storefront_enabled' => true]);
+        $client = B2bClient::create(['user_id' => User::factory()->create()->id,
+            'status' => 'approved', 'partner_type' => 'wholesale', 'company_name' => 'Тестовый партнёр Лида']);
+        PartnerBranch::create(['city_id' => $lida->id, 'b2b_client_id' => $client->id,
+            'name' => 'Тестовый магазин Лида', 'address' => 'Тестовый адрес', 'phones' => ['+375290000000'],
+            'working_hours' => 'Пн–Пт 9:00–18:00', 'is_active' => true]);
+        $categories = [];
+        foreach (['kotly', 'pechki', 'topki', 'elektrokamini', 'pechi-dlya-bani', 'radiatory', 'teplyj-pol', 'teplovyie-nasosyi', 'dymohody', 'pelletnye-gorelki'] as $slug) {
+            $categories[$slug] = Category::firstOrCreate(['slug' => $slug], ['parent_id' => 0, 'name' => $slug, 'is_active' => true]);
+        }
+        $this->gas->update(['parent_id' => $categories['kotly']->id]);
+        $this->electric->update(['parent_id' => $categories['kotly']->id]);
+        (require database_path('migrations/2026_12_15_120000_expand_misters_product_placements.php'))->up();
+
+        return $categories;
+    }
+
     /** @return array<string, mixed> */
     private function form(): array
     {
@@ -276,7 +350,7 @@ class ProductInstallerBlockTest extends TestCase
     private function installer(string $slug, string $company, string $email): InstallerProfile
     {
         return InstallerProfile::query()->create([
-            'user_id' => \App\Models\User::factory()->create(['role' => 'installer'])->id,
+            'user_id' => User::factory()->create(['role' => 'installer'])->id,
             'contact_name' => 'Леонид', 'company_name' => $company, 'email' => $email, 'phone' => '+375440000000',
             'city' => 'Минск', 'region' => 'Минск', 'work_regions' => ['Минск'], 'work_cities' => ['Минск'],
             'specializations' => ['heating'], 'short_description' => 'Монтаж котельных и инженерных систем.',
