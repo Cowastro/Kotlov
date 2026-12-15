@@ -65,6 +65,8 @@ class EnrichTskNasosyCommand extends Command
 
     private bool $apply;
 
+    private bool $publicSearchUnavailable = false;
+
     /** @var array<int, string> product id => date of the last --full pass */
     private array $done = [];
     private array $stats = ['linked' => 0, 'candidates' => 0, 'scraped' => 0, 'images' => 0,
@@ -75,6 +77,7 @@ class EnrichTskNasosyCommand extends Command
     public function handle(): int
     {
         $this->apply = (bool) $this->option('apply') && ! $this->option('dry-run');
+        $this->publicSearchUnavailable = false;
         if ($this->option('images-only') && ($this->option('full') || $this->option('only-ai'))) {
             $this->error('--images-only cannot be combined with --full or --only-ai');
             return self::FAILURE;
@@ -191,7 +194,7 @@ class EnrichTskNasosyCommand extends Command
     private function enrich(object $r): void
     {
         if ($r->card_url === null) {
-            $found = $this->findExactTskCard((string) $r->supplier_article);
+            $found = $this->findExactPublicCard((string) $r->supplier_article);
             $html = $found['html'] ?? null;
             $r->card_url = $found['url'] ?? '';
         } else {
@@ -255,17 +258,17 @@ class EnrichTskNasosyCommand extends Command
     }
 
     /** A public search result is only a candidate: the card must confirm the complete supplier SKU. */
-    private function findExactTskCard(string $article): ?array
+    private function findExactPublicCard(string $article): ?array
     {
-        $html = $this->fetchCard('https://tsk-nasosy.by/search?q='.rawurlencode($article));
-        if ($html === null) {
-            return null;
+        if ($this->publicSearchUnavailable) {
+            throw new \RuntimeException('Public supplier search unavailable for this run');
         }
-        preg_match_all('~href=["\x27]((?:https://tsk-nasosy\.by)?/p/[^"\x27]+)~', $html, $matches);
-        $urls = array_slice(array_values(array_unique(array_map(
-            fn ($url) => str_starts_with($url, '/') ? 'https://tsk-nasosy.by'.$url : $url,
-            $matches[1]
-        ))), 0, 6);
+        $html = $this->fetchCard('https://aqualider.by/search?q='.rawurlencode($article));
+        if ($html === null || preg_match('#<title>[^<]*(?:Вход|Login)#iu', $html)) {
+            $this->publicSearchUnavailable = true;
+            throw new \RuntimeException('Public supplier search unavailable or requires authorization');
+        }
+        $urls = $this->exactSearchUrls($html, $article);
         foreach ($urls as $url) {
             $page = $this->fetchCard($url);
             if ($page !== null && $this->foldArticle((string) $this->parseCard($page, $url)['article']) === $this->foldArticle($article)) {
@@ -274,6 +277,39 @@ class EnrichTskNasosyCommand extends Command
         }
 
         return null;
+    }
+
+    private function exactSearchUrls(string $html, string $article): array
+    {
+        $previous = libxml_use_internal_errors(true);
+        $document = new \DOMDocument;
+        $document->loadHTML('<?xml encoding="UTF-8">'.$html, LIBXML_NONET);
+        libxml_clear_errors();
+        libxml_use_internal_errors($previous);
+        $xpath = new \DOMXPath($document);
+        $urls = [];
+        foreach ($xpath->query('//button[starts-with(@aria-label, "Скопировать артикул ")]') as $button) {
+            $sku = mb_substr($button->getAttribute('aria-label'), mb_strlen('Скопировать артикул '));
+            if ($this->foldArticle($sku) !== $this->foldArticle($article)) {
+                continue;
+            }
+            for ($node = $button, $i = 0; $node && $i < 7; $node = $node->parentNode, $i++) {
+                $links = $xpath->query('.//a[contains(@href, "/p/")]', $node);
+                if ($links->length < 1 || $links->length > 4) {
+                    continue;
+                }
+                foreach ($links as $link) {
+                    $url = $link->getAttribute('href');
+                    $url = str_starts_with($url, '/') ? 'https://aqualider.by'.$url : $url;
+                    if (str_starts_with($url, 'https://aqualider.by/p/')) {
+                        $urls[$url] = true;
+                    }
+                }
+                break;
+            }
+        }
+
+        return array_slice(array_keys($urls), 0, 6);
     }
 
     /** --full: everything the card offers, without touching what our own sources filled. */
