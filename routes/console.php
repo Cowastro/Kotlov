@@ -206,7 +206,7 @@ Schedule::command('supplier:sync-bania-pricelist --apply --stock-only --if-chang
 
 // RN-Profi: обновляем цены и наличие кусками по вкладкам Google Sheet.
 // Только уже связанные товары; создание карточек и обогащение источников запускаем отдельно.
-Schedule::command('supplier:sync-rn-profi-chunks --apply --sync-retail-prices --only-linked')
+Schedule::command('supplier:sync-rn-profi-chunks --apply --sync-retail-prices --only-linked --reconcile-stale-stock')
     ->dailyAt('07:20')
     ->timezone($supplierSyncTimezone)
     ->withoutOverlapping()

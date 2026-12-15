@@ -13,6 +13,7 @@ class SyncRnProfiChunksCommand extends Command
         {--sheet=* : Exact Google Sheet tab name; repeatable. Defaults to all RN-Profi price tabs}
         {--sync-retail-prices : Update products.price from detected retail price column}
         {--only-linked : Update only existing RN-Profi supplier links}
+        {--reconcile-stale-stock : Clear stale unconfirmed stock within each successfully parsed full tab}
         {--sleep=2 : Seconds to pause between sheet tabs}';
 
     protected $description = 'Run RN-Profi price and stock sync by Google Sheet tabs to avoid large XLSX exports.';
@@ -95,6 +96,7 @@ class SyncRnProfiChunksCommand extends Command
                 '--google-csv-sheet' => $sheet,
                 '--sync-retail-prices' => (bool) $this->option('sync-retail-prices'),
                 '--only-linked' => (bool) $this->option('only-linked'),
+                '--reconcile-stale-stock' => (bool) $this->option('reconcile-stale-stock'),
             ];
             if (isset(self::SHEET_GIDS[$sheet])) {
                 $params['--google-csv-gid'] = self::SHEET_GIDS[$sheet];
@@ -120,6 +122,12 @@ class SyncRnProfiChunksCommand extends Command
         }
 
         return $exitCode;
+    }
+
+    public static function canonicalSheetName(string $name): ?string
+    {
+        $name = self::SHEET_ALIASES[$name] ?? $name;
+        return in_array($name, self::SHEETS, true) ? $name : null;
     }
 
     private function selectedSheets(): array
