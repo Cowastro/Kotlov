@@ -71,6 +71,7 @@ class SyncRnProfiCommand extends Command
         {--category-update-only : With --apply-ai-decisions, only create mapped categories and update existing supplier-linked products; do not link or create products}
         {--sync-retail-prices : Update products.price from detected retail price column}
         {--only-linked : Update only existing RN-Profi supplier links; do not create new supplier links}
+        {--reconcile-stale-stock : Clear unconfirmed stock older than 24h only within one complete successfully parsed tab}
         {--mark-missing-out-of-stock : Mark existing RN-Profi links absent from the sheet as out_of_stock}';
 
     protected $description = 'Audit and sync RN-Profi Google price list: brands, stock, wholesale and retail prices.';
@@ -221,6 +222,11 @@ class SyncRnProfiCommand extends Command
         $decisionsPath = trim((string) $this->option('apply-ai-decisions'));
         if ($decisionsPath !== '') {
             return $this->applyAiDecisions($decisionsPath, (bool) $this->option('apply'));
+        }
+
+        if ($this->option('reconcile-stale-stock') && ! $this->canReconcileCompleteTab()) {
+            $this->error('Stale-stock reconciliation requires one known complete tab without row or brand filters.');
+            return self::FAILURE;
         }
 
         $apply = (bool) $this->option('apply') && ! $this->option('dry-run');
@@ -885,6 +891,23 @@ class SyncRnProfiCommand extends Command
                 });
         }
 
+        // Only the historic generated THERMEX-МОДЕЛЬ codes are aliases. An
+        // existing canonical link wins; never move its stock to a second card.
+        $legacyAliases = [];
+        foreach ($this->indexBySupplierArticle as $article => $productId) {
+            if (str_starts_with($article, 'THERMEXМОДЕЛЬ')) {
+                $canonical = 'THERMEX'.substr($article, strlen('THERMEXМОДЕЛЬ'));
+                $legacyAliases[$canonical][] = $productId;
+            }
+        }
+        foreach ($legacyAliases as $canonical => $productIds) {
+            if (! isset($this->indexBySupplierArticle[$canonical]) && count(array_unique($productIds)) === 1) {
+                $this->indexBySupplierArticle[$canonical] = $productIds[0];
+                $legacyArticle = 'THERMEXМОДЕЛЬ'.substr($canonical, strlen('THERMEX'));
+                $this->sourceUrlBySupplierArticle[$canonical] = $this->sourceUrlBySupplierArticle[$legacyArticle] ?? null;
+            }
+        }
+
         DB::table('products')
             ->where('is_archived', false)
             ->get(['id', 'sku', 'name', 'brand_id', 'created_at'])
@@ -944,7 +967,14 @@ class SyncRnProfiCommand extends Command
 
     private function classify(array $row): array
     {
-        $brandId = $this->resolveBrand($row['brand'], trim($row['name'] . ' ' . $row['category_text'] . ' ' . $row['brand_hint'] . ' ' . $row['sheet']));
+        // A verified single-brand tab is stronger evidence than a model word
+        // that happens to be another catalog brand (EuroElite, Nova).
+        $tabBrand = match (SyncRnProfiChunksCommand::canonicalSheetName($row['sheet'])) {
+            '12. Котлы THERMEX' => 'Thermex',
+            '15. Радиаторы ИТАЛИЯ NOVA FLORIDA' => 'Nova Florida',
+            default => '',
+        };
+        $brandId = $this->resolveBrand($tabBrand ?: $row['brand'], trim($row['name'] . ' ' . $row['category_text'] . ' ' . $row['brand_hint'] . ' ' . $row['sheet']));
         $resolvedBrand = $brandId ? ($this->brandById[$brandId] ?? '') : '';
 
         if (($row['norm_article'] ?? '') === '') {
@@ -3460,7 +3490,7 @@ PROMPT;
         $stats = array_fill_keys([
             'matched_updated', 'retail_synced', 'created_from_price', 'enriched_created',
             'supplier_price_changed', 'supplier_stock_changed', 'retail_price_changed',
-            'skipped', 'skipped_not_linked', 'skipped_duplicate_article', 'missing_marked_out_of_stock', 'errors',
+            'skipped', 'skipped_not_linked', 'skipped_duplicate_article', 'missing_marked_out_of_stock', 'stale_stock_unconfirmed', 'errors',
         ], 0);
         $presentArticles = [];
         $touchedProductIds = [];
@@ -3553,6 +3583,12 @@ PROMPT;
 
         if ($this->option('mark-missing-out-of-stock')) {
             $stats['missing_marked_out_of_stock'] = $this->markMissingOutOfStock($supplierId, $presentArticles, $now);
+        }
+
+        if ($this->option('reconcile-stale-stock') && $stats['errors'] === 0) {
+            $staleIds = $this->reconcileStaleStock($supplierId, $touchedProductIds, $now);
+            $stats['stale_stock_unconfirmed'] = count($staleIds);
+            $touchedProductIds = array_merge($touchedProductIds, $staleIds);
         }
 
         app(SupplierProductAvailabilityService::class)->refreshMany($touchedProductIds, $now);
@@ -4120,7 +4156,7 @@ PROMPT;
             'product_id' => (int) $row['matched_product_id'],
             'product_sku' => $row['matched_sku'],
             'supplier_name' => trim(($row['resolved_brand'] ?: $row['brand']) . ' ' . $row['name']),
-            'source_url' => $row['source_url'] ?? self::SOURCE_URL,
+            'source_url' => $row['source_url'] ?? $row['current_source_url'] ?? self::SOURCE_URL,
             'price' => $row['price'],
             'currency' => 'BYN',
             'currency_rate' => 1.0,
@@ -4237,6 +4273,60 @@ PROMPT;
         }
 
         return (int) $old !== (int) $new;
+    }
+
+    private function canReconcileCompleteTab(): bool
+    {
+        return SyncRnProfiChunksCommand::canonicalSheetName((string) $this->option('google-csv-sheet')) !== null
+            && ! $this->option('limit') && ! $this->option('offset')
+            && ! $this->option('brand') && ! $this->option('exclude-brand')
+            && ! $this->option('available-only') && $this->option('max-delivery-days') === null
+            && ! $this->option('matched-created-today') && ! $this->option('matched-created-from')
+            && ! $this->option('matched-created-to') && ! $this->option('only-new-source-url-domain')
+            && ! $this->option('mark-missing-out-of-stock');
+    }
+
+    private function reconcileStaleStock(int $supplierId, array $touchedProductIds, $now): array
+    {
+        $tab = SyncRnProfiChunksCommand::canonicalSheetName((string) $this->option('google-csv-sheet'));
+        $cutoff = $now->copy()->subHours(24);
+        $productIds = [];
+        $candidates = DB::table('supplier_products')->where('supplier_id', $supplierId)
+            ->whereNotNull('product_id')->whereNotIn('product_id', $touchedProductIds)->get(['id']);
+        foreach ($candidates as $candidate) {
+            DB::transaction(function () use ($candidate, $supplierId, $tab, $cutoff, $now, &$productIds): void {
+                $offer = DB::table('supplier_products')->where('id', $candidate->id)
+                    ->where('supplier_id', $supplierId)->lockForUpdate()->first();
+                if ($offer === null) {
+                    return;
+                }
+                $raw = json_decode((string) ($offer->raw ?? ''), true) ?: [];
+                $lastConfirmed = $offer->last_stock_synced_at ?? $offer->last_synced_at;
+                if (SyncRnProfiChunksCommand::canonicalSheetName((string) ($raw['sheet'] ?? '')) !== $tab
+                    || $lastConfirmed === null || $lastConfirmed >= $cutoff->toDateTimeString()
+                    || (! $offer->in_stock && $offer->stock_quantity === null
+                        && $offer->delivery_days === null && $offer->stock_status === 'unknown')) {
+                    return;
+                }
+                $raw['stock_reconciliation'] = [
+                    'checked_at' => $now->toIso8601String(),
+                    'sheet' => $tab,
+                    'reason' => 'not_reconfirmed_in_complete_tab',
+                    'previous_status' => $offer->stock_status,
+                    'previous_quantity' => $offer->stock_quantity,
+                    'last_confirmed_at' => $lastConfirmed,
+                ];
+                DB::table('supplier_products')->where('id', $offer->id)->update([
+                    'in_stock' => false, 'stock_quantity' => null, 'stock_status' => 'unknown',
+                    'delivery_days' => null, 'stock_text' => 'Наличие не подтверждено актуальным прайсом',
+                    'raw' => json_encode($raw, JSON_UNESCAPED_UNICODE), 'updated_at' => $now,
+                ]);
+                // Do not refresh last_synced_at / last_stock_synced_at or any price.
+                $productIds[] = (int) $offer->product_id;
+            });
+        }
+
+        return $productIds;
     }
 
     private function markMissingOutOfStock(int $supplierId, array $presentArticles, $now): int
