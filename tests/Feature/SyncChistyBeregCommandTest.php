@@ -16,6 +16,7 @@ use App\Services\Suppliers\ChistyBeregPriceList;
 use App\Services\SupplierSyncJournalRecorder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\UploadedFile;
+use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Storage;
 use Livewire\Livewire;
 use PhpOffice\PhpSpreadsheet\Spreadsheet;
@@ -28,6 +29,33 @@ use Tests\TestCase;
 class SyncChistyBeregCommandTest extends TestCase
 {
     use RefreshDatabase;
+
+    public function test_applied_file_publishes_fresh_rrc_and_clears_hold_without_using_stale_cheaper_offer(): void
+    {
+        Http::preventStrayRequests();
+        $category = Category::create(['name' => 'Манометры', 'slug' => 'gauge-price-test', 'is_active' => true]);
+        $card = Product::create(['category_id' => $category->id, 'name' => 'Термоманометр аксиальный тестовый',
+            'sku' => 'GAUGE-63343', 'slug' => 'gauge-stock-rrc-test', 'price' => 106.26,
+            'requires_price_confirmation' => true, 'is_active' => true]);
+        $supplier = Supplier::where('code', 'chisty_bereg')->firstOrFail();
+        SupplierProduct::create(['supplier_id' => $supplier->id, 'product_id' => $card->id,
+            'supplier_article' => '00146663', 'match_status' => 'matched', 'match_confidence' => 'linked_before']);
+        $old = Supplier::create(['code' => 'stale-gauge-test', 'name' => 'Старый поставщик', 'is_active' => true]);
+        SupplierProduct::create(['supplier_id' => $old->id, 'product_id' => $card->id,
+            'supplier_article' => '63343', 'match_status' => 'matched', 'stock_status' => 'preorder',
+            'price_byn' => 95.63, 'last_synced_at' => now()->subMonth(), 'raw' => ['retail' => 106.26]]);
+        $path = $this->workbook([[null, '00146663', 'Манометры', 'AFRISO', 'Термоманометр аксиальный тестовый',
+            '63343', 'шт.', null, 19, 0, 19, 99.97, 132.52]]);
+        $this->artisan('supplier:sync-chisty-bereg', ['--file' => $path, '--apply' => true])->assertSuccessful();
+        $card->refresh();
+        $this->assertSame(132.52, (float) $card->price);
+        $this->assertFalse($card->requires_price_confirmation);
+        $this->assertTrue($card->hasVerifiedPublicPrice());
+        $this->assertTrue($card->canBeAddedToCart());
+        $this->get('/search?q='.urlencode('Термоманометр аксиальный тестовый'))
+            ->assertOk()->assertSeeText('132.52 BYN');
+        Http::assertNothingSent();
+    }
 
     private function workbook(array $rows): string
     {

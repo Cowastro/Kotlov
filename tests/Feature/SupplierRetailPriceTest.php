@@ -12,7 +12,7 @@ use App\Services\Pricing\SupplierRetailPrice;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Tests\TestCase;
 
-/** One retail per card: the minimum РРЦ (or market price) of its suppliers; the import never lifts the price hold. */
+/** Fresh matched stock and recommended retail remove the hold; uncertain offers keep manual review. */
 class SupplierRetailPriceTest extends TestCase
 {
     use RefreshDatabase;
@@ -158,6 +158,55 @@ class SupplierRetailPriceTest extends TestCase
         $this->assertSame(2, ProductRetailProposal::query()->count());
         $this->assertSame(100.0, (float) $card->fresh()->price);
         $this->assertTrue($card->fresh()->requires_price_confirmation);
+    }
+
+    public function test_fresh_matched_stock_and_rrc_release_hold_and_beat_old_cheaper_preorder(): void
+    {
+        $card = $this->card(106.26, held: true);
+        $old = $this->offer($card, $this->other, 95.63, 106.26, status: 'preorder');
+        $old->forceFill(['last_synced_at' => now()->subMonth()])->save();
+        $fresh = $this->offer($card, $this->bereg, 99.97, 132.52);
+        $fresh->forceFill(['stock_quantity' => 19, 'last_synced_at' => now(), 'last_stock_synced_at' => now()])->save();
+        $proposal = ProductRetailProposal::create(['product_id' => $card->id, 'supplier_id' => $this->other->id,
+            'supplier_product_id' => $old->id, 'current_price' => 100, 'proposed_price' => 106.26,
+            'basis' => 'rrc', 'source' => 'test', 'state' => ProductRetailProposal::OPEN]);
+        $this->assertSame('updated', $this->rule()->apply($card, 'test')['action']);
+        $card->refresh();
+        $this->assertFalse($card->requires_price_confirmation);
+        $this->assertSame(132.52, (float) $card->price);
+        $this->assertTrue($card->hasVerifiedPublicPrice());
+        $this->assertTrue($card->canBeAddedToCart());
+        $this->assertSame('superseded', $proposal->fresh()->state);
+        $this->assertSame('unchanged', $this->rule()->apply($card->fresh(), 'test')['action']);
+        $this->assertSame(1, ProductRetailProposal::where('product_id', $card->id)->count());
+        $this->assertSame(19, $fresh->fresh()->stock_quantity);
+        $this->assertSame(99.97, (float) $fresh->fresh()->price_byn);
+    }
+
+    public function test_same_confirmed_price_clears_hold_without_changing_price(): void
+    {
+        $card = $this->card(120, held: true);
+        $offer = $this->offer($card, $this->bereg, 90, 120);
+        $offer->forceFill(['stock_quantity' => 2, 'last_synced_at' => now()])->save();
+        $this->assertSame('unchanged', $this->rule()->apply($card, 'test')['action']);
+        $this->assertFalse($card->fresh()->requires_price_confirmation);
+        $this->assertSame(120.0, (float) $card->fresh()->price);
+        $this->assertDatabaseCount('product_retail_proposals', 0);
+    }
+
+    public function test_unverified_stock_price_or_match_cannot_release_hold(): void
+    {
+        foreach ([['stock_quantity' => null], ['stock_quantity' => 0],
+            ['last_stock_synced_at' => now()->subDays(30)], ['last_synced_at' => now()->subDays(30)],
+            ['match_status' => 'ignored'], ['match_confidence' => 'brand_assignment'], ['price_byn' => 130],
+        ] as $override) {
+            $card = $this->card(120, held: true);
+            $offer = $this->offer($card, $this->bereg, 90, 120);
+            $offer->forceFill(array_replace(['stock_quantity' => 2, 'last_synced_at' => now(),
+                'last_stock_synced_at' => now()], $override))->save();
+            $this->rule()->apply($card, 'test');
+            $this->assertTrue($card->fresh()->requires_price_confirmation);
+        }
     }
 
     public function test_price_from_1c_or_a_running_sale_is_not_touched(): void
