@@ -1,6 +1,7 @@
 <?php
 
 use App\Http\Middleware\AdminNoIndex;
+use App\Http\Middleware\CaptureLeadSource;
 use App\Http\Middleware\CapturePartnerAttribution;
 use App\Http\Middleware\CitySubdomain;
 use App\Http\Middleware\HandleRedirects;
@@ -39,7 +40,7 @@ return Application::configure(basePath: dirname(__DIR__))
             ProtectStorefrontPagination::class,
             ProtectCitySelection::class,
         ]);
-        $middleware->web(append: [CapturePartnerAttribution::class, ResolveMergedCartProducts::class, PersistCustomerCart::class]);
+        $middleware->web(append: [CapturePartnerAttribution::class, CaptureLeadSource::class, ResolveMergedCartProducts::class, PersistCustomerCart::class]);
         // The preference contains only a validated public city slug. Keeping
         // it plain lets global middleware read it before the web stack runs.
         $middleware->encryptCookies(except: ['selected_city', 'selected_city_source']);
