@@ -717,6 +717,7 @@ jobs:
             grep -E '^audit\.rusklimat_sync\.new=[a-z0-9-]+:[a-z0-9-]+:-?[0-9]+:[0-9]+:[a-z_]+$' "$detail_log" | head -400 || true
             grep -E '^audit\.rusklimat_sync\.review=[a-z0-9-]+:[a-z0-9-]+:[0-9]+:-?[0-9]+:[0-9]+$' "$detail_log" | head -400 || true
             grep -E '^audit\.rusklimat_sync\.(linked=[a-z0-9-]+:[0-9]+|link_invalid=[0-9:]*)$' "$detail_log" | head -100 || true
+            grep -E '^audit\.rusklimat_sync\.match=[a-z0-9-]+:[a-z0-9-]+:[0-9]+:[a-z0-9._-]+:[a-z0-9-]+:[0-9]+:[a-z_]+$' "$detail_log" | head -1500 || true
             echo "safe_rusklimat_sync_end"
           fi
           if [[ "${ARTISAN_ARGV[0]:-}" == "catalog:enrich-from-url" ]]; then

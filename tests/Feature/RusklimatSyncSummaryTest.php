@@ -3,6 +3,7 @@
 namespace Tests\Feature;
 
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\DB;
 use Tests\TestCase;
 
@@ -51,6 +52,39 @@ class RusklimatSyncSummaryTest extends TestCase
         $this->artisan('supplier:sync-rusklimat', ['--dry-run' => true, '--stock-file' => $file, '--no-images' => true])
             ->expectsOutputToContain("audit.rusklimat_sync.review=ns-7700001:zilon:{$productId}:3:620")
             ->assertSuccessful();
+    }
+
+    public function test_dry_run_lists_guessed_first_links_with_the_card_and_whitelisted_shape(): void
+    {
+        if (! DB::table('suppliers')->where('code', 'rusklimat')->exists()) {
+            DB::table('suppliers')->insert(['code' => 'rusklimat', 'name' => 'Русклимат', 'is_active' => true, 'created_at' => now(), 'updated_at' => now()]);
+        }
+        $now = now();
+        $brandId = (int) DB::table('brands')->whereRaw('lower(name) = ?', ['zilon'])->value('id');
+        if ($brandId === 0) {
+            $brandId = (int) DB::table('brands')->insertGetId(['name' => 'Zilon', 'slug' => 'zilon-match-test', 'is_active' => true, 'created_at' => $now, 'updated_at' => $now]);
+        }
+        $categoryId = DB::table('categories')->insertGetId(['name' => 'Тепловые завесы', 'slug' => 'zavesy-match-test', 'is_active' => true, 'created_at' => $now, 'updated_at' => $now]);
+        $productId = DB::table('products')->insertGetId([
+            'category_id' => $categoryId, 'brand_id' => $brandId, 'name' => 'Тепловая завеса Zilon ZVV-1.5E9S',
+            'slug' => 'zilon-zvv-15e9s-match-test', 'sku' => 'ZM-MATCH-1', 'price' => 500, 'currency' => 'BYN',
+            'is_active' => true, 'is_archived' => false, 'in_stock' => false, 'availability_status' => 'check',
+            'requires_price_confirmation' => true, 'created_at' => $now, 'updated_at' => $now,
+        ]);
+        $file = tempnam(sys_get_temp_dir(), 'rk').'.csv';
+        file_put_contents($file, "Группа,Модель,\"Наличие,шт\",\"Розница, BYN\",\"Дилер, BYN\",НС-код,Бренд\n"
+            ."Тепловые завесы Zilon,Тепловая завеса Zilon ZVV-1.5E9S,3,620,400,НС-7700002,Zilon\n");
+
+        $this->artisan('supplier:sync-rusklimat', ['--dry-run' => true, '--stock-file' => $file, '--no-images' => true])
+            ->expectsOutputToContain("audit.rusklimat_sync.match=ns-7700002:zilon:{$productId}:zilon-zvv-15e9s-match-test:")
+            ->assertSuccessful();
+
+        Artisan::call('supplier:sync-rusklimat', ['--dry-run' => true, '--stock-file' => $file, '--no-images' => true]);
+        $lines = preg_grep('/^audit\.rusklimat_sync\.match=/', explode("\n", Artisan::output()));
+        $this->assertNotEmpty($lines);
+        foreach ($lines as $line) {
+            $this->assertMatchesRegularExpression('/^audit\.rusklimat_sync\.match=[a-z0-9-]+:[a-z0-9-]+:[0-9]+:[a-z0-9._-]+:[a-z0-9-]+:[0-9]+:[a-z_]+$/', trim($line));
+        }
     }
 
     public function test_boneco_accessories_go_to_humidifiers(): void

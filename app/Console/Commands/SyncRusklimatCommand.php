@@ -1043,6 +1043,15 @@ class SyncRusklimatCommand extends Command
                 $this->line(sprintf('audit.rusklimat_sync.linked=%s:%d',
                     Str::slug((string) $row['article']) ?: 'none', (int) ($row['matched_product_id'] ?? 0)));
             }
+            // Guessed first links (sheet row → card): reviewed before a supervised --apply.
+            if (in_array($row['confidence'] ?? '', ['exact_sku', 'brand_model_name', 'brand_article_model'], true)) {
+                $pid = (int) ($row['matched_product_id'] ?? 0);
+                $this->line(sprintf('audit.rusklimat_sync.match=%s:%s:%d:%s:%s:%d:%s',
+                    Str::slug((string) $row['article']) ?: 'none', Str::slug((string) ($row['brand'] ?? '')) ?: 'none',
+                    $pid, (string) (DB::table('products')->where('id', $pid)->value('slug') ?: 'none'),
+                    Str::limit(Str::slug((string) ($row['name'] ?? '')), 90, '') ?: 'none',
+                    (int) round((float) ($row['retail_price'] ?? 0)), (string) $row['confidence']));
+            }
             // Low-confidence guesses: the sheet row and the card the sync would attach it to.
             if (($row['confidence'] ?? '') === 'manual_review') {
                 $this->line(sprintf('audit.rusklimat_sync.review=%s:%s:%d:%d:%d',
