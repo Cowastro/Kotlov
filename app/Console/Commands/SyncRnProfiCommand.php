@@ -903,6 +903,8 @@ class SyncRnProfiCommand extends Command
         foreach ($legacyAliases as $canonical => $productIds) {
             if (! isset($this->indexBySupplierArticle[$canonical]) && count(array_unique($productIds)) === 1) {
                 $this->indexBySupplierArticle[$canonical] = $productIds[0];
+                $legacyArticle = 'THERMEXМОДЕЛЬ'.substr($canonical, strlen('THERMEX'));
+                $this->sourceUrlBySupplierArticle[$canonical] = $this->sourceUrlBySupplierArticle[$legacyArticle] ?? null;
             }
         }
 
@@ -4154,7 +4156,7 @@ PROMPT;
             'product_id' => (int) $row['matched_product_id'],
             'product_sku' => $row['matched_sku'],
             'supplier_name' => trim(($row['resolved_brand'] ?: $row['brand']) . ' ' . $row['name']),
-            'source_url' => $row['source_url'] ?? self::SOURCE_URL,
+            'source_url' => $row['source_url'] ?? $row['current_source_url'] ?? self::SOURCE_URL,
             'price' => $row['price'],
             'currency' => 'BYN',
             'currency_rate' => 1.0,

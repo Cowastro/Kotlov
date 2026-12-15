@@ -35,12 +35,14 @@ class RnProfiStaleStockTest extends TestCase
         Brand::firstOrCreate(['name'=>'EuroElite'], ['slug'=>'euroelite']);
         $e = $this->offer('THERMEXEUROELITEF10','12. Котлы THERMEX');
         $fh = $this->offer('THERMEXМОДЕЛЬEUROELITEFH32','12. Котлы THERMEX');
+        $fh->update(['source_url'=>'https://example.test/thermex-fh32']);
         $this->runCsv('12. Котлы THERMEX', "Модель,Описание,ОПТ,РРЦ,Наличие\nEuroElite F10,2-контурный,1520,1890,Нет в наличии\nМодель EuroElite FН32,2-контурный,2200,2560,В наличии\n");
         $this->assertSame('out_of_stock',$e->fresh()->stock_status);
         $this->assertFalse($e->fresh()->in_stock);
         $this->assertTrue($fh->fresh()->in_stock);
         $this->assertSame('THERMEXEUROELITEFH32',$fh->fresh()->supplier_article);
         $this->assertSame($fh->product_id,$fh->fresh()->product_id);
+        $this->assertSame('https://example.test/thermex-fh32',$fh->fresh()->source_url);
         $this->assertSame('999.00',$e->product->fresh()->price);
         Http::assertNothingSent();
     }
