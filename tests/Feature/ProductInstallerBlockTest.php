@@ -67,7 +67,7 @@ class ProductInstallerBlockTest extends TestCase
             ->assertSee('УП «МИСТЕРС»')
             ->assertDontSee('tel:+375440000000', false)
             ->assertDontSee('installer-placements/'.$this->placement->id.'/profile', false)
-            ->assertSee('Заказать обратный звонок')
+            ->assertSee('Связаться')
             ->assertSee('Монтажник перезвонит и уточнит стоимость и состав работ')
             ->assertDontSee('Реклама</span>', false)
             ->assertDontSee('подключение газа')

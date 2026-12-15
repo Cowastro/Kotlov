@@ -1,0 +1,42 @@
+/* Shared product services: storefront tokens, one installer form and compact responsive rows. */
+.product-service-strip {
+    --service-accent: var(--primary, #DC4646);
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    margin: 24px 0 30px;
+    border: 1px solid var(--line, #ebebeb);
+    border-radius: 14px;
+    background: var(--white, #fff);
+}
+.product-service-strip--with-installer { grid-template-columns: 1fr 1.25fr 1fr; }
+.product-service-strip__item { min-width: 0; padding: 18px 22px; }
+.product-service-strip__item + .product-service-strip__item { border-left: 1px solid var(--line, #ebebeb); }
+.product-service-strip__heading { display: flex; gap: 10px; align-items: center; margin-bottom: 10px; }
+.product-service-strip__icon { display: grid; flex: 0 0 32px; width: 32px; height: 32px; place-items: center; border-radius: 9px; color: var(--service-accent); background: rgba(220,70,70,.07); background: color-mix(in srgb, var(--service-accent) 7%, white); }
+.product-service-strip__item h2 { margin: 0; font-size: 16px; font-weight: 650; line-height: 1.3; color: var(--main, #181818); }
+.product-service-strip__item p { margin: 0 0 6px; color: var(--text-2, #696e73); font-size: 13px; line-height: 1.5; }
+.product-service-strip__item strong { color: var(--main, #303030); font-weight: 600; }
+.product-service-strip__link { display: inline-flex; gap: 7px; align-items: center; padding: 4px 0; color: var(--service-accent); font-size: 13px; font-weight: 600; text-decoration: none; }
+.product-service-strip__link:hover { color: var(--service-accent); text-decoration: underline; text-underline-offset: 3px; }
+.product-service-strip__link:focus-visible { outline: 2px solid var(--service-accent); outline-offset: 3px; border-radius: 3px; }
+.product-service-strip__installer .product-installer-block { padding: 0; margin: 0; border: 0; border-radius: 0; background: transparent; }
+.product-service-strip__installer .product-installer-block__heading { display: block; background: transparent; margin: 0; }
+.product-service-strip__installer .product-installer-block__title { margin: 0; }
+.product-service-strip__installer .product-installer-block__eyebrow { margin: 3px 0 0; font-size: 11px; line-height: 1.3; }
+.product-service-strip__installer .installer-choice-card { grid-template-columns: minmax(0, 1fr) auto; gap: 8px; padding: 5px 0 7px; border-top: 0; }
+.product-service-strip__installer .installer-choice-card--with-photo { grid-template-columns: 28px minmax(0, 1fr) auto; }
+.product-service-strip__installer .installer-choice-card + .installer-choice-card { padding-top: 9px; border-top: 1px solid var(--line, #ebebeb); }
+.product-service-strip__installer .installer-choice-card__placeholder { display: none; }
+.product-service-strip__installer .installer-choice-card__photo { width: 28px; height: 28px; border-radius: 7px; }
+.product-service-strip__installer .installer-choice-card__name { font-size: 13px; }
+.product-service-strip__installer .installer-choice-card__meta { margin: 2px 0 0; font-size: 11px; }
+.product-service-strip__installer .installer-choice-card__actions { grid-column: auto; }
+.product-service-strip__installer .installer-choice-button { min-height: 40px; width: auto; padding: 8px 14px; border-color: var(--service-accent); background: var(--service-accent); color: #fff; font-size: 13px; }
+.product-service-strip__installer .installer-choice-button:hover { border-color: var(--service-accent); background: var(--service-accent); filter: brightness(.94); }
+.product-service-strip__installer .installer-choice-note { margin: 2px 0 0; font-size: 11px; line-height: 1.45; }
+@media (max-width: 991px) {
+    .product-service-strip, .product-service-strip--with-installer { grid-template-columns: minmax(0, 1fr); margin: 20px 16px; }
+    .product-service-strip__item { padding: 15px 17px; }
+    .product-service-strip__item + .product-service-strip__item { border-left: 0; border-top: 1px solid var(--line, #ebebeb); }
+    .product-service-strip__heading { margin-bottom: 8px; }
+}
