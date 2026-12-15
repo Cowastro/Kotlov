@@ -75,10 +75,10 @@
     {{-- Основной блок товара --}}
     <section class="section-product-single tf-main-product section-image-zoom {{ str_starts_with($product->slug, 'pelletnaya-gorelka-hotta-ceramik-') ? 'hotta-product-gallery' : '' }}">
         <div class="container">
-            <div class="row">
+            <div class="row {{ ($installerPlacements ?? collect())->isNotEmpty() ? 'product-overview-grid' : '' }}">
 
                 {{-- Галерея --}}
-                <div class="col-md-6">
+                <div class="col-md-6 product-overview-gallery">
                     <div class="tf-product-media-wrap sticky-top">
                         @php
                             $isWishlisted = in_array((int) $product->id, $wishlistProductIds ?? [], true);
@@ -157,7 +157,7 @@
                 </div>
 
                 {{-- Информация --}}
-                <div class="col-md-6">
+                <div class="col-md-6 product-overview-information">
                     <div class="tf-product-info-wrap position-relative mt-md-0">
                         <div class="tf-zoom-main sticky-top"></div>
                         <div class="tf-product-info-list other-image-zoom">
@@ -666,11 +666,6 @@
                                 </a>
                             @endif
 
-                            {{-- Монтаж под ключ: монтажники из админки для категории товара и выбранного посетителем города --}}
-                            @if (($installerPlacements ?? collect())->isNotEmpty())
-                                @include('partials.product-installer-block')
-                            @endif
-
                             @if ($heaterEquipment !== null)
                                 @include('partials.heater-equipment')
                             @endif
@@ -735,6 +730,12 @@
                     </div>
                 </div>
 
+                {{-- One installer block: under the gallery on desktop, after purchase information on mobile. --}}
+                @if (($installerPlacements ?? collect())->isNotEmpty())
+                    <div class="product-overview-installation">
+                        @include('partials.product-installer-block')
+                    </div>
+                @endif
             </div>
             @include('partials.product-where-to-buy')
         </div>
@@ -1598,6 +1599,38 @@
 <link rel="stylesheet" href="{{ asset('css/product-description-faq.css') }}">
 @endif
 <style>
+/* Keep one form and one impression observer while adapting the two-column card. */
+.product-overview-grid.row {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 24px;
+    margin-left: 0 !important;
+    margin-right: 0 !important;
+}
+.product-overview-grid > * {
+    width: auto;
+    min-width: 0;
+    padding-inline: 0 !important;
+    margin-top: 0;
+}
+.product-overview-grid .product-installer-block { margin-bottom: 0; }
+@media (max-width: 991px) {
+    .product-overview-grid > .product-overview-installation { padding-inline: 16px !important; }
+}
+@media (min-width: 992px) {
+    .product-overview-grid.row {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        grid-template-rows: auto 1fr;
+        grid-template-areas: "gallery information" "installation information";
+        column-gap: 48px;
+        align-items: start;
+    }
+    .product-overview-grid > .product-overview-gallery { grid-area: gallery; }
+    .product-overview-grid > .product-overview-information { grid-area: information; }
+    .product-overview-grid > .product-overview-installation { grid-area: installation; }
+    .product-overview-grid .tf-product-info-wrap { margin-left: 0; }
+}
+
 .chimney-product-offer{background:#f7f7f5}.chimney-product-offer__head{display:flex;align-items:end;justify-content:space-between;gap:24px;margin-bottom:28px}.chimney-product-offer__head p{max-width:720px;margin:0;color:var(--text-2)}.chimney-product-offer__eyebrow{display:block;margin-bottom:8px;color:#c63c32;font-size:12px;font-weight:800;letter-spacing:.08em;text-transform:uppercase}@media(max-width:767px){.chimney-product-offer__head{align-items:stretch;flex-direction:column}.chimney-product-offer__head .tf-btn{width:100%}}
 .product-model-selector__title {
     margin: 0 0 8px;
