@@ -1,100 +1,10 @@
 @extends('layouts.amerce')
 
-@section('title', ($installer->contact_name ?: $installer->company_name) . ' — монтажник систем отопления | KOTLOV')
-@section('description', $installer->short_description ?: 'Проверенный монтажник KOTLOV: профиль, специализации, география и реальные выполненные работы.')
+@section('title', ($installer->company_name ?: $installer->contact_name) . ' — монтажник систем отопления | KOTLOV')
+@section('description', $installer->short_description ?: 'Монтажник на KOTLOV: профиль, специализации, география и выполненные работы.')
 
 @push('styles')
-<style>
-    .installer-profile { --ip-accent:#f28c00; --ip-ink:#101010; }
-    .installer-profile .sidebar-account-wrap { padding:20px;border:1px solid #e7e7e7;border-radius:20px;background:#fff;box-shadow:0 12px 34px rgba(0,0,0,.05); }
-    .installer-profile__portrait { width:100%;aspect-ratio:4/3;border-radius:16px;overflow:hidden;background:linear-gradient(145deg,#f0f0f0,#fff5e6); }
-    .installer-profile__portrait img { width:100%;height:100%;object-fit:cover; }
-    .installer-profile__portrait.is-logo img { object-fit:contain;padding:22px;background:#f7f7f7; }
-    .installer-profile__portrait-empty { display:flex;align-items:center;justify-content:center;width:100%;height:100%;font-size:48px;font-weight:750;color:#333; }
-    .installer-profile__mobile-cover { display:none;aspect-ratio:16/10;margin-bottom:14px;border-radius:18px;overflow:hidden;background:#f2f2f2; }
-    .installer-profile__mobile-cover img { width:100%;height:100%;object-fit:cover; }
-    .installer-profile__mobile-cover.is-logo img { object-fit:contain;padding:24px;background:#f7f7f7; }
-    .installer-profile__mobile-cta { display:none; }
-    .installer-profile__trust { display:inline-flex;align-items:center;gap:6px;padding:6px 10px;border-radius:999px;background:#eaf8ef;color:#16713a;font-size:11px;font-weight:750; }
-    .installer-profile__lead { padding:26px;border-radius:20px;background:linear-gradient(135deg,#101010 0%,#29231d 68%,#493017 100%);color:#fff; }
-    .installer-profile__lead .cl-text-2 { color:rgba(255,255,255,.72)!important; }
-    .installer-profile__lead .installer-profile__chip { background:rgba(255,255,255,.1);color:#fff;border:1px solid rgba(255,255,255,.12); }
-    .installer-profile__hero-actions { display:flex;flex-wrap:wrap;gap:10px;margin-top:20px; }
-    .installer-profile__hero-actions .tf-btn { min-width:190px; }
-    .installer-profile__hero-actions .btn-outline { border-color:rgba(255,255,255,.35);color:#fff; }
-    .installer-profile__hero-actions .btn-outline:hover { border-color:#fff;background:#fff;color:#101010; }
-    .installer-profile__metrics { display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;margin-top:24px;padding-top:20px;border-top:1px solid rgba(255,255,255,.15); }
-    .installer-profile__metric { min-width:0;padding:12px 14px;border-radius:14px;background:rgba(255,255,255,.075); }
-    .installer-profile__metric strong { display:block;color:#fff;font-size:24px;line-height:1.05; }
-    .installer-profile__metric span { display:block;margin-top:5px;color:rgba(255,255,255,.66);font-size:11px;line-height:1.35; }
-    .installer-profile__chip { display:inline-flex;padding:7px 11px;border-radius:999px;background:#f3f3f3;color:#333;font-size:12px;font-weight:650; }
-    .installer-profile__process { padding:24px;border:1px solid #e8e8e8;border-radius:20px;background:#fafafa; }
-    .installer-profile__process-grid { display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px;margin-top:18px; }
-    .installer-profile__process-step { position:relative;padding:17px 15px;border-radius:14px;background:#fff;border:1px solid #ececec; }
-    .installer-profile__process-step small { display:block;margin-bottom:8px;color:#b46500;font-size:10px;font-weight:800;letter-spacing:.08em; }
-    .installer-profile__process-step strong { display:block;margin-bottom:5px;font-size:14px; }
-    .installer-profile__process-step p { color:#777;font-size:12px;line-height:1.45; }
-    .installer-profile__gallery { display:grid;grid-template-columns:2fr 1fr 1fr;gap:10px; }
-    .installer-profile__gallery a { min-height:150px;border-radius:14px;overflow:hidden;background:#eee; }
-    .installer-profile__gallery a:first-child { grid-row:span 2; }
-    .installer-profile__gallery img { width:100%;height:100%;object-fit:cover;transition:transform .3s ease; }
-    .installer-profile__gallery a:hover img { transform:scale(1.025); }
-    .installer-work-card { height:100%;overflow:hidden;border:1px solid #e8e8e8;border-radius:16px;background:#fff;box-shadow:0 8px 24px rgba(0,0,0,.045); }
-    .installer-work-card__media { position:relative;display:block;aspect-ratio:16/10;overflow:hidden;background:#efefef; }
-    .installer-work-card__media img { width:100%;height:100%;object-fit:cover;transition:transform .3s ease; }
-    .installer-work-card:hover .installer-work-card__media img { transform:scale(1.025); }
-    .installer-work-card__badge { position:absolute;top:12px;left:12px;padding:6px 9px;border-radius:999px;background:rgba(17,17,17,.86);color:#fff;font-size:10px;font-weight:750;backdrop-filter:blur(8px); }
-    .installer-work-card__count { position:absolute;right:12px;bottom:12px;padding:6px 9px;border-radius:999px;background:rgba(255,255,255,.9);color:#101010;font-size:10px;font-weight:750;backdrop-filter:blur(8px); }
-    .installer-work-card__gallery { display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px;padding:6px 6px 0;background:#fff; }
-    .installer-work-card__gallery a { display:block;aspect-ratio:4/3;overflow:hidden;border-radius:10px;background:#efefef; }
-    .installer-work-card__gallery img { width:100%;height:100%;object-fit:cover;transition:transform .25s ease; }
-    .installer-work-card__gallery a:hover img { transform:scale(1.04); }
-    .installer-gallery-trigger { position:relative;cursor:zoom-in; }
-    .installer-gallery-trigger::after { content:"↗";position:absolute;right:10px;top:10px;display:grid;place-items:center;width:32px;height:32px;border-radius:50%;background:rgba(17,17,17,.72);color:#fff;font-size:15px;line-height:1;opacity:0;transform:translateY(4px);transition:opacity .2s ease,transform .2s ease;backdrop-filter:blur(8px); }
-    .installer-gallery-trigger:hover::after,.installer-gallery-trigger:focus-visible::after { opacity:1;transform:none; }
-    .installer-lightbox[hidden] { display:none!important; }
-    .installer-lightbox { position:fixed;inset:0;z-index:10050;display:flex;align-items:center;justify-content:center;padding:24px;background:rgba(9,9,9,.94); }
-    .installer-lightbox__stage { position:relative;display:flex;align-items:center;justify-content:center;width:min(1240px,100%);height:min(88vh,900px); }
-    .installer-lightbox__image { display:block;max-width:100%;max-height:100%;object-fit:contain;border-radius:10px;box-shadow:0 24px 80px rgba(0,0,0,.45);user-select:none; }
-    .installer-lightbox__close,.installer-lightbox__nav { position:absolute;z-index:2;display:grid;place-items:center;border:0;border-radius:50%;background:rgba(255,255,255,.94);color:#101010;box-shadow:0 8px 28px rgba(0,0,0,.22);transition:transform .2s ease,background .2s ease; }
-    .installer-lightbox__close:hover,.installer-lightbox__nav:hover { background:#fff;transform:scale(1.05); }
-    .installer-lightbox__close { top:18px;right:18px;width:44px;height:44px;font-size:28px; }
-    .installer-lightbox__nav { top:50%;width:50px;height:50px;margin-top:-25px;font-size:29px; }
-    .installer-lightbox__prev { left:18px; }
-    .installer-lightbox__next { right:18px; }
-    .installer-lightbox__counter { position:absolute;bottom:18px;left:50%;z-index:2;transform:translateX(-50%);padding:7px 13px;border-radius:999px;background:rgba(17,17,17,.72);color:#fff;font-size:12px;font-weight:700;backdrop-filter:blur(8px); }
-    body.installer-lightbox-open { overflow:hidden; }
-    .installer-work-card__body { padding:18px; }
-    .installer-work-card__description { color:#666;font-size:13px;line-height:1.55; }
-    .installer-work-card__link { display:inline-flex;align-items:center;gap:6px;margin-top:12px;color:#a85d00;font-size:13px;font-weight:750; }
-    @media(max-width:991px){
-        .installer-profile__sidebar-col { display:none; }
-        .installer-profile__content-col { width:100%;margin-left:0!important; }
-        .installer-profile__mobile-cover,.installer-profile__mobile-cta { display:block; }
-        .installer-profile__mobile-cta { margin-top:18px; }
-        .installer-profile__process-grid { grid-template-columns:repeat(2,minmax(0,1fr)); }
-    }
-    @media(max-width:575px){
-        .installer-profile__lead { padding:20px; }
-        .installer-profile__hero-actions { display:grid;grid-template-columns:1fr; }
-        .installer-profile__hero-actions .tf-btn { min-width:0;width:100%; }
-        .installer-profile__metrics { grid-template-columns:1fr 1fr; }
-        .installer-profile__metric:last-child:nth-child(odd) { grid-column:1/-1; }
-        .installer-profile__process { padding:18px; }
-        .installer-profile__process-grid { grid-template-columns:1fr; }
-        .installer-profile__gallery { grid-template-columns:1fr 1fr; }
-        .installer-profile__gallery a { min-height:118px; }
-        .installer-profile__gallery a:first-child { grid-column:1/-1;grid-row:auto;min-height:220px; }
-        .installer-gallery-trigger::after { opacity:1;transform:none;width:28px;height:28px;font-size:13px; }
-        .installer-lightbox { padding:12px; }
-        .installer-lightbox__stage { height:82vh; }
-        .installer-lightbox__close { top:12px;right:12px;width:40px;height:40px; }
-        .installer-lightbox__nav { width:42px;height:42px;margin-top:-21px;font-size:24px; }
-        .installer-lightbox__prev { left:8px; }
-        .installer-lightbox__next { right:8px; }
-        .installer-lightbox__counter { bottom:12px; }
-    }
-</style>
+<link rel="stylesheet" href="{{ asset('css/installer-profile.css') }}?v={{ filemtime(public_path('css/installer-profile.css')) }}">
 @endpush
 
 @section('content')
@@ -262,6 +172,12 @@
                 {{-- ══ ПРАВАЯ КОЛОНКА: my-account-content ════════════════ --}}
                 <div class="col-lg-8 ms-auto installer-profile__content-col">
                     <div class="my-account-content">
+                        <nav class="installer-profile__section-nav" aria-label="Разделы профиля">
+                            <a href="#section-works"><i class="icon icon-Images" aria-hidden="true"></i>Работы</a>
+                            <a href="#section-about">О специалисте</a>
+                            <a href="#section-geo">География</a>
+                            <a href="#section-contacts"><i class="icon icon-Phone" aria-hidden="true"></i>Контакты</a>
+                        </nav>
 
                         @if($profileMedia)
                         <div class="installer-profile__mobile-cover {{ $profileMediaIsLogo ? 'is-logo' : '' }}">
@@ -271,10 +187,10 @@
 
                         {{-- ── О специалисте ──────────────────────────── --}}
                         <div id="section-about" class="account-my_address installer-profile__lead mb-32">
-                            <p class="text-caption-01 mb-8" style="color:#f2a13a;font-weight:750;letter-spacing:.08em;text-transform:uppercase;">Проверенный специалист KOTLOV</p>
-                            <h1 class="h3 mb-12" style="color:#fff;">{{ $installer->contact_name ?: $installer->company_name }}</h1>
+                            <p class="text-caption-01 mb-8 installer-profile__kicker">{{ $installer->is_verified ? 'Проверенный специалист KOTLOV' : 'Монтажник на KOTLOV' }}</p>
+                            <h1 class="h3 mb-12">{{ $installer->company_name ?: $installer->contact_name }}</h1>
                             @if($installer->company_name && $installer->contact_name)
-                            <p class="text-body-1 cl-text-2 mb-12">{{ $installer->company_name }}</p>
+                            <p class="text-body-1 cl-text-2 mb-12">{{ $installer->contact_name }}</p>
                             @endif
 
                             @if($installer->short_description)
@@ -299,6 +215,9 @@
                             @endif
 
                             <div class="installer-profile__hero-actions">
+                                @if($installer->works->isNotEmpty())
+                                <a href="#section-works" class="tf-btn btn-outline text-center">Смотреть работы ↓</a>
+                                @endif
                                 <a href="{{ route('install-requests.create', ['installer' => $installer->id]) }}" class="tf-btn animate-btn text-center">
                                     Обсудить монтаж
                                 </a>
@@ -358,6 +277,100 @@
                             </div>
                         </div>
                         @endif
+
+                        {{-- ── Портфолио работ ─────────────────────────── --}}
+                        <div id="section-works" class="account-my_address mb-32">
+                            <h4 class="account-title">Портфолио работ</h4>
+
+                            @if($installer->works->isEmpty())
+                            <p class="text-body-1 cl-text-3">Портфолио пока не заполнено.</p>
+                            @else
+                            @php
+                                $workTypeLabels = [
+                                    'heating'       => 'Монтаж котла',
+                                    'heatpump'      => 'Тепловой насос',
+                                    'radiators'     => 'Радиаторное отопление',
+                                    'solid_fuel'    => 'Твердотопливный котёл',
+                                    'pellet'        => 'Пеллетный котёл',
+                                    'underfloor'    => 'Тёплый пол',
+                                    'fireplace'     => 'Камин / печь',
+                                    'chimney'       => 'Дымоход',
+                                    'sauna'         => 'Баня / сауна',
+                                    'service'       => 'Сервис',
+                                    'commissioning' => 'Пусконаладка',
+                                ];
+                            @endphp
+                            <div class="row g-20">
+                                @foreach($installer->works as $work)
+                                @php
+                                    $workPhotos = collect(is_array($work->photos) ? $work->photos : [])
+                                        ->map(fn ($path) => \App\Support\InstallerMedia::url($path))
+                                        ->filter()
+                                        ->values();
+                                    $photo = $workPhotos->first();
+                                    $articleUrl = $work->blogPost ? route('blog.show', $work->blogPost->slug) : null;
+                                @endphp
+                                <div class="col-md-6">
+                                    <article class="installer-work-card">
+                                        @if($photo)
+                                        <a class="installer-work-card__media installer-gallery-trigger" href="{{ $photo }}"
+                                           data-installer-gallery="{{ $workPhotos->toJson() }}"
+                                           data-installer-gallery-index="0"
+                                           aria-label="Открыть галерею работы «{{ $work->title }}», фото 1 из {{ $workPhotos->count() }}">
+                                            <img src="{{ $photo }}" alt="{{ $work->title }}"
+                                                 loading="lazy">
+                                            <span class="installer-work-card__badge">Реальный объект</span>
+                                            @if($workPhotos->count() > 1)
+                                            <span class="installer-work-card__count">{{ $workPhotos->count() }} фото</span>
+                                            @endif
+                                        </a>
+                                        @if($workPhotos->count() > 1)
+                                        <div class="installer-work-card__gallery">
+                                            @foreach($workPhotos->skip(1)->take(3)->values() as $index => $galleryPhoto)
+                                            <a href="{{ $galleryPhoto }}" class="installer-gallery-trigger"
+                                               data-installer-gallery="{{ $workPhotos->toJson() }}"
+                                               data-installer-gallery-index="{{ $index + 1 }}"
+                                               aria-label="Открыть галерею работы «{{ $work->title }}», фото {{ $index + 2 }} из {{ $workPhotos->count() }}">
+                                                <img src="{{ $galleryPhoto }}" alt="{{ $work->title }} — фото {{ $index + 2 }}" loading="lazy">
+                                            </a>
+                                            @endforeach
+                                        </div>
+                                        @endif
+                                        @else
+                                        <div class="installer-work-card__media" style="display:flex;align-items:center;justify-content:center;">
+                                            <i class="icon icon-Image fs-32 cl-text-3"></i>
+                                        </div>
+                                        @endif
+                                        <div class="installer-work-card__body">
+                                            <h3 class="h6 mb-8">{{ $work->title }}</h3>
+                                            <div class="d-flex flex-wrap gap-8 mb-10">
+                                                @if($work->work_type)
+                                                <span class="installer-profile__chip">
+                                                    {{ $workTypeLabels[$work->work_type] ?? $work->work_type }}
+                                                </span>
+                                                @endif
+                                                @if($work->city)
+                                                <span class="text-caption-01 cl-text-3">
+                                                    <i class="icon icon-MapPin"></i> {{ $work->city }}
+                                                </span>
+                                                @endif
+                                            </div>
+                                            @if($work->description)
+                                            <p class="installer-work-card__description mb-10">{{ $work->description }}</p>
+                                            @endif
+                                            <p class="text-caption-01 cl-text-3 mb-0">
+                                                {{ implode(' · ', array_filter([$work->brand, $work->equipment_type, $work->completed_at?->translatedFormat('F Y')])) }}
+                                            </p>
+                                            @if($articleUrl)
+                                            <a class="installer-work-card__link" href="{{ $articleUrl }}">Подробный разбор объекта →</a>
+                                            @endif
+                                        </div>
+                                    </article>
+                                </div>
+                                @endforeach
+                            </div>
+                            @endif
+                        </div>
 
                         <div class="installer-profile__process mb-32">
                             <p class="text-caption-01 cl-text-3 mb-4">Без лишней переписки</p>
@@ -513,100 +526,6 @@
                         </div>
 
                         <div class="br-line fake-class" style="margin-bottom:24px;"></div>
-
-                        {{-- ── Портфолио работ ─────────────────────────── --}}
-                        <div id="section-works" class="account-my_address mb-32">
-                            <h4 class="account-title">Портфолио работ</h4>
-
-                            @if($installer->works->isEmpty())
-                            <p class="text-body-1 cl-text-3">Портфолио пока не заполнено.</p>
-                            @else
-                            @php
-                                $workTypeLabels = [
-                                    'heating'       => 'Монтаж котла',
-                                    'heatpump'      => 'Тепловой насос',
-                                    'radiators'     => 'Радиаторное отопление',
-                                    'solid_fuel'    => 'Твердотопливный котёл',
-                                    'pellet'        => 'Пеллетный котёл',
-                                    'underfloor'    => 'Тёплый пол',
-                                    'fireplace'     => 'Камин / печь',
-                                    'chimney'       => 'Дымоход',
-                                    'sauna'         => 'Баня / сауна',
-                                    'service'       => 'Сервис',
-                                    'commissioning' => 'Пусконаладка',
-                                ];
-                            @endphp
-                            <div class="row g-20">
-                                @foreach($installer->works as $work)
-                                @php
-                                    $workPhotos = collect(is_array($work->photos) ? $work->photos : [])
-                                        ->map(fn ($path) => \App\Support\InstallerMedia::url($path))
-                                        ->filter()
-                                        ->values();
-                                    $photo = $workPhotos->first();
-                                    $articleUrl = $work->blogPost ? route('blog.show', $work->blogPost->slug) : null;
-                                @endphp
-                                <div class="col-md-6">
-                                    <article class="installer-work-card">
-                                        @if($photo)
-                                        <a class="installer-work-card__media installer-gallery-trigger" href="{{ $photo }}"
-                                           data-installer-gallery="{{ $workPhotos->toJson() }}"
-                                           data-installer-gallery-index="0"
-                                           aria-label="Открыть галерею работы «{{ $work->title }}», фото 1 из {{ $workPhotos->count() }}">
-                                            <img src="{{ $photo }}" alt="{{ $work->title }}"
-                                                 loading="lazy">
-                                            <span class="installer-work-card__badge">Реальный объект</span>
-                                            @if($workPhotos->count() > 1)
-                                            <span class="installer-work-card__count">{{ $workPhotos->count() }} фото</span>
-                                            @endif
-                                        </a>
-                                        @if($workPhotos->count() > 1)
-                                        <div class="installer-work-card__gallery">
-                                            @foreach($workPhotos->skip(1)->take(3)->values() as $index => $galleryPhoto)
-                                            <a href="{{ $galleryPhoto }}" class="installer-gallery-trigger"
-                                               data-installer-gallery="{{ $workPhotos->toJson() }}"
-                                               data-installer-gallery-index="{{ $index + 1 }}"
-                                               aria-label="Открыть галерею работы «{{ $work->title }}», фото {{ $index + 2 }} из {{ $workPhotos->count() }}">
-                                                <img src="{{ $galleryPhoto }}" alt="{{ $work->title }} — фото {{ $index + 2 }}" loading="lazy">
-                                            </a>
-                                            @endforeach
-                                        </div>
-                                        @endif
-                                        @else
-                                        <div class="installer-work-card__media" style="display:flex;align-items:center;justify-content:center;">
-                                            <i class="icon icon-Image fs-32 cl-text-3"></i>
-                                        </div>
-                                        @endif
-                                        <div class="installer-work-card__body">
-                                            <h3 class="h6 mb-8">{{ $work->title }}</h3>
-                                            <div class="d-flex flex-wrap gap-8 mb-10">
-                                                @if($work->work_type)
-                                                <span class="installer-profile__chip">
-                                                    {{ $workTypeLabels[$work->work_type] ?? $work->work_type }}
-                                                </span>
-                                                @endif
-                                                @if($work->city)
-                                                <span class="text-caption-01 cl-text-3">
-                                                    <i class="icon icon-MapPin"></i> {{ $work->city }}
-                                                </span>
-                                                @endif
-                                            </div>
-                                            @if($work->description)
-                                            <p class="installer-work-card__description mb-10">{{ $work->description }}</p>
-                                            @endif
-                                            <p class="text-caption-01 cl-text-3 mb-0">
-                                                {{ implode(' · ', array_filter([$work->brand, $work->equipment_type, $work->completed_at?->translatedFormat('F Y')])) }}
-                                            </p>
-                                            @if($articleUrl)
-                                            <a class="installer-work-card__link" href="{{ $articleUrl }}">Подробный разбор объекта →</a>
-                                            @endif
-                                        </div>
-                                    </article>
-                                </div>
-                                @endforeach
-                            </div>
-                            @endif
-                        </div>
 
                         {{-- ── Сертификаты ─────────────────────────────── --}}
                         @if($installer->certificate_photo || ($installer->certificate_files && count($installer->certificate_files)))
