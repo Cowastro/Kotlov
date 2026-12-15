@@ -98,6 +98,16 @@ class InstallRequest extends Model
         'other' => 'Другое',
     ];
 
+    public function installationProductName(): ?string
+    {
+        return $this->project_details['product_name'] ?? $this->product?->name;
+    }
+
+    public function installationProductSku(): ?string
+    {
+        return $this->project_details['product_sku'] ?? $this->product?->sku;
+    }
+
     /** Installers this request was offered to by e-mail. */
     public function leads(): HasMany
     {
