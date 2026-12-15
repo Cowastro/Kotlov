@@ -156,6 +156,33 @@ class AfterHoursOnlineTest extends TestCase
         }
     }
 
+    public function test_product_seller_offers_cart_purchase_after_hours_and_restores_phone_at_opening(): void
+    {
+        $product = $this->product();
+        $product->update(['slug' => 'after-hours-cart-item']);
+        $client = B2bClient::create(['user_id' => User::factory()->create()->id, 'company_name' => 'Тест',
+            'status' => 'approved', 'partner_type' => 'wholesale', 'unp' => '193265863']);
+        PartnerBranch::create(['b2b_client_id' => $client->id, 'city_id' => City::where('slug', 'minsk')->value('id'),
+            'name' => 'Тестовая точка Минск', 'phones' => ['+375 (29) 111-22-33'], 'is_active' => true]);
+        $url = 'https://kotlov.by/'.$product->category->slug.'/'.$product->slug;
+        $this->withUnencryptedCookie('selected_city', 'minsk')->get($url)->assertOk()
+            ->assertSee('class="wtb__buy btn-add-to-cart"', false)
+            ->assertSee('data-after-add-url="'.route('cart').'"', false)
+            ->assertSee('Купить онлайн: Тест')->assertDontSee('Показать телефон Тестовая точка Минск');
+        $this->postJson(route('cart.add'), ['product_id' => $product->id, 'quantity' => 2])->assertOk();
+        $this->get(route('cart'))->assertOk()->assertSessionHas('cart.'.$product->id.'.quantity', 2);
+        $this->assertSame(0, Order::count());
+        Mail::assertNothingSent();
+
+        $this->travelTo(Carbon::parse('2026-12-08 10:00', 'Europe/Minsk'));
+        $this->get($url)->assertOk()->assertDontSee('class="wtb__buy btn-add-to-cart"', false)
+            ->assertSee('Показать телефон Тестовая точка Минск');
+
+        $this->travelTo(Carbon::parse('2026-12-08 20:00', 'Europe/Minsk'));
+        $product->update(['price' => 0]);
+        $this->get($url)->assertOk()->assertDontSee('class="wtb__buy btn-add-to-cart"', false);
+    }
+
     public function test_retail_cart_gets_three_percent_without_typing_a_code_at_night(): void
     {
         $product = $this->product();

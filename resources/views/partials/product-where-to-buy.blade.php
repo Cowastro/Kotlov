@@ -13,6 +13,7 @@
         'clock' => '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',
         'phone' => '<path d="M5 3h4l2 5-2.5 1.5a11 11 0 0 0 6 6L16 13l5 2v4a2 2 0 0 1-2 2A16 16 0 0 1 3 5a2 2 0 0 1 2-2z"/>',
         'shield' => '<path d="M12 3 4 6v6c0 4.5 3.4 8.3 8 9 4.6-.7 8-4.5 8-9V6z"/><path d="m9 12 2 2 4-4"/>',
+        'cart' => '<path d="M3 3h2l2 12h12l2-8H6"/><circle cx="9" cy="20" r="1"/><circle cx="18" cy="20" r="1"/>',
         'truck' => '<path d="M3 6h11v10H3zM14 9h4l3 3v4h-7"/><circle cx="7" cy="17.5" r="1.5"/><circle cx="17" cy="17.5" r="1.5"/>',
     ];
     $wtbIcon = fn (string $name): string => '<svg viewBox="0 0 24 24" aria-hidden="true">'.$wtbIcons[$name].'</svg>';
@@ -51,6 +52,10 @@
             .wtb__phone { display:inline-flex; align-items:center; gap:7px; min-height:40px; padding:9px 15px; border:0; border-radius:999px; background:#101010; color:#fff; font-size:13px; font-weight:600; white-space:nowrap; cursor:pointer; transition:.2s ease; }
             .wtb__phone svg { width:15px; height:15px; }
             .wtb__phone:hover { background:var(--primary,#DC4646); }
+            .wtb__buy { display:inline-flex;align-items:center;justify-content:center;gap:7px;min-height:44px;padding:10px 16px;border:0;border-radius:999px;background:var(--primary,#DC4646);color:#fff!important;font-size:13px;font-weight:650;white-space:nowrap; }
+            .wtb__buy svg { width:17px;height:17px; }
+            .wtb__buy:hover { background:#bc3434; }
+            .wtb__buy:focus-visible { outline:2px solid var(--primary,#DC4646);outline-offset:3px; }
             .wtb__phone:disabled { opacity:.6; cursor:default; }
             .wtb__phones { display:grid; gap:2px; text-align:right; }
             .wtb__phones a { color:var(--text,#111)!important; font-size:15px; font-weight:700; white-space:nowrap; }
@@ -126,7 +131,14 @@
                     </div>
                     <div data-wtb-slot>
                         @if($branch->isOnlineOnly())
-                            <span class="wtb__badge">Только онлайн</span>
+                            @if (($canBuy ?? false) && ! ($b2bOffer ?? null))
+                                <a href="{{ route('cart') }}" class="wtb__buy btn-add-to-cart"
+                                   data-product-id="{{ $product->id }}" data-qty-input=".product-main-qty"
+                                   data-after-add-url="{{ route('cart') }}"
+                                   aria-label="Купить онлайн: {{ $product->name }}">{!! $wtbIcon('cart') !!}<span>Купить онлайн</span></a>
+                            @else
+                                <span class="wtb__badge">Только онлайн</span>
+                            @endif
                         @else
                             <button type="button" class="wtb__phone"
                             data-wtb-phone="{{ route('partner-branches.phone', $branch) }}"
