@@ -41,6 +41,10 @@ class InstallRequestInfolist
                             ->formatStateUsing(fn ($state) => match ($state) {
                                 'heating' => 'Монтаж котла',
                                 'heatpump' => 'Монтаж теплового насоса',
+                                'solid_fuel' => 'Монтаж твердотопливного котла',
+                                'pellet' => 'Монтаж пеллетного котла',
+                                'radiators' => 'Монтаж радиаторов',
+                                'underfloor' => 'Монтаж тёплого пола',
                                 'fireplace' => 'Монтаж камина',
                                 'chimney' => 'Монтаж дымохода',
                                 'sauna' => 'Монтаж банной печи',
@@ -53,6 +57,7 @@ class InstallRequestInfolist
                             ->placeholder('-'),
                         TextEntry::make('product.name')
                             ->label('Товар')
+                            ->state(fn ($record) => $record->installationProductName())
                             ->placeholder('-'),
                         TextEntry::make('project_details.product_sku')
                             ->label('Артикул товара')

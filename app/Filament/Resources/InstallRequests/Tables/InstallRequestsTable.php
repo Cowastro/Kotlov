@@ -2,10 +2,10 @@
 
 namespace App\Filament\Resources\InstallRequests\Tables;
 
-use App\Models\InstallRequestLead;
-use App\Models\InstallerProfile;
-use App\Support\AdminPhoneLinks;
 use App\Filament\Resources\InstallRequests\Actions\SendToInstallersAction;
+use App\Models\InstallerProfile;
+use App\Models\InstallRequestLead;
+use App\Support\AdminPhoneLinks;
 use Filament\Actions\Action;
 use Filament\Actions\BulkActionGroup;
 use Filament\Actions\DeleteBulkAction;
@@ -21,7 +21,7 @@ class InstallRequestsTable
     public static function configure(Table $table): Table
     {
         return $table
-            ->modifyQueryUsing(fn ($query) => $query->with('leads'))
+            ->modifyQueryUsing(fn ($query) => $query->with(['leads', 'product', 'installerProfile']))
             ->columns([
                 TextColumn::make('customer_name')
                     ->label('Клиент')
@@ -54,6 +54,10 @@ class InstallRequestsTable
                     ->formatStateUsing(fn ($state) => match ($state) {
                         'heating' => 'Монтаж котла',
                         'heatpump' => 'Монтаж насоса',
+                        'solid_fuel' => 'Монтаж твердотопливного котла',
+                        'pellet' => 'Монтаж пеллетного котла',
+                        'radiators' => 'Монтаж радиаторов',
+                        'underfloor' => 'Монтаж тёплого пола',
                         'fireplace' => 'Монтаж камина',
                         'chimney' => 'Монтаж дымохода',
                         'sauna' => 'Монтаж банной печи',
@@ -68,6 +72,13 @@ class InstallRequestsTable
                     ->label('Город')
                     ->searchable()
                     ->sortable(),
+                TextColumn::make('product_context')
+                    ->label('Товар')
+                    ->state(fn ($record) => $record->installationProductName())
+                    ->description(fn ($record) => $record->installationProductSku())
+                    ->limit(44)
+                    ->tooltip(fn ($state) => $state)
+                    ->placeholder('—'),
                 TextColumn::make('address')
                     ->label('Адрес')
                     ->searchable()
@@ -193,6 +204,10 @@ class InstallRequestsTable
                     ->options([
                         'heating' => 'Монтаж котла',
                         'heatpump' => 'Монтаж теплового насоса',
+                        'solid_fuel' => 'Монтаж твердотопливного котла',
+                        'pellet' => 'Монтаж пеллетного котла',
+                        'radiators' => 'Монтаж радиаторов',
+                        'underfloor' => 'Монтаж тёплого пола',
                         'fireplace' => 'Монтаж камина',
                         'chimney' => 'Монтаж дымохода',
                         'sauna' => 'Монтаж банной печи',

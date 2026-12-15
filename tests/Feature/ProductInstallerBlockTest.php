@@ -285,6 +285,59 @@ class ProductInstallerBlockTest extends TestCase
         Mail::assertSent(InstallerLeadMail::class, 1);
     }
 
+    public function test_requests_from_regional_and_small_cities_keep_context_in_mail_and_crm(): void
+    {
+        Mail::fake();
+        $cases = [
+            ['minsk', 'Минск', 'kotly', 'heating'], ['brest', 'Брест', 'topki', 'fireplace'],
+            ['gomel', 'Гомель', 'radiatory', 'radiators'], ['grodno', 'Гродно', 'teplyj-pol', 'underfloor'],
+            ['vitebsk', 'Витебск', 'teplovyie-nasosyi', 'heatpump'], ['mogilev', 'Могилёв', 'pechki', 'fireplace'],
+            ['borisov', 'Борисов', 'tverdotoplivnye', 'solid_fuel'], ['malorita', 'Малорита', 'kotly-na-pelletah', 'pellet'],
+            ['oshmyanyi', 'Ошмяны', 'pechi-dlya-bani', 'sauna'],
+        ];
+        foreach (array_slice($cases, 2) as [$slug, $name]) {
+            $this->city($slug, $name, 'в '.$name);
+        }
+        $categories = $this->expandMisters();
+        foreach (['tverdotoplivnye', 'kotly-na-pelletah'] as $slug) {
+            $categories[$slug] = Category::firstOrCreate(['slug' => $slug], ['name' => $slug, 'parent_id' => $categories['kotly']->id, 'is_active' => true]);
+            $categories[$slug]->update(['parent_id' => $categories['kotly']->id, 'is_active' => true]);
+        }
+        foreach ($cases as $index => [$slug, $name, $category, $kind]) {
+            $city = City::where('slug', $slug)->firstOrFail();
+            $product = $this->product($categories[$category], 'context-'.$slug, 'Тестовое оборудование '.$name, 'CONTEXT-'.$slug);
+            $placement = app(ProductInstallerPlacements::class)->forProduct($product, $city)->sole();
+            $this->withServerVariables(['REMOTE_ADDR' => '192.0.2.'.($index + 1)])->chosenCity($slug)
+                ->from($this->url($product))->post(route('install-requests.store'), array_replace($this->form(), [
+                    'product_id' => $product->id, 'installer_placement_id' => $placement->id,
+                ]))->assertSessionHas('success');
+            $request = InstallRequest::latest('id')->firstOrFail();
+            $this->assertSame($name, $request->city);
+            $this->assertSame($kind, $request->specialization);
+            $this->assertSame($product->id, $request->product_id);
+            $this->assertSame($this->misters->id, $request->installer_profile_id);
+            $this->assertNotNull($request->leads()->sole()->notified_at);
+            $mail = Mail::sent(InstallerLeadMail::class)->last();
+            $this->assertTrue($mail->hasTo('misters@example.test'));
+            $html = $mail->render();
+            foreach ([$name, $product->name, $product->sku, InstallRequest::SPECIALIZATIONS[$kind]] as $text) {
+                $this->assertStringContainsString($text, $html);
+            }
+            $this->get($mail->leadUrl)->assertOk()->assertSee($product->name)->assertSee($product->sku)->assertSee($name);
+        }
+        $this->assertSame(count($cases), InstallRequest::count());
+        $this->assertSame(count($cases), InstallRequestLead::count());
+        Mail::assertSent(InstallerLeadMail::class, count($cases));
+        $oldName = $product->name;
+        $product->update(['name' => 'Переименованный товар']);
+        $this->assertSame($oldName, $request->fresh()->installationProductName());
+        $admin = User::factory()->create(['role' => 'admin', 'is_active' => true]);
+        $this->actingAs($admin)->get('/admin/install-requests')->assertOk()
+            ->assertSee('CONTEXT-brest')->assertSee('Монтаж твердотопливного котла')->assertSee('Монтаж пеллетного котла');
+        $this->get('/admin/install-requests/'.$request->id)->assertOk()
+            ->assertSee($oldName)->assertSee('CONTEXT-oshmyanyi')->assertSee('Ошмяны')->assertSee('Монтаж банной печи');
+    }
+
     private function expandMisters(): array
     {
         $this->misters->update(['slug' => 'up-misters']);

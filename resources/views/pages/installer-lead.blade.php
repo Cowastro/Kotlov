@@ -36,6 +36,10 @@
             @if(! empty($details['property_area']))<dt>Площадь</dt><dd>{{ $details['property_area'] }} м²</dd>@endif
         </dl>
 
+        @if($installRequest->installationProductName())
+            <dl><dt>Товар</dt><dd>{{ $installRequest->installationProductName() }}@if($installRequest->installationProductSku()) · {{ $installRequest->installationProductSku() }}@endif</dd></dl>
+        @endif
+
         @if(trim($description) !== '')
             <h2>Что нужно сделать</h2>
             <p class="desc">{{ $description }}</p>

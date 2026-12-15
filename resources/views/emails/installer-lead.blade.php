@@ -15,6 +15,9 @@
         @if($place)
             <tr><td style="padding:6px 0;color:#6b6b6b">Где</td><td style="padding:6px 0">{{ $place }}</td></tr>
         @endif
+        @if($request->installationProductName())
+            <tr><td style="padding:6px 0;color:#6b6b6b">Товар</td><td style="padding:6px 0">{{ $request->installationProductName() }}@if($request->installationProductSku()) · {{ $request->installationProductSku() }}@endif</td></tr>
+        @endif
         @if($request->preferred_date)
             <tr><td style="padding:6px 0;color:#6b6b6b">Желаемая дата</td><td style="padding:6px 0">{{ $request->preferred_date->format('d.m.Y') }}</td></tr>
         @endif
