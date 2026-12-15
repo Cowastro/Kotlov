@@ -554,22 +554,22 @@ class BeregMailStockImportTest extends TestCase
         $this->assertSame(1, $this->runs());
     }
 
-    public function test_linked_card_gets_purchase_price_stock_and_a_held_card_only_a_retail_proposal(): void
+    public function test_linked_card_gets_purchase_price_stock_and_fresh_rrc_without_manual_confirmation(): void
     {
         $category = Category::query()->create(['name' => 'Баки', 'slug' => 'baki-test', 'is_active' => true]);
         $card = Product::query()->create(['category_id' => $category->id, 'name' => 'Кронштейн 00140005', 'slug' => 'kronshtein-00140005', 'price' => 10, 'requires_price_confirmation' => true, 'is_active' => true]);
         SupplierProduct::create(['supplier_id' => $this->supplier->id, 'supplier_article' => '00140005', 'product_id' => $card->id, 'match_status' => 'matched']);
 
-        // Held for price confirmation: the import neither changes the price nor lifts the hold; a manager gets a proposal.
+        // Fresh matched stock and РРЦ are sufficient: publish the price without another manager confirmation.
         Carbon::setTestNow('2026-12-08 05:00:00');
         $this->receive($this->letter($this->workbook($this->articles(), '2026-12-08 03:28:00'), 'Остатки и цены Чистого берега на 08122026.xls'));
-        $this->assertSame(10.0, (float) $card->fresh()->price);
-        $this->assertTrue((bool) $card->fresh()->requires_price_confirmation);
-        $this->assertSame(['10.00', '14.54', $this->supplier->id], [$card->openRetailProposal->current_price, $card->openRetailProposal->proposed_price, $card->openRetailProposal->supplier_id]);
+        $this->assertSame(14.54, (float) $card->fresh()->price);
+        $this->assertFalse((bool) $card->fresh()->requires_price_confirmation);
+        $this->assertNull($card->fresh()->openRetailProposal);
+        $this->assertTrue($card->fresh()->hasVerifiedPublicPrice());
 
-        // The manager confirmed the price; next day the purchase price, the stock and the РРЦ of the linked row change.
+        // Next day the purchase price, stock and РРЦ change automatically; no manual step is needed.
         Carbon::setTestNow('2026-12-09 05:00:00');
-        $card->forceFill(['requires_price_confirmation' => false])->save();
         $result = $this->receive($this->letter($this->workbook([...$this->articles(), '00140005' => 9], '2026-12-09 03:28:00', ['00140005' => 13.1], rrc: ['00140005' => 16.9]), 'Остатки и цены Чистого берега на 09122026.xls'));
 
         $this->assertSame('applied', $result['state']);
