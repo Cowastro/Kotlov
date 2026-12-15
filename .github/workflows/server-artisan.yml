@@ -1400,6 +1400,12 @@ jobs:
             grep -E '^group\.deal_linkability=(brand|category)\|[^|[:cntrl:]]+\|[0-9]+\|[0-9]+\|[0-9]+\|[0-9]+\|[0-9]+$' "$detail_log" || true
             echo "safe_deal_catalog_audit_end"
           fi
+          if [[ "${ARTISAN_ARGV[0]:-}" == "catalog:link-offers" ]]; then
+            echo "safe_link_offers_begin"
+            grep -E '^metric\.link_offers\.[a-z_]+=[a-z0-9_]+$' "$detail_log" || true
+            grep -E '^audit\.link_offers\.(pair=[0-9]+:[0-9]+:[a-z0-9_]+:[0-9]+:[01]|skip=[0-9]+:[0-9]+:[a-z_]+)$' "$detail_log" || true
+            echo "safe_link_offers_end"
+          fi
           if [[ "${ARTISAN_ARGV[0]:-}" == "catalog:audit-offer-candidates" ]]; then
             echo "safe_offer_candidates_begin"
             grep -E '^metric\.offer_candidates\.[a-z0-9_]+=[0-9]+$' "$detail_log" || true
