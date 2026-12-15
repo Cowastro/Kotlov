@@ -75,7 +75,7 @@
     {{-- Основной блок товара --}}
     <section class="section-product-single tf-main-product section-image-zoom {{ str_starts_with($product->slug, 'pelletnaya-gorelka-hotta-ceramik-') ? 'hotta-product-gallery' : '' }}">
         <div class="container">
-            <div class="row {{ ($installerPlacements ?? collect())->isNotEmpty() ? 'product-overview-grid' : '' }}">
+            <div class="row product-overview-grid">
 
                 {{-- Галерея --}}
                 <div class="col-md-6 product-overview-gallery">
@@ -697,46 +697,12 @@
                                 </a>
                             </div>
 
-                            <div class="br-line"></div>
-
-                            {{-- Доставка --}}
-                            <div class="tf-product-delivery-return">
-                                <a class="product-delivery link" href="#delivery-info" data-open-product-tab="delivery-info">
-                                    <i class="icon icon-Timer"></i>
-                                    <p>
-                                        Доставка по всей Беларуси.
-                                        <span class="fw-semibold">Минск — 1-2 дня.</span>
-                                        Регионы — <span class="fw-semibold">2-5 дней.</span>
-                                        <span class="text-decoration-underline">Способы и тарифы</span>
-                                    </p>
-                                </a>
-                                <div class="product-delivery return">
-                                    <i class="icon icon-ArrowClockwise"></i>
-                                    <p>
-                                        Возврат в течение
-                                        <span class="fw-semibold">14 дней</span>
-                                        с момента покупки.
-                                    </p>
-                                </div>
-                                @if ($product->warranty)
-                                    <div class="product-delivery">
-                                        <i class="icon icon-ShieldCheck"></i>
-                                        <p>Гарантия: <span class="fw-semibold">{{ $product->warranty }}</span></p>
-                                    </div>
-                                @endif
-                            </div>
-
                         </div>
                     </div>
                 </div>
 
-                {{-- One installer block: under the gallery on desktop, after purchase information on mobile. --}}
-                @if (($installerPlacements ?? collect())->isNotEmpty())
-                    <div class="product-overview-installation">
-                        @include('partials.product-installer-block')
-                    </div>
-                @endif
             </div>
+            @include('partials.product-service-strip')
             @include('partials.product-where-to-buy')
         </div>
     </section>
@@ -1613,21 +1579,15 @@
     padding-inline: 0 !important;
     margin-top: 0;
 }
-.product-overview-grid .product-installer-block { margin-bottom: 0; }
-@media (max-width: 991px) {
-    .product-overview-grid > .product-overview-installation { padding-inline: 16px !important; }
-}
 @media (min-width: 992px) {
     .product-overview-grid.row {
         grid-template-columns: repeat(2, minmax(0, 1fr));
-        grid-template-rows: auto 1fr;
-        grid-template-areas: "gallery information" "installation information";
+        grid-template-areas: "gallery information";
         column-gap: 48px;
         align-items: start;
     }
     .product-overview-grid > .product-overview-gallery { grid-area: gallery; }
     .product-overview-grid > .product-overview-information { grid-area: information; }
-    .product-overview-grid > .product-overview-installation { grid-area: installation; }
     .product-overview-grid .tf-product-info-wrap { margin-left: 0; }
 }
 

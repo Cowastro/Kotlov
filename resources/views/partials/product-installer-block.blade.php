@@ -11,7 +11,7 @@
     data-placements="{{ $installerPlacements->pluck('id')->implode(',') }}" data-product-id="{{ $product->id }}">
     <header class="product-installer-block__heading">
         <p class="product-installer-block__eyebrow">Монтаж под ключ {{ $installerCityIn }}</p>
-        <h2 id="product-installer-title" class="product-installer-block__title">Кто установит</h2>
+        <h2 id="product-installer-title" class="product-installer-block__title">{{ ($installerServiceStrip ?? false) ? 'Установка' : 'Кто установит' }}</h2>
     </header>
     @error('installer_placement_id')
         <p class="product-installer-block__error" role="alert">{{ $message }}</p>
@@ -42,7 +42,7 @@
             <div class="installer-choice-card__actions">
                 <button type="button" class="installer-choice-button" data-bs-toggle="modal" data-bs-target="#installerRequest"
                     data-installer-request-open data-placement-id="{{ $placement->id }}" data-installer-name="{{ $installerName }}">
-                    Заказать обратный звонок
+                    {{ ($installerServiceStrip ?? false) ? 'Связаться' : 'Заказать обратный звонок' }}
                 </button>
             </div>
         </article>
