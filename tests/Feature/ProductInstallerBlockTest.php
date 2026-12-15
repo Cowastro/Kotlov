@@ -245,7 +245,7 @@ class ProductInstallerBlockTest extends TestCase
             $this->assertCount(1, app(ProductInstallerPlacements::class)->forProduct($product, $this->brest));
         }
         $this->chosenCity('brest')->get($this->url($this->boiler))->assertOk()
-            ->assertSee('Монтаж под ключ в Бресте')->assertSee('УП «МИСТЕРС»');
+            ->assertSee('Монтаж под ключ в Бресте')->assertSee('УП «МИСТЕРС»')->assertSee('Выезд по Беларуси');
         $electric = $this->product($this->electric->fresh(), 'electric-national', 'Электрокотёл', 'E-NAT');
         $this->assertCount(1, app(ProductInstallerPlacements::class)->forProduct($electric, $this->brest));
         $lida = City::where('slug', 'lida')->firstOrFail();

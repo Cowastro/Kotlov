@@ -28,7 +28,7 @@
                         <span class="installer-choice-card__ad">Реклама</span>
                     @endif
                 </h3>
-                <p class="installer-choice-card__meta">{{ $installer->nationwide ? 'Выезд '.$installerCityIn : ($installer->city ?: $installerCity->name) }}</p>
+                <p class="installer-choice-card__meta">{{ $installer->nationwide ? 'Выезд по Беларуси' : ($installer->city ?: $installerCity->name) }}</p>
             </div>
             <div class="installer-choice-card__actions">
                 <button type="button" class="tf-btn animate-btn w-100" data-bs-toggle="modal" data-bs-target="#installerRequest"
