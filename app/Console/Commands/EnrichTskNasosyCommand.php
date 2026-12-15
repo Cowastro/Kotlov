@@ -6,6 +6,8 @@ use App\Console\Commands\Concerns\ScrapesAqualiderCard;
 use App\Services\AiContentEnricher;
 use Illuminate\Console\Command;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Facades\Storage;
 
 /**
  * Enrich ТСК Насосы products with photo / description / characteristics from
@@ -49,11 +51,15 @@ class EnrichTskNasosyCommand extends Command
     protected $description = 'Enrich ТСК Насосы products (photo/desc/specs) from their exact aqualider.by card via the price-book «aqualider» tab.';
 
     private const SUPPLIER_CODE = 'tsk_nasosy';
+
     private const IMAGE_DIR = 'img/products/tsk-nasosy';
+
     private const DEFAULT_SHEET_URL = 'https://docs.google.com/spreadsheets/d/1NlqXqVky2cDDAELEEKKAO0e07mpZjpkhLOQN13YWiuU/edit';
 
     private const DOCS_DIR = 'docs/tsk-nasosy';
+
     private const DRAWINGS_DIR = 'img/products/tsk-nasosy/razmery';
+
     private const SKIP_FILE = '';
 
     private const MAX_FILE_BYTES = 40 * 1024 * 1024;
@@ -69,10 +75,11 @@ class EnrichTskNasosyCommand extends Command
 
     /** @var array<int, string> product id => date of the last --full pass */
     private array $done = [];
+
     private array $stats = ['linked' => 0, 'candidates' => 0, 'scraped' => 0, 'images' => 0,
-                            'content' => 0, 'attrs' => 0, 'url_updated' => 0, 'fetch_failed' => 0, 'errors' => 0,
-                            'documents' => 0, 'drawings' => 0, 'files_downloaded' => 0, 'skipped_done' => 0,
-                            'files_incomplete' => 0, 'files_skipped' => 0];
+        'content' => 0, 'attrs' => 0, 'url_updated' => 0, 'fetch_failed' => 0, 'errors' => 0,
+        'documents' => 0, 'drawings' => 0, 'files_downloaded' => 0, 'skipped_done' => 0,
+        'files_incomplete' => 0, 'files_skipped' => 0];
 
     public function handle(): int
     {
@@ -80,13 +87,15 @@ class EnrichTskNasosyCommand extends Command
         $this->publicSearchUnavailable = false;
         if ($this->option('images-only') && ($this->option('full') || $this->option('only-ai'))) {
             $this->error('--images-only cannot be combined with --full or --only-ai');
+
             return self::FAILURE;
         }
         $this->line($this->apply ? '<fg=red;options=bold>APPLY</>' : '<fg=yellow;options=bold>DRY RUN</>');
 
         $sid = (int) (DB::table('suppliers')->where('code', self::SUPPLIER_CODE)->value('id') ?? 0);
         if ($sid === 0) {
-            $this->error('Supplier «' . self::SUPPLIER_CODE . '» not found — run supplier:sync-tsk-nasosy first.');
+            $this->error('Supplier «'.self::SUPPLIER_CODE.'» not found — run supplier:sync-tsk-nasosy first.');
+
             return self::FAILURE;
         }
 
@@ -99,6 +108,7 @@ class EnrichTskNasosyCommand extends Command
                 : $this->buildSitemapMap();
         } catch (\RuntimeException $e) {
             $this->error($e->getMessage());
+
             return self::FAILURE;
         }
         $this->info(sprintf('aqualider map: %d article → card links', count($map)));
@@ -121,12 +131,12 @@ class EnrichTskNasosyCommand extends Command
             ->where('p.is_archived', false)
             ->when(trim((string) $this->option('max-current-attrs')) !== '', fn ($q) => $q->whereRaw('COALESCE(pav.attribute_rows, 0) <= ?', [max(0, (int) $this->option('max-current-attrs'))]))
             ->get(['sp.id as sp_id', 'sp.supplier_article', 'sp.source_url', 'sp.in_stock',
-                   'p.id as product_id', 'p.category_id', 'p.name', 'p.images', 'p.content', DB::raw('COALESCE(pav.attribute_rows, 0) as attribute_rows')]);
+                'p.id as product_id', 'p.category_id', 'p.name', 'p.images', 'p.content', DB::raw('COALESCE(pav.attribute_rows, 0) as attribute_rows')]);
 
         $full = (bool) $this->option('full');
         if ($full) {
             $this->aqualiderPauseMs = max(0, (int) $this->option('sleep'));
-            $this->done = json_decode((string) (\Illuminate\Support\Facades\Storage::disk('local')->get(self::STATE_PATH) ?? '[]'), true) ?: [];
+            $this->done = json_decode((string) (Storage::disk('local')->get(self::STATE_PATH) ?? '[]'), true) ?: [];
         }
         $candidates = [];
         foreach ($rows as $r) {
@@ -146,6 +156,7 @@ class EnrichTskNasosyCommand extends Command
             if ($full && ! $this->option('redo') && isset($this->done[(int) $r->product_id])
                 && strtotime($this->done[(int) $r->product_id]) > time() - 30 * 86400) {
                 $this->stats['skipped_done']++;
+
                 continue;
             }
             $r->card_url = $url;
@@ -161,10 +172,11 @@ class EnrichTskNasosyCommand extends Command
             foreach (['linked', 'candidates', 'skipped_done'] as $key) {
                 $this->line("metric.tsk_enrich.{$key}={$this->stats[$key]}");
             }
-            $this->line('metric.tsk_enrich.map=' . count($map));
+            $this->line('metric.tsk_enrich.map='.count($map));
             $this->previewTable($candidates);
             $this->newLine();
             $this->line('Run with <fg=green>--apply</> to write photos/descriptions/specs.');
+
             return self::SUCCESS;
         }
 
@@ -173,12 +185,12 @@ class EnrichTskNasosyCommand extends Command
                 $this->enrich($r);
             } catch (\Throwable $e) {
                 $this->stats['errors']++;
-                $this->warn("[error] {$r->supplier_article}: " . $e->getMessage());
+                $this->warn("[error] {$r->supplier_article}: ".$e->getMessage());
             }
             usleep((int) $this->option('sleep') * 1000);
         }
         if ($full && $this->apply) {
-            \Illuminate\Support\Facades\Storage::disk('local')->put(self::STATE_PATH, json_encode($this->done));
+            Storage::disk('local')->put(self::STATE_PATH, json_encode($this->done));
         }
 
         $this->newLine();
@@ -186,6 +198,7 @@ class EnrichTskNasosyCommand extends Command
         foreach ($this->stats as $key => $value) {
             $this->line("metric.tsk_enrich.{$key}={$value}");
         }
+
         return $this->stats['errors'] > 0 ? self::FAILURE : self::SUCCESS;
     }
 
@@ -203,12 +216,14 @@ class EnrichTskNasosyCommand extends Command
         if ($html === null) {
             $this->stats['fetch_failed']++;
             $this->warn("[fetch] {$r->supplier_article}: {$r->card_url}");
+
             return;
         }
         $d = $this->parseCard($html, $r->card_url);
         if ($this->foldArticle((string) $d['article']) !== $this->foldArticle((string) $r->supplier_article)) {
             $this->stats['errors']++;
             $this->warn('[article mismatch] '.$r->supplier_article);
+
             return;
         }
         $this->stats['scraped']++;
@@ -228,7 +243,7 @@ class EnrichTskNasosyCommand extends Command
         // Photos — skip if already present unless --overwrite-images.
         if (! $onlyAi) {
             $this->stats['images'] += $this->downloadCardImages(
-                $pid, $d['images'], self::IMAGE_DIR, (bool) $this->option('overwrite-images')
+                $pid, ($this->option('images-only') ? $this->productPhotoUrls($html) : $d['images']), self::IMAGE_DIR, (bool) $this->option('overwrite-images')
             );
         }
 
@@ -430,7 +445,7 @@ class EnrichTskNasosyCommand extends Command
 
             return $relative;
         }
-        $client = fn () => \Illuminate\Support\Facades\Http::timeout(60)
+        $client = fn () => Http::timeout(60)
             ->withHeaders(['User-Agent' => 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/124 Safari/537.36']);
         try {
             // Ask the size first: a 67 MB series catalogue is not worth downloading on every card.
@@ -518,10 +533,11 @@ class EnrichTskNasosyCommand extends Command
         $enricher = app(AiContentEnricher::class);
         if (! $enricher->isAvailable()) {
             $this->warn("[ai] NOT available (pid={$pid})");
+
             return;
         }
 
-        $this->line("[ai] {$enricher->providerName()} → pid={$pid} " . mb_substr($name, 0, 40));
+        $this->line("[ai] {$enricher->providerName()} → pid={$pid} ".mb_substr($name, 0, 40));
 
         $brand = (string) DB::table('products as p')
             ->join('brands as b', 'b.id', '=', 'p.brand_id')
@@ -530,6 +546,7 @@ class EnrichTskNasosyCommand extends Command
         $aiContent = $enricher->enrich($name, $brand, $rawDesc, $specs);
         if ($aiContent === null || trim(strip_tags($aiContent)) === '') {
             $this->warn("[ai] enrich() returned null/empty (pid={$pid})");
+
             return;
         }
 
@@ -537,10 +554,10 @@ class EnrichTskNasosyCommand extends Command
             ?: mb_substr(trim(strip_tags($aiContent)), 0, 240);
 
         DB::table('products')->where('id', $pid)->update([
-            'content'           => strip_tags($aiContent, '<p><ul><li><strong>'),
+            'content' => strip_tags($aiContent, '<p><ul><li><strong>'),
             'short_description' => mb_substr(trim($short), 0, 240),
-            'meta_description'  => mb_substr(trim($short), 0, 250),
-            'updated_at'        => $now,
+            'meta_description' => mb_substr(trim($short), 0, 250),
+            'updated_at' => $now,
         ]);
         $this->stats['content']++;
     }
@@ -550,6 +567,7 @@ class EnrichTskNasosyCommand extends Command
         $arr = json_decode((string) $r->images, true);
         $hasImage = is_array($arr) && array_filter($arr, fn ($x) => is_string($x) && trim($x) !== '' && $x !== '[]');
         $hasContent = trim((string) $r->content) !== '';
+
         return ! $hasImage || ! $hasContent;
     }
 
@@ -560,6 +578,7 @@ class EnrichTskNasosyCommand extends Command
             array_map(function ($r) {
                 $arr = json_decode((string) $r->images, true);
                 $hasImage = is_array($arr) && array_filter($arr, fn ($x) => is_string($x) && trim($x) !== '' && $x !== '[]');
+
                 return [
                     mb_substr((string) $r->supplier_article, 0, 18), $r->product_id,
                     $r->in_stock ? 'да' : 'нет', $hasImage ? 'да' : '—',
@@ -619,6 +638,7 @@ class EnrichTskNasosyCommand extends Command
             if (! file_exists($file)) {
                 throw new \RuntimeException("File not found: {$file}");
             }
+
             return $file;
         }
 
@@ -629,14 +649,15 @@ class EnrichTskNasosyCommand extends Command
         $export = "https://docs.google.com/spreadsheets/d/{$m[1]}/export?format=xlsx";
         $ctx = stream_context_create([
             'http' => ['method' => 'GET', 'timeout' => 180, 'follow_location' => 1, 'max_redirects' => 10,
-                       'header' => "User-Agent: Mozilla/5.0 (compatible; KotlovBot/1.0)\r\nAccept: */*"],
+                'header' => "User-Agent: Mozilla/5.0 (compatible; KotlovBot/1.0)\r\nAccept: */*"],
         ]);
         $bin = @file_get_contents($export, false, $ctx);
         if ($bin === false || $bin === '' || str_starts_with(ltrim($bin), '<')) {
             throw new \RuntimeException('Failed to download the workbook (.xlsx).');
         }
-        $tmp = tempnam(sys_get_temp_dir(), 'tsk') . '.xlsx';
+        $tmp = tempnam(sys_get_temp_dir(), 'tsk').'.xlsx';
         file_put_contents($tmp, $bin);
+
         return $tmp;
     }
 
@@ -649,13 +670,13 @@ class EnrichTskNasosyCommand extends Command
      */
     private function buildAqualiderMap(string $xlsxPath): array
     {
-        $zip = new \ZipArchive();
+        $zip = new \ZipArchive;
         if ($zip->open($xlsxPath) !== true) {
             throw new \RuntimeException('Cannot open workbook archive.');
         }
 
         // Locate the «aqualider» sheet file via workbook.xml + its rels.
-        $wb  = (string) $zip->getFromName('xl/workbook.xml');
+        $wb = (string) $zip->getFromName('xl/workbook.xml');
         $rel = (string) $zip->getFromName('xl/_rels/workbook.xml.rels');
         $relTarget = [];
         if (preg_match_all('/<Relationship Id="([^"]+)"[^>]*Target="([^"]+)"/', $rel, $rm)) {
@@ -667,7 +688,7 @@ class EnrichTskNasosyCommand extends Command
         if (preg_match_all('/<sheet [^>]*name="([^"]+)"[^>]*r:id="([^"]+)"/', $wb, $sm)) {
             foreach ($sm[1] as $k => $name) {
                 if (mb_stripos(html_entity_decode($name), 'aqualider') !== false) {
-                    $sheetFile = 'xl/' . ltrim($relTarget[$sm[2][$k]] ?? '', '/');
+                    $sheetFile = 'xl/'.ltrim($relTarget[$sm[2][$k]] ?? '', '/');
                     break;
                 }
             }
@@ -678,7 +699,7 @@ class EnrichTskNasosyCommand extends Command
         }
 
         $sheetXml = (string) $zip->getFromName($sheetFile);
-        $relsName = preg_replace('#worksheets/#', 'worksheets/_rels/', $sheetFile) . '.rels';
+        $relsName = preg_replace('#worksheets/#', 'worksheets/_rels/', $sheetFile).'.rels';
         $sheetRels = (string) $zip->getFromName($relsName);
 
         // rId → external hyperlink target
@@ -703,6 +724,7 @@ class EnrichTskNasosyCommand extends Command
         }
         if ($rowUrl === []) {
             $zip->close();
+
             return [];
         }
 
@@ -710,7 +732,7 @@ class EnrichTskNasosyCommand extends Command
 
         // Stream the sheet; capture column-A value for each linked row.
         $map = [];
-        $reader = new \XMLReader();
+        $reader = new \XMLReader;
         $reader->XML($sheetXml);
         $curRow = 0;
         while ($reader->read()) {
@@ -723,8 +745,8 @@ class EnrichTskNasosyCommand extends Command
                     continue;
                 }
                 $type = $reader->getAttribute('t');
-                $xml  = $reader->readOuterXML();
-                $val  = preg_match('/<v>(.*?)<\/v>/s', $xml, $vm) ? $vm[1] : '';
+                $xml = $reader->readOuterXML();
+                $val = preg_match('/<v>(.*?)<\/v>/s', $xml, $vm) ? $vm[1] : '';
                 if ($type === 's') {
                     $val = $shared[(int) $val] ?? '';
                 }
@@ -736,6 +758,7 @@ class EnrichTskNasosyCommand extends Command
         }
         $reader->close();
         $zip->close();
+
         return $map;
     }
 
@@ -747,7 +770,7 @@ class EnrichTskNasosyCommand extends Command
             return [];
         }
         $out = [];
-        $reader = new \XMLReader();
+        $reader = new \XMLReader;
         $reader->XML($xml);
         while ($reader->read()) {
             if ($reader->nodeType === \XMLReader::ELEMENT && $reader->name === 'si') {
@@ -760,6 +783,7 @@ class EnrichTskNasosyCommand extends Command
             }
         }
         $reader->close();
+
         return $out;
     }
 }

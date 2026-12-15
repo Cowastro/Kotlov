@@ -2,6 +2,7 @@
 
 namespace Tests\Feature;
 
+use App\Console\Commands\Concerns\ScrapesAqualiderCard;
 use App\Models\Category;
 use App\Models\Product;
 use App\Models\Supplier;
@@ -15,6 +16,24 @@ use Tests\TestCase;
 class TskArticlePhotoTest extends TestCase
 {
     use RefreshDatabase;
+
+    public function test_generic_site_open_graph_icon_is_not_a_product_photo(): void
+    {
+        $reader = new class
+        {
+            use ScrapesAqualiderCard;
+
+            public function photos(string $html): array
+            {
+                return $this->productPhotoUrls($html);
+            }
+        };
+        $html = '<meta property="og:image" content="https://aqualider.by/static/icon.png">'
+            .'<script type="application/ld+json">{"@type":"Product","sku":"GM-5-V"}</script>';
+        $this->assertSame([], $reader->photos($html));
+        $this->assertSame(['https://aqualider.by/static/products/tank.jpg'], $reader->photos($html
+            .'<img class="aq-zoom__img" src="https://aqualider.by/static/products/tank.jpg">'));
+    }
 
     public function test_login_response_is_an_access_error_and_is_not_repeated_for_every_card(): void
     {

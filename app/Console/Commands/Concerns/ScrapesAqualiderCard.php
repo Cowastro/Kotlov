@@ -29,7 +29,8 @@ trait ScrapesAqualiderCard
         try {
             $r = Http::timeout(25)
                 ->withHeaders(['User-Agent' => 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/124 Safari/537.36',
-                               'Accept-Language' => 'ru-RU,ru;q=0.9'])->get($url);
+                    'Accept-Language' => 'ru-RU,ru;q=0.9'])->get($url);
+
             return $r->successful() ? $r->body() : null;
         } catch (\Throwable) {
             return null;
@@ -89,7 +90,7 @@ trait ScrapesAqualiderCard
             $article = trim($a[1]);
         }
         if ($article === '' && preg_match('#/(\d+)/?$#', $url, $idm)) {
-            $article = 'AQ-' . $idm[1];
+            $article = 'AQ-'.$idm[1];
         }
 
         $offers = is_array($schema['offers'] ?? null) ? $schema['offers'] : [];
@@ -118,7 +119,9 @@ trait ScrapesAqualiderCard
         $desc = trim((string) ($schema['description'] ?? '')) ?: $this->metaTag($html, 'og:description');
 
         // Availability from the site (Достаточно/Мало/Нет/Под заказ).
-        $stockText = ''; $stockStatus = 'unknown'; $inStock = false;
+        $stockText = '';
+        $stockStatus = 'unknown';
+        $inStock = false;
         $schemaAvailability = (string) ($offers['availability'] ?? '');
         if (str_contains($schemaAvailability, 'InStock')) {
             $stockText = 'В наличии';
@@ -135,9 +138,11 @@ trait ScrapesAqualiderCard
             } elseif (str_contains($l, 'заказ')) {
                 $stockStatus = 'preorder';
             } elseif (str_contains($l, 'мало')) {
-                $stockStatus = 'low_stock'; $inStock = true;
+                $stockStatus = 'low_stock';
+                $inStock = true;
             } else { // Достаточно / В наличии
-                $stockStatus = 'in_stock'; $inStock = true;
+                $stockStatus = 'in_stock';
+                $inStock = true;
             }
         }
 
@@ -230,6 +235,17 @@ trait ScrapesAqualiderCard
     }
 
     /** @return array<string,mixed> */
+    /** Product gallery/schema only: a site-wide Open Graph icon is not a product photo. */
+    protected function productPhotoUrls(string $html): array
+    {
+        $images = $this->productSchema($html)['image'] ?? [];
+        $images = is_string($images) ? [$images] : (is_array($images) ? $images : []);
+        $images = array_merge($images, $this->parseCardExtras($html)['images']);
+
+        return array_values(array_unique(array_filter($images, fn ($url) => is_string($url)
+            && ! preg_match('#(?:favicon|site[-_]?icon|/logo[./_-]|/icons?/)#i', $url))));
+    }
+
     protected function productSchema(string $html): array
     {
         if (! preg_match_all('#<script[^>]+type="application/ld\+json"[^>]*>(.*?)</script>#isu', $html, $matches)) {
@@ -241,6 +257,7 @@ trait ScrapesAqualiderCard
                 return $decoded;
             }
         }
+
         return [];
     }
 
@@ -252,6 +269,7 @@ trait ScrapesAqualiderCard
     protected function cleanParsedText(string $value): string
     {
         $value = html_entity_decode($value, ENT_QUOTES | ENT_HTML5, 'UTF-8');
+
         return trim(preg_replace('/\s+/u', ' ', $value) ?? $value);
     }
 
@@ -270,7 +288,8 @@ trait ScrapesAqualiderCard
 
         $abs = function (string $u) use ($base): string {
             $u = html_entity_decode($u, ENT_QUOTES, 'UTF-8');
-            return str_starts_with($u, 'http') ? $u : $base . '/' . ltrim($u, '/');
+
+            return str_starts_with($u, 'http') ? $u : $base.'/'.ltrim($u, '/');
         };
 
         if ($primary !== null && $primary !== '') {
@@ -291,7 +310,7 @@ trait ScrapesAqualiderCard
         )) {
             foreach ($m as $x) {
                 if ((int) $x[2] >= 400 && (int) $x[3] >= 400) {
-                    $urls[$abs('/upload/iblock/' . $x[1] . '/' . $x[4])] = true;
+                    $urls[$abs('/upload/iblock/'.$x[1].'/'.$x[4])] = true;
                 }
             }
         }
@@ -302,10 +321,11 @@ trait ScrapesAqualiderCard
     /** Read an og/meta property value (handles either attribute order). */
     protected function metaTag(string $html, string $prop): string
     {
-        if (preg_match('/<meta[^>]+property="' . preg_quote($prop, '/') . '"[^>]+content="([^"]*)"/i', $html, $m)
-            || preg_match('/<meta[^>]+content="([^"]*)"[^>]+property="' . preg_quote($prop, '/') . '"/i', $html, $m)) {
+        if (preg_match('/<meta[^>]+property="'.preg_quote($prop, '/').'"[^>]+content="([^"]*)"/i', $html, $m)
+            || preg_match('/<meta[^>]+content="([^"]*)"[^>]+property="'.preg_quote($prop, '/').'"/i', $html, $m)) {
             return trim(html_entity_decode($m[1], ENT_QUOTES, 'UTF-8'));
         }
+
         return '';
     }
 
@@ -360,6 +380,7 @@ trait ScrapesAqualiderCard
             ]);
             $written++;
         }
+
         return $written;
     }
 
@@ -413,9 +434,10 @@ trait ScrapesAqualiderCard
             $body = $resp->body();
             $size = @getimagesizefromstring($body);
             if ($size === false || $size[0] < $minPx || $size[1] < $minPx) {
-                if ($size !== false && min($size[0], $size[1]) >= $smallest && ($fallback === null || $size[0] * $size[1] > $fallback['area'])) {
+                if ($size !== false && min($size[0], $size[1]) >= $smallest && ($fallback === null || $fallback['area'] < $size[0] * $size[1])) {
                     $fallback = ['body' => $body, 'url' => $url, 'area' => $size[0] * $size[1]];
                 }
+
                 continue; // thumbnail / icon / corrupt — reject
             }
             $hash = md5($body);
@@ -425,18 +447,18 @@ trait ScrapesAqualiderCard
             $seenHashes[$hash] = true;
 
             $ext = match (true) {
-                str_contains($url, '.png')  => 'png',
+                str_contains($url, '.png') => 'png',
                 str_contains($url, '.webp') => 'webp',
                 default => 'jpg',
             };
-            $rel  = $imageDir . '/aq-' . $productId . '-' . (++$idx) . '.' . $ext;
+            $rel = $imageDir.'/aq-'.$productId.'-'.(++$idx).'.'.$ext;
             file_put_contents(public_path($rel), $body);
             $stored[] = $rel;
         }
 
         if ($stored === [] && $fallback !== null) {
             $ext = str_contains($fallback['url'], '.png') ? 'png' : (str_contains($fallback['url'], '.webp') ? 'webp' : 'jpg');
-            $rel = $imageDir . '/aq-' . $productId . '-1.' . $ext;
+            $rel = $imageDir.'/aq-'.$productId.'-1.'.$ext;
             file_put_contents(public_path($rel), $fallback['body']);
             $stored[] = $rel;
         }
@@ -446,6 +468,7 @@ trait ScrapesAqualiderCard
         DB::table('products')->where('id', $productId)->update([
             'images' => json_encode($stored, JSON_UNESCAPED_UNICODE), 'updated_at' => now(),
         ]);
+
         return count($stored);
     }
 
@@ -458,7 +481,8 @@ trait ScrapesAqualiderCard
     {
         $s = mb_strtoupper(trim($s));
         $s = preg_replace('/\.0$/', '', $s) ?? $s;
-        $s = strtr($s, ['А'=>'A','В'=>'B','Е'=>'E','К'=>'K','М'=>'M','Н'=>'H','О'=>'O','Р'=>'P','С'=>'C','Т'=>'T','У'=>'Y','Х'=>'X']);
+        $s = strtr($s, ['А' => 'A', 'В' => 'B', 'Е' => 'E', 'К' => 'K', 'М' => 'M', 'Н' => 'H', 'О' => 'O', 'Р' => 'P', 'С' => 'C', 'Т' => 'T', 'У' => 'Y', 'Х' => 'X']);
+
         return trim(preg_replace('/\s+/u', ' ', $s) ?? $s);
     }
 }
