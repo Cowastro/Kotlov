@@ -48,6 +48,9 @@
                     @endif
                 </h3>
                 <p class="installer-choice-card__meta">{{ $installer->nationwide ? 'Выезд по Беларуси' : ($installer->city ?: $installerCity->name) }}</p>
+                @if ($installer->slug && $installer->is_published && $installer->status === 'active')
+                    <a class="installer-choice-card__profile" href="{{ route('installer-placements.profile', ['placement' => $placement->id, 'product' => $product->id]) }}">Профиль и работы <span aria-hidden="true">→</span></a>
+                @endif
             </div>
             <div class="installer-choice-card__actions">
                 <button type="button" class="installer-choice-button" data-bs-toggle="modal" data-bs-target="#installerRequest"
@@ -73,6 +76,9 @@
     .installer-choice-card__name { margin: 0; color: #101010; font-size: 15px; font-weight: 650; line-height: 1.35; overflow-wrap: anywhere; }
     .installer-choice-card__meta { margin: 4px 0 0; color: #777; font-size: 13px; }
     .installer-choice-card__ad { display: inline-block; margin-left: 6px; padding: 1px 6px; border: 1px solid #ebebeb; border-radius: 6px; color: #777; font-size: 11px; font-weight: 500; vertical-align: middle; }
+    .installer-choice-card__profile { display:inline-flex;align-items:center;gap:5px;margin-top:5px;color:var(--primary,#DC4646);font-size:12px;font-weight:600; }
+    .installer-choice-card__profile:hover { text-decoration:underline; }
+    .installer-choice-card__profile:focus-visible { outline:2px solid #DC4646;outline-offset:3px; }
     .installer-choice-card__actions { min-width: 0; }
     .installer-choice-button { display: inline-flex; align-items: center; justify-content: center; min-height: 44px; max-width: 200px; padding: 10px 16px; border: 1px solid #d5d5d5; border-radius: 999px; background: #fff; color: #202020; font-size: 13px; font-weight: 600; line-height: 1.35; text-align: center; transition: border-color .2s, background .2s; }
     .installer-choice-button:hover { border-color: #DC4646; background: #fff8f8; }

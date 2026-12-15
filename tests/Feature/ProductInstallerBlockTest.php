@@ -66,7 +66,7 @@ class ProductInstallerBlockTest extends TestCase
             ->assertDontSee('Выбрать монтажника')
             ->assertSee('УП «МИСТЕРС»')
             ->assertDontSee('tel:+375440000000', false)
-            ->assertDontSee('installer-placements/'.$this->placement->id.'/profile', false)
+            ->assertSee('installer-placements/'.$this->placement->id.'/profile', false)
             ->assertSee('Связаться')
             ->assertSee('Монтажник перезвонит и уточнит стоимость и состав работ')
             ->assertDontSee('Реклама</span>', false)
@@ -126,6 +126,33 @@ class ProductInstallerBlockTest extends TestCase
         $this->assertDatabaseHas('installer_placement_events', [
             'installer_placement_id' => $this->placement->id, 'event' => 'profile', 'product_id' => $this->boiler->id,
         ]);
+    }
+
+    public function test_profile_shows_only_published_work_and_does_not_invent_verification(): void
+    {
+        Mail::fake();
+        $this->misters->update(['is_verified' => false]);
+        $this->misters->works()->create([
+            'title' => 'Демонстрационная котельная', 'is_published' => true,
+            'photos' => ['img/installers/misters/vaillant-four-circuits/01-vaillant-boiler-room.jpg'],
+        ]);
+        $this->misters->works()->create(['title' => 'Неопубликованный объект', 'is_published' => false]);
+
+        $this->get(route('installers.show', $this->misters->slug))->assertOk()
+            ->assertSee('Демонстрационная котельная')->assertDontSee('Неопубликованный объект')
+            ->assertSee('Монтажник на KOTLOV')->assertDontSee('Проверенный специалист KOTLOV')
+            ->assertSeeInOrder(['Портфолио работ', 'Как начинается работа со специалистом']);
+        $this->assertSame(0, InstallRequest::count());
+        Mail::assertNothingSent();
+    }
+
+    public function test_unpublished_profile_has_no_link_and_cannot_be_opened(): void
+    {
+        $this->misters->update(['is_published' => false]);
+        $this->chosenCity('minsk')->get($this->url($this->boiler))->assertOk()
+            ->assertDontSee('installer-placements/'.$this->placement->id.'/profile', false);
+        $this->get(route('installer-placements.profile', $this->placement))->assertNotFound();
+        $this->get(route('installers.show', $this->misters->slug))->assertNotFound();
     }
 
     public function test_seeing_the_block_counts_an_impression(): void
