@@ -12,6 +12,7 @@ use App\Services\Orders\OrderStatusSmsNotifier;
 use App\Services\Orders\OrderWorkflow;
 use App\Services\Telephony\OrderCallHistory;
 use Illuminate\Database\Eloquent\Builder;
+use App\Models\Concerns\RecordsLeadSource;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
@@ -24,6 +25,8 @@ use Illuminate\Support\Facades\DB;
 
 class Order extends Model
 {
+    use RecordsLeadSource;
+
     protected $hidden = ['delivery_preparation'];
 
     public const DEAL_STAGES = [
