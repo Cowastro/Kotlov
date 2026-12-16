@@ -55,6 +55,17 @@ class ProductLabelController extends Controller
         return redirect(ProductLabels::getUrl(['document' => $doc->id, 'order' => $r->input('order')]));
     }
 
+    public function lookup(Request $r)
+    {
+        try {
+            $task = app(LabelOneCRead::class)->lookup($r->all());
+
+            return redirect(ProductLabels::getUrl(['task' => $task->id]));
+        } catch (DomainException $e) {
+            return back()->withErrors(['labels' => $e->getMessage()]);
+        }
+    }
+
     public function read(Request $r)
     {
         try {
@@ -97,6 +108,7 @@ class ProductLabelController extends Controller
         abort_unless($part['code'] === 200, 409);
         foreach ($part['json']['value'] ?? [] as $row) {
             app(LabelPreview::class)->authorizeDocumentKey((string) ($row['Ref_Key'] ?? ''));
+            app(LabelOneCRead::class)->authorizeRelatedOrders($row);
         }
 
         return response($part['raw'], 200, ['Content-Type' => 'application/json', 'Content-Disposition' => 'attachment; filename="onec-label-source.json"', 'Cache-Control' => 'no-store']);

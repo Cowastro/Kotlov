@@ -1177,6 +1177,7 @@ Route::middleware(['auth', 'throttle:30,1'])->prefix('admin/product-label-operat
     Route::post('/reverify/{batch}', [$c, 'reverify'])->name('product-labels.reverify');
     Route::post('/upload', [$c, 'upload'])->name('product-labels.upload');
     Route::post('/reference/{reference}', [$c, 'reference'])->name('product-labels.reference');
+    Route::post('/lookup', [$c, 'lookup'])->name('product-labels.lookup');
     Route::post('/read', [$c, 'read'])->name('product-labels.read');
     Route::post('/read-card', [$c, 'readCard'])->name('product-labels.read-card');
     Route::post('/repair-card/{task}', [$c, 'repairCard'])->name('product-labels.repair-card');
