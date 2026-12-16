@@ -16,7 +16,7 @@ final class InvoiceAccounting
 {
     public function editable(CommercialDocument $document): bool
     {
-        return $document->type === 'invoice' && $document->status === 'draft' && ! $document->onec_invoice_guid
+        return $document->type === 'invoice' && $document->currency === 'BYN' && $document->status === 'draft' && ! $document->onec_invoice_guid
             && ! $document->sent_at && ! $document->accepted_at && ! $this->hasExport($document);
     }
 

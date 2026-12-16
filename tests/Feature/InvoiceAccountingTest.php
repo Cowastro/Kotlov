@@ -13,6 +13,7 @@ use App\Models\OneCReference;
 use App\Models\Order;
 use App\Models\User;
 use App\Services\CommercialDocuments\CommercialDocumentPdf;
+use App\Services\CommercialDocuments\CommercialDocumentReadiness;
 use App\Services\CommercialDocuments\InvoiceAccounting;
 use App\Services\CommercialDocuments\InvoiceCalculator;
 use App\Services\Integrations\OneCBridge\OneCAgentTasks;
@@ -81,6 +82,19 @@ class InvoiceAccountingTest extends TestCase
         $lines = [$calculator->line(1, '0.03', 20), $calculator->line(1, '0.03', 20), $calculator->line(1, '10.00', 0)];
         $this->assertSame('0.02', $calculator->totals($lines)['vat_total']);
         $this->assertSame('10.08', $calculator->totals($lines)['total']);
+    }
+
+    public function test_invoice_readiness_uses_reviewed_net_price_for_a_free_line(): void
+    {
+        $user = User::factory()->create(['role' => 'admin']);
+        $invoice = CommercialDocument::create(['type' => 'invoice', 'status' => 'draft', 'currency' => 'BYN']);
+        $invoice->items()->create(['name' => 'Свободная строка', 'unit' => 'шт', 'quantity' => 1, 'unit_price' => 0, 'vat_rate' => 20, 'discount_percent' => 0]);
+        $rows = app(InvoiceAccounting::class)->defaults($invoice);
+        $rows[0]['net_unit_price'] = '10.00';
+        $invoice = app(InvoiceAccounting::class)->save($invoice, $rows, $user);
+        $issues = app(CommercialDocumentReadiness::class)->issues($invoice);
+        $this->assertNotContains('есть позиции без количества или цены', $issues);
+        $this->assertSame('12.00', $invoice->total);
     }
 
     public function test_sent_history_cannot_be_recalculated_and_old_quotes_stay_gross(): void
