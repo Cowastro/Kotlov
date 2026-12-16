@@ -2,10 +2,11 @@
 param([string]$ExpectedSha256 = 'dd4e1eafe7ebd711de6e2751aaafd91357bb8d8e74b88d4545bc3f3f8ad6b968', [string]$ExpectedVersion = '21')
 $ErrorActionPreference = 'Stop'
 
+function Upgrade-HashEngine { return [Security.Cryptography.SHA256]::Create() }
 function Upgrade-Hash([string]$path) {
-    $hash = [Security.Cryptography.SHA256]::Create()
+    $hash = Upgrade-HashEngine
     try { $bytes=[IO.File]::ReadAllBytes($path); $digest=$hash.ComputeHash($bytes); $hex=[BitConverter]::ToString($digest); $hex=$hex.Replace('-',''); return $hex.ToLowerInvariant() }
-    finally { $hash.Dispose() }
+    finally { $hash.Clear() }
 }
 function Upgrade-Context {
     $service = New-Object -ComObject Schedule.Service; $service.Connect()
@@ -23,18 +24,28 @@ function Upgrade-Context {
     if(-not $task.Enabled -and $task.State -eq 4){throw 'Disabled task has a manual process; nothing changed.'}
     return @{ root=$root; folder=$folder; task=$task; key=$key; enabled=$task.Enabled; xml=$task.Xml; nonce=[Guid]::NewGuid().ToString() }
 }
+function Upgrade-Exchange($ctx,[string]$config) {
+    $reply=@(& (Join-Path $ctx.root 'curl\bin\curl.exe') -K $config)
+    return @{exit_code=$LASTEXITCODE;lines=$reply}
+}
 function Upgrade-Http($ctx,[string]$action) {
-    $temp=[IO.Path]::GetTempFileName(); $out=[IO.Path]::GetTempFileName()
+    $temp=[IO.Path]::GetTempFileName()
     try {
         $url='https://kotlov.by/1c/agent/upgrade?action='+$action+'&nonce='+$ctx.nonce
-        $lines=@('silent','show-error','max-time = 30','request = "POST"',('url = "'+$url+'"'),('header = "Authorization: Bearer '+$ctx.key+'"'),('output = "'+$out.Replace('\','\\')+'"'),'write-out = "%{http_code}"')
+        # Reply is ASCII protocol on stdout, not a file in a possibly non-ANSI Windows TEMP path.
+        $lines=@('silent','show-error','max-time = 30','request = "POST"','data = ""',('url = "'+$url+'"'),('header = "Authorization: Bearer '+$ctx.key+'"'),'write-out = "\n%{http_code}"')
         [IO.File]::WriteAllLines($temp,$lines,(New-Object Text.UTF8Encoding($false)))
-        $code=& (Join-Path $ctx.root 'curl\bin\curl.exe') -K $temp
-        if($LASTEXITCODE -ne 0 -or [string]$code -ne '200'){throw 'Upgrade drain unavailable; nothing will be replaced.'}
-        $raw=[IO.File]::ReadAllText($out); $raw=$raw.Trim(); $parts=$raw.Split('|')
-        if($parts.Length -ne 4 -or $parts[1] -ne $ctx.nonce -or $parts[2] -notmatch '^\d+$' -or ($parts[0] -ne 'draining' -and $parts[0] -ne 'resumed')){throw 'Invalid drain response; stop without replacing the agent.'}
+        $result=Upgrade-Exchange $ctx $temp
+        if($result.exit_code -ne 0){throw ('Upgrade transport failed (curl '+$result.exit_code+'); nothing will be replaced.')}
+        $raw=(@($result.lines) -join "`n");$cut=$raw.LastIndexOf("`n")
+        if($cut -lt 0){throw 'Missing upgrade HTTP status; nothing will be replaced.'}
+        $code=$raw.Substring($cut+1);$code=$code.Trim()
+        if($code -ne '200'){throw ('Upgrade drain unavailable (HTTP '+$code+'); nothing will be replaced.')}
+        $raw=$raw.Substring(0,$cut);$raw=$raw.Trim();$parts=$raw.Split('|')
+        $expectedState='draining';if($action -eq 'resume'){$expectedState='resumed'}
+        if($parts.Length -ne 4 -or $parts[0] -ne $expectedState -or $parts[1] -ne $ctx.nonce -or $parts[2] -notmatch '^\d+$' -or $parts[3] -ne '180'){throw 'Invalid drain response; stop without replacing the agent.'}
         return @{state=$parts[0];sending=[int]$parts[2]}
-    } finally {Remove-Item -LiteralPath $temp,$out -Force -ErrorAction SilentlyContinue}
+    } finally {Remove-Item -LiteralPath $temp -Force -ErrorAction SilentlyContinue}
 }
 function Upgrade-Download($ctx,[string]$candidate) {
     & (Join-Path $ctx.root 'curl\bin\curl.exe') --fail --silent --show-error --location --max-time 60 --output $candidate 'https://kotlov.by/downloads/onec-agent/agent.ps1'
@@ -50,12 +61,25 @@ function Upgrade-Stop($ctx) {
 function Upgrade-Mutex { return (New-Object Threading.Mutex($false,'Global\KOTLOV1CAgent')) }
 function Upgrade-Start($ctx) {if($ctx.enabled){$current=$ctx.folder.GetTask('KOTLOV 1C agent');[void]$current.Run($null)}}
 function Upgrade-Replace([string]$candidate,[string]$target,[string]$backup) {[IO.File]::Replace($candidate,$target,$backup)}
-function Upgrade-Check($ctx,[string]$target) {
-    $log=Join-Path $ctx.root ('upgrade-check-'+$ctx.nonce+'.log')
+function Upgrade-CheckOnce($ctx,[string]$target,[string]$log) {
     & (Join-Path $PSHOME 'powershell.exe') -NoProfile -NonInteractive -ExecutionPolicy Bypass -File $target -Check > $log 2>&1
-    if($LASTEXITCODE -ne 0){throw 'New agent connection check failed; restoring previous code.'}
-    $text=[IO.File]::ReadAllText($log)
-    if($text -match 'ошибка|error' -or $text -notmatch 'ключ агента принят' -or $text -notmatch 'виды цен прочитаны'){throw 'Connections were not confirmed; restoring previous code.'}
+    return @{exit_code=$LASTEXITCODE;text=[IO.File]::ReadAllText($log)}
+}
+function Upgrade-CheckRetryDelay { Start-Sleep -Seconds 5 }
+function Upgrade-Check($ctx,[string]$target) {
+    # The killed listener's server-side long poll can retain its admission slot for up to 20 seconds.
+    # Only repeat the read-only check on that explicit site503; never repeat a write/claim task.
+    for($attempt=0;$attempt -lt 6;$attempt++) {
+        $log=Join-Path $ctx.root ('upgrade-check-'+$ctx.nonce+'-'+$attempt+'.log')
+        $result=Upgrade-CheckOnce $ctx $target $log;$text=[string]$result.text
+        if($result.exit_code -eq 0 -and $text -notmatch 'ошибка|error' -and $text -match 'ключ агента принят' -and $text -match 'виды цен прочитаны'){return}
+        if($result.exit_code -eq 0 -and $text -match 'Сайт: ошибка 503' -and $text -notmatch '1С: ошибка' -and $attempt -lt 5){
+            Write-Host 'Waiting for previous listener request to finish; retrying read-only connection check.'
+            Upgrade-CheckRetryDelay
+            continue
+        }
+        throw 'New agent connections were not confirmed; restoring previous code.'
+    }
 }
 function Invoke-VerifiedAgentUpgrade([string]$sha,[string]$version) {
     if($sha -notmatch '^[a-fA-F0-9]{64}$' -or $version -notmatch '^\d+$'){throw 'A pinned code hash/version is required; nothing changed.'}
