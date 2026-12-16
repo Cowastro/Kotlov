@@ -183,6 +183,30 @@ class AfterHoursOnlineTest extends TestCase
         $this->get($url)->assertOk()->assertDontSee('class="wtb__buy btn-add-to-cart"', false);
     }
 
+    public function test_consultation_stays_available_with_an_after_hours_note_only_in_minsk(): void
+    {
+        $product = $this->product();
+        $product->update(['slug' => 'consultation-hours-product']);
+        $url = 'https://kotlov.by/'.$product->category->slug.'/'.$product->slug;
+        foreach (['2026-12-08 08:59' => true, '2026-12-08 09:00' => false,
+            '2026-12-08 17:59' => false, '2026-12-08 18:00' => true,
+            '2026-12-12 12:00' => true] as $time => $closed) {
+            // Supply UTC to demonstrate that the display follows Minsk, not the host timezone.
+            $this->travelTo(Carbon::parse($time, 'Europe/Minsk')->utc());
+            $response = $this->withUnencryptedCookie('selected_city', 'minsk')->get($url)->assertOk()
+                ->assertSeeText('Заказать консультацию')->assertSee('btn-add-to-cart', false);
+            if ($closed) {
+                $response->assertSeeText('Менеджер ответит в рабочее время');
+            } else {
+                $response->assertDontSee('data-consultation-hours-note', false);
+            }
+        }
+        $this->withUnencryptedCookie('selected_city', 'borisov')->get($url)->assertOk()
+            ->assertSeeText('Заказать консультацию')->assertDontSee('data-consultation-hours-note', false);
+        $this->assertSame(0, Order::count());
+        Mail::assertNothingSent();
+    }
+
     public function test_retail_cart_gets_three_percent_without_typing_a_code_at_night(): void
     {
         $product = $this->product();
