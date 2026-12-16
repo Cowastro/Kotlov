@@ -160,7 +160,7 @@ final class LabelPreview
             }
             $key = hash('sha256', auth()->id().'|'.json_encode([$doc->id, $input['fingerprint'], $keys, $input['format'], $input['dpi'], $parent?->id, $parent ? $input['nonce'] : null]));
             if ($existing = ProductLabelBatch::where('request_key', $key)->first()) {
-                if (LabelSync::facts($doc->snapshot) !== $existing->expected_facts) {
+                if (! LabelSync::sameJson(LabelSync::facts($doc->snapshot), $existing->expected_facts)) {
                     throw new DomainException('Данные 1С изменились после предпросмотра. Обновите предпросмотр.');
                 }
 

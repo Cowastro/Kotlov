@@ -36,6 +36,27 @@ final class LabelSync
         }
     }
 
+    /** MySQL JSON reorders object keys; array order and scalar types remain significant. */
+    public static function sameJson(mixed $left, mixed $right): bool
+    {
+        return self::canonical($left) === self::canonical($right);
+    }
+
+    private static function canonical(mixed $value): mixed
+    {
+        if (! is_array($value)) {
+            return $value;
+        }
+        if (! array_is_list($value)) {
+            ksort($value, SORT_STRING);
+        }
+        foreach ($value as $key => $child) {
+            $value[$key] = self::canonical($child);
+        }
+
+        return $value;
+    }
+
     public static function facts(array $d): array
     {
         $rows = [];
@@ -123,7 +144,7 @@ final class LabelSync
                 throw new DomainException('Для каждого нового значения укажите подтверждающий документ.');
             }
         }
-        if (($source->payload['label_field_map'] ?? []) !== app(LabelOneCFields::class)->mapping()) {
+        if (! self::sameJson($source->payload['label_field_map'] ?? [], app(LabelOneCFields::class)->mapping())) {
             throw new DomainException('Карта полей изменилась: сначала перечитайте 1С.');
         }
         $changes = app(LabelOneCFields::class)->changes($item, $values, app(LabelOneCFields::class)->mapping());
@@ -181,7 +202,7 @@ final class LabelSync
             }
             $actor = User::findOrFail($task->created_by);
             $doc = ProductLabelDocument::findOrFail($task->payload['label_document_id']);
-            if (($task->payload['label_field_map'] ?? []) !== app(LabelOneCFields::class)->mapping()) {
+            if (! self::sameJson($task->payload['label_field_map'] ?? [], app(LabelOneCFields::class)->mapping())) {
                 throw new DomainException('Карта полей 1С изменилась. Выполните новое чтение.');
             }
             if ($batch && $batch->verification_task_id !== $task->id) {
@@ -191,7 +212,7 @@ final class LabelSync
             if ($live['document_key'] !== $doc->document_key) {
                 throw new DomainException('Ответ содержит другой заказ.');
             }
-            $changed = $batch && self::facts($live) !== ($task->payload['expected_facts'] ?? null);
+            $changed = $batch && ! self::sameJson(self::facts($live), $task->payload['expected_facts'] ?? null);
             $old = $doc->snapshot;
             app(LabelDocument::class)->save($live, $task, $actor);
             $doc->refresh();

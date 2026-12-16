@@ -54,7 +54,7 @@ class ProductLabelSyncTest extends TestCase
             $d['lines'][0]['marking']['fields']['importer_address'] = '';
         }
 
-return app(LabelDocument::class)->save($d, $this->nativeSource($d));
+        return app(LabelDocument::class)->save($d, $this->nativeSource($d));
     }
 
     private function propose($d, $nonce = null): OneCAgentTask
@@ -200,5 +200,29 @@ return app(LabelDocument::class)->save($d, $this->nativeSource($d));
         $d = $this->doc();
         $this->expectException(DomainException::class);
         $this->propose($d);
+    }
+
+    public function test_json_object_key_order_does_not_change_facts_but_types_and_list_order_do(): void
+    {
+        $this->assertTrue(LabelSync::sameJson(['a' => 1, 'b' => ['x' => '001', 'y' => 2]], ['b' => ['y' => 2, 'x' => '001'], 'a' => 1]));
+        $this->assertFalse(LabelSync::sameJson(['a' => 1], ['a' => '1']));
+        $this->assertFalse(LabelSync::sameJson(['a' => ['x', 'y']], ['a' => ['y', 'x']]));
+        $d = $this->doc();
+        $b = $this->batch($d);
+        $p = $b->expected_facts;
+        $p = array_reverse($p, true);
+        $b->update(['expected_facts' => $p]);
+        $task = OneCAgentTask::find($b->verification_task_id);
+        $payload = $task->payload;
+        $payload['label_field_map'] = array_reverse($payload['label_field_map'], true);
+        foreach ($payload['label_field_map'] as &$spec) {
+            $spec = array_reverse($spec, true);
+        }unset($spec);
+        $payload['expected_facts'] = array_reverse($payload['expected_facts'], true);
+        $task->update(['payload' => $payload]);
+        auth()->logout();
+        $this->completeLabelRead($task);
+        $this->assertNull(auth()->user());
+        $this->assertSame('verified', $b->fresh()->verification_status, json_encode($b->fresh()->verification_diff));
     }
 }
