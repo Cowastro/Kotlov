@@ -84,12 +84,40 @@ final class LabelParties
         return $values->first();
     }
 
+    /** Drafts have no printable code. Only a fresh, exact unit match can supply it. */
+    public function resolved(array $profile, array $line): ?array
+    {
+        if (empty($profile['await_exact_barcode'])) {
+            return $profile;
+        }
+        $b = $line['barcode'] ?? [];
+        $zero = '00000000-0000-0000-0000-000000000000';
+        if (($b['origin'] ?? null) !== 'onec_exact' || ($b['type'] ?? null) !== 'EAN13'
+            || ($b['item_key'] ?? null) !== $profile['item'] || ($line['item_key'] ?? null) !== $profile['item']
+            || ($b['package_key'] ?? null) !== $zero || ($b['characteristic_key'] ?? null) !== $zero
+            || ($line['package_key'] ?? null) !== $zero || ($line['characteristic_key'] ?? null) !== $zero) {
+            return null;
+        }
+        try {
+            (new LabelBarcode)->layout($b['code'] ?? '', 'EAN13', 300, '40x42');
+        } catch (DomainException) {
+            return null;
+        }
+        $profile['code'] = $b['code'];
+
+        return $profile;
+    }
+
     public function supplement(array $p, array $line, array $item, string $organization, callable $rows): array
     {
         if ($line['line_key'] !== $p['line'] || $line['item_key'] !== $p['item']) {
             return $line;
         }
         $zero = '00000000-0000-0000-0000-000000000000';
+        $p = $this->resolved($p, $line);
+        if (! $p) {
+            return $line;
+        }
         $f = $line['marking']['fields'];
         if ($line['characteristic_key'] !== $zero || $line['package_key'] !== $zero ||
             $line['article'] !== $p['article'] || $line['name'] !== $p['name'] ||

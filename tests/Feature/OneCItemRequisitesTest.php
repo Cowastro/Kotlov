@@ -95,6 +95,8 @@ class OneCItemRequisitesTest extends TestCase
             $service = app(FerritLabels::class);
             $other = array_replace($row, ['ПроизводительИмпортерКонтрагент_Key' => self::OLD]);
             self::assertSame(['country'], array_column($service->changes($other, $profile), 'field'));
+            self::assertSame([], $service->changes(array_replace($other, ['СтранаПроисхождения_Key' => $country]), $profile));
+            self::assertSame([], $service->changes(array_replace($row, ['СтранаПроисхождения_Key' => $country, 'ПроизводительИмпортерКонтрагент_Key' => $seller]), $profile));
             $read = app(OneCItemRequisites::class)->read([self::ITEM], auth()->user(), null, true);
             app(OneCAgentTasks::class)->claimNext(['odata_read'], 25);
             $parts = ['manufacturers' => [], 'requisite_items' => [$row], 'label_codes_0' => [[

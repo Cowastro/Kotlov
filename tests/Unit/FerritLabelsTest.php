@@ -35,4 +35,29 @@ final class FerritLabelsTest extends TestCase
             }
         }
     }
+
+    public function test_diameters_are_not_grades(): void
+    {
+        foreach (['D310', 'D250/310', 'd310Э'] as $diameter) {
+            $name = 'Труба 430-0.8/430 '.$diameter;
+            $text = (new FerritLabels)->texts(['Description' => $name, 'НаименованиеПолное' => $name.', РФ'] + $this->item());
+            self::assertStringContainsString($diameter, $text['spec']);
+        }
+        $this->expectException(DomainException::class);
+        (new FerritLabels)->texts(['НаименованиеПолное' => 'Труба 310-0.8/430 D310, РФ'] + $this->item());
+    }
+
+    public function test_draft_requires_exact_current_unit_code(): void
+    {
+        $service = new \App\Services\ProductLabels\LabelParties;
+        $zero = '00000000-0000-0000-0000-000000000000';
+        $p = ['await_exact_barcode' => true, 'code' => '', 'item' => 'item'];
+        $line = ['item_key' => 'item', 'package_key' => $zero, 'characteristic_key' => $zero];
+        $b = ['origin' => 'onec_exact', 'code' => '4006381333931', 'type' => 'EAN13'] + $line;
+        self::assertNull($service->resolved($p, $line));
+        foreach (['code' => '4006381333930', 'item_key' => 'other', 'package_key' => 'box', 'characteristic_key' => 'other', 'origin' => 'inherited', 'type' => ''] as $key => $wrong) {
+            self::assertNull($service->resolved($p, $line + ['barcode' => [$key => $wrong] + $b]));
+        }
+        self::assertSame($b['code'], $service->resolved($p, $line + ['barcode' => $b])['code']);
+    }
 }
