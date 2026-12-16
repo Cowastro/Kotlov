@@ -169,6 +169,41 @@ class OneCOrderExportTest extends TestCase
         app(OneCOrderAuthor::class)->key($sender);
     }
 
+    public function test_composite_author_replaces_the_sample_author_and_survives_every_retry(): void
+    {
+        $this->syncReferences();
+        $sample = app(OneCReferences::class)->templates()[0];
+        unset($sample['Автор_Key']);
+        $former = 'eeeeeeee-0000-0000-0000-000000000088';
+        $sample['Автор'] = $former;
+        $sample['Автор_Type'] = 'StandardODATA.Catalog_Пользователи';
+        $profile = app(OneCOrderProfiles::class)->fromTemplate($sample, 'Составной автор', OneCOrderProfile::RETAIL);
+        $this->assertArrayNotHasKey('Автор', $profile->header);
+        $this->assertArrayNotHasKey('Автор_Type', $profile->header);
+        // Existing production schemes still contain the former employee from the old sample.
+        $profile->update(['header' => $profile->header + ['Автор' => $former, 'Автор_Type' => 'StandardODATA.Catalog_Пользователи']]);
+        $key = 'eeeeeeee-0000-0000-0000-000000000099';
+        OneCReference::create(['kind' => 'user', 'ref_key' => $key, 'description' => 'Готто Денис Геннадьевич', 'deletion_mark' => false, 'is_folder' => false]);
+        $sender = User::factory()->create(['name' => 'Денис Готто', 'onec_user_key' => $key]);
+        $export = app(OneCOrderExport::class);
+        $order = $this->order();
+        $form = $export->defaults($order);
+        $task = $export->enqueue($order, $form, $sender);
+        foreach ([$task, $export->retryAsDraft($task), $export->retrySimpler($task)] as $attempt) {
+            $body = $attempt->payload['body'];
+            $this->assertSame($key, $body['Автор']);
+            $this->assertSame('StandardODATA.Catalog_Пользователи', $body['Автор_Type']);
+            $this->assertArrayNotHasKey('Автор_Key', $body);
+            foreach ([0, 1, 2, 3, 4] as $variant) {
+                $this->assertSame($key, OneCOrderExport::simplify($body, $variant)['Автор']);
+                $this->assertSame('StandardODATA.Catalog_Пользователи', OneCOrderExport::simplify($body, $variant)['Автор_Type']);
+            }
+        }
+        $withoutActor = $export->body($order, $profile, array_diff_key($form, ['author_key' => true]));
+        $this->assertArrayNotHasKey('Автор', $withoutActor);
+        $this->assertArrayNotHasKey('Автор_Type', $withoutActor);
+    }
+
     public function test_unplanned_shipping_uses_tomorrow_in_minsk_after_local_midnight(): void
     {
         $this->travelTo(new \DateTimeImmutable('2026-11-25T21:15:00Z'));

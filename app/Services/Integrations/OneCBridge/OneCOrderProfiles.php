@@ -57,7 +57,7 @@ class OneCOrderProfiles
     ];
 
     /** Fields of the document itself, never copied to another order. */
-    private const DOCUMENT_FIELDS = ['Ref_Key', 'DataVersion', 'Number', 'Date', 'Posted', 'DeletionMark', 'СуммаДокумента', 'Автор_Key',
+    private const DOCUMENT_FIELDS = ['Ref_Key', 'DataVersion', 'Number', 'Date', 'Posted', 'DeletionMark', 'СуммаДокумента', 'Автор_Key', 'Автор', 'Автор_Type',
         'Сделка_Key', 'КонтактноеЛицо_Key', 'КартаЛояльности_Key', 'ДокументОснование', 'ДокументОснование_Type', 'НомерПоДаннымКлиента',
         'ДатаПоДаннымКлиента', 'Объект', 'Объект_Type', 'ИдентификаторПлатежа', 'МаксимальныйКодСтроки', 'Назначение_Key'];
 
