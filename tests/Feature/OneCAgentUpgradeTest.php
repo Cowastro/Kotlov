@@ -84,4 +84,17 @@ class OneCAgentUpgradeTest extends TestCase
         $this->callUpgrade($key, $nonce, 'status')->assertConflict();
         $this->assertFalse(AgentUpgrade::draining());
     }
+    public function test_published_upgrade_pin_matches_the_lf_agent_bytes_and_version(): void
+    {
+        // Git and the Linux server publish LF. Windows tooling must not pin its CRLF working copy.
+        $agent = str_replace("\r\n", "\n", file_get_contents(public_path('downloads/onec-agent/agent.ps1')));
+        $upgrade = file_get_contents(public_path('downloads/onec-agent/upgrade.ps1'));
+        $this->assertStringStartsWith("\xEF\xBB\xBF", $agent);
+        $this->assertSame(1, preg_match("/ExpectedSha256 = '([a-f0-9]{64})'/", $upgrade, $m));
+        $this->assertSame(hash('sha256', $agent), $m[1]);
+        $version = (string) config('onec.agent.version');
+        $this->assertStringContainsString("ExpectedVersion = '".$version."'", $upgrade);
+        $this->assertStringContainsString("\$AgentVersion = '".$version."'", $agent);
+    }
+
 }
