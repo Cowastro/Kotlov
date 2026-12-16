@@ -11,6 +11,10 @@ use App\Services\Integrations\OneCBridge\ODataReadTaskHandler;
 use App\Services\Integrations\OneCBridge\OneCAgentTasks;
 use App\Services\Integrations\OneCBridge\OneCItemRequisites;
 use App\Services\Integrations\OneCBridge\OneCReferences;
+use App\Services\ProductLabels\FerritLabels;
+use App\Services\ProductLabels\LabelLibrary;
+use App\Services\ProductLabels\LabelOneCFields;
+use Illuminate\Support\Facades\File;
 use DomainException;
 use Filament\Facades\Filament;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -63,6 +67,61 @@ class OneCItemRequisitesTest extends TestCase
         return app(OneCAgentTasks::class)->finish($task->fresh(), ['ok' => true]);
     }
 
+    public function test_manager_reviews_label_fields_and_writes_only_empty_native_references(): void
+    {
+        $old = storage_path();
+        $dir = $old.'/framework/testing/labels-'.Str::uuid();
+        $doc = (string) Str::uuid();
+        $maker = 'a536a9db-2495-11e9-b256-1c1b0d1de7c2';
+        $country = '09e8f4fd-09b8-11e9-bad6-1c1b0d1de7c2';
+        $seller = '77cefcd6-2470-11e9-bad6-1c1b0d1de7c2';
+        $profile = [
+            'document' => $doc, 'line' => '42', 'item' => (string) Str::uuid(), 'org' => FerritLabels::ORG, 'maker' => $maker,
+            'country' => $country, 'seller' => $seller, 'factory' => (string) Str::uuid(), 'inn' => 'demo', 'unp' => 'demo',
+            'source' => 'https://example.test/430', 'compact' => ['maker_name' => 'demo', 'seller_name' => 'demo',
+                'factory' => 'demo', 'seller' => 'demo', 'address' => 'demo', 'office' => 'demo'],
+        ];
+        try {
+            File::ensureDirectoryExists($dir.'/app/private/label-parties');
+            app()->useStoragePath($dir);
+            File::put(storage_path('app/private/label-parties/'.$doc.'.json'), json_encode($profile));
+            app(LabelOneCFields::class)->saveMap(array_fill_keys(['manufacturer', 'country', 'importer'], ['kind' => 'native']));
+            $row = array_replace($this->row(), [
+                'Parent_Key' => FerritLabels::GROUP, 'Артикул' => 'TS.DEMO.001',
+                'Description' => 'Конус Термо 430-0.5/430 D100', 'НаименованиеПолное' => 'Конус Термо 430-0.5/430 D100, РФ',
+                'Производитель_Key' => $maker, 'Производитель' => ['Ref_Key' => $maker, 'Description' => 'demo', 'DeletionMark' => false],
+                'ИспользоватьУпаковки' => false,
+            ]);
+            $service = app(FerritLabels::class);
+            $other = array_replace($row, ['ПроизводительИмпортерКонтрагент_Key' => self::OLD]);
+            self::assertSame(['country'], array_column($service->changes($other, $profile), 'field'));
+            $read = app(OneCItemRequisites::class)->read([self::ITEM], auth()->user(), null, true);
+            app(OneCAgentTasks::class)->claimNext(['odata_read'], 25);
+            $parts = ['manufacturers' => [], 'requisite_items' => [$row], 'label_codes_0' => [[
+                'Номенклатура_Key' => self::ITEM, 'Упаковка_Key' => OneCReferences::ZERO, 'Характеристика_Key' => OneCReferences::ZERO, 'Штрихкод' => '4006381333931',
+            ]]];
+            foreach ($parts as $name => $rows) {
+                app(ODataReadTaskHandler::class)->storePart($read, $name, 200, json_encode(['value' => $rows]));
+            }
+            app(OneCAgentTasks::class)->finish($read->fresh(), ['ok' => true]);
+            $record = OneCItem::where('ref_key', self::ITEM)->sole();
+            $page = Livewire::test(ListOneCItems::class);
+            self::assertNull($service->prepare($record, $service->template())['warning']);
+            $page->mountTableBulkAction('assignManufacturer', [$record])->assertTableBulkActionMounted('assignManufacturer');
+            $page->setTableBulkActionData(['reviewed' => true])->callMountedTableBulkAction()->assertHasNoTableBulkActionErrors();
+            $task = OneCAgentTask::where('type', ItemRequisitesTaskHandler::TYPE)->sole();
+            self::assertSame(['country', 'importer'], array_column($task->payload['changes'], 'field'));
+            self::assertSame('label_contract|1', app(ItemRequisitesTaskHandler::class)->lines($task)[0]);
+            $p = app(LabelLibrary::class)->bindings($doc, FerritLabels::ORG, [['item_key' => self::ITEM]]);
+            self::assertSame('4006381333931', $p['additional_lines'][0]['code']);
+            self::assertSame('12 мес. (продавец)', $p['additional_lines'][0]['warranty']);
+            $this->assertDatabaseCount('orders', 0);
+        } finally {
+            app()->useStoragePath($old);
+            File::deleteDirectory($dir);
+        }
+    }
+
     public function test_manager_reads_native_fields_reviews_selection_and_duplicate_click_queues_one_cas(): void
     {
         $read = $this->read();
@@ -76,7 +135,7 @@ class OneCItemRequisitesTest extends TestCase
         $page->assertTableBulkActionMounted('assignManufacturer');
         $nonce = (string) Str::uuid();
         $service = app(OneCItemRequisites::class);
-        $page->setTableBulkActionData(['manufacturer' => self::MAKER, 'proof' => 'Confirmed DEMO passport', 'replace' => true, 'reviewed' => true, 'nonce' => $nonce])->callMountedTableBulkAction()->assertHasNoTableBulkActionErrors();
+        $page->setTableBulkActionData(['mode' => 'maker', 'manufacturer' => self::MAKER, 'proof' => 'Confirmed DEMO passport', 'replace' => true, 'reviewed' => true, 'nonce' => $nonce])->callMountedTableBulkAction()->assertHasNoTableBulkActionErrors();
         $result = ['tasks' => [OneCAgentTask::where('type', ItemRequisitesTaskHandler::TYPE)->sole()]];
         $again = $service->assignManufacturer([self::ITEM], self::MAKER, 'Confirmed DEMO passport', true, $nonce, auth()->user());
         $task = $result['tasks'][0];

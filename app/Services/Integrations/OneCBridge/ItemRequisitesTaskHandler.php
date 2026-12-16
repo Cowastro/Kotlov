@@ -16,7 +16,7 @@ final class ItemRequisitesTaskHandler implements OneCAgentTaskHandler
 
     public function label(): string
     {
-        return 'Изготовитель → штатное поле номенклатуры 1С';
+        return 'Штатные реквизиты номенклатуры 1С';
     }
 
     public function lines(OneCAgentTask $task): array
@@ -24,7 +24,7 @@ final class ItemRequisitesTaskHandler implements OneCAgentTaskHandler
         app(OneCItemRequisites::class)->authorizeTask($task);
         $p = $task->payload;
 
-        return ['label_contract|2', 'label_item|'.$p['item_key'], 'label_version|'.base64_encode($p['data_version']), 'label_changes|'.base64_encode(json_encode($p['changes'], JSON_UNESCAPED_UNICODE))];
+        return [! empty($p['ferrit_labels']) ? 'label_contract|1' : 'label_contract|2', 'label_item|'.$p['item_key'], 'label_version|'.base64_encode($p['data_version']), 'label_changes|'.base64_encode(json_encode($p['changes'], JSON_UNESCAPED_UNICODE))];
     }
 
     public function claimed(OneCAgentTask $task): void
@@ -39,7 +39,7 @@ final class ItemRequisitesTaskHandler implements OneCAgentTaskHandler
     public function finished(OneCAgentTask $task, array $result): ?string
     {
         if (! $result['ok']) {
-            return 'Изготовитель не подтверждён: смотрите точную ошибку, повторной записи нет.';
+            return 'Запись не подтверждена: смотрите точную ошибку, повторной записи нет.';
         }
         $part = ODataReadTaskHandler::part($task, 'label_item_readback');
         $j = $part['json'];
@@ -50,20 +50,20 @@ final class ItemRequisitesTaskHandler implements OneCAgentTaskHandler
         LabelOneCFields::checkReadback($rows[0], $task->payload['changes']);
         $source = OneCAgentTask::findOrFail($task->payload['source_task_id']);
         $old = collect(ODataReadTaskHandler::part($source, 'requisite_items')['json']['value'] ?? [])->firstWhere('Ref_Key', $task->payload['item_key']);
-        foreach (['СтранаПроисхождения_Key', 'ПроизводительИмпортерКонтрагент_Key'] as $field) {
+        foreach (array_diff(array_column(LabelOneCFields::NATIVE, 'field'), array_column($task->payload['changes'], 'target')) as $field) {
             if (! array_key_exists($field, $rows[0]) || $rows[0][$field] !== ($old[$field] ?? null)) {
                 throw new DomainException('Другой реквизит 1С изменился: нужна сверка.');
             }
         }
         try {
-            $next = app(OneCItemRequisites::class)->read([$task->payload['item_key']], User::findOrFail($task->created_by), (string) $task->id);
+            $next = app(OneCItemRequisites::class)->read([$task->payload['item_key']], User::findOrFail($task->created_by), (string) $task->id, ! empty($task->payload['ferrit_labels']));
             $p = $task->payload;
             $p['refresh_task_id'] = $next->id;
             $task->update(['payload' => $p]);
 
-            return 'Изготовитель записан и подтверждён GET; перечитываются штатные реквизиты для таблицы.';
+            return 'Реквизиты подтверждены обратным чтением; перечитываются штатные реквизиты для таблицы.';
         } catch (DomainException $e) {
-            return 'Изготовитель подтверждён GET. Нажмите «Прочитать реквизиты из 1С» для обновления таблицы.';
+            return 'Реквизиты подтверждены обратным чтением. Нажмите «Прочитать реквизиты из 1С» для обновления таблицы.';
         }
     }
 

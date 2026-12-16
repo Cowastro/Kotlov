@@ -196,22 +196,29 @@ final class LabelLibrary
                 }
             }
             $next = $values ? $sync->propose($doc, $line['item_key'], $values, array_fill_keys(array_keys($values), $p['source']), $doc->fingerprint, true, $input['nonce']) : null;
-            if (! is_file($path)) {
-                File::ensureDirectoryExists(dirname($path), 0700);
-                $tmp = tempnam(dirname($path), 'pending-');
-                try {
-                    $json = json_encode($p, JSON_THROW_ON_ERROR);
-                    if (file_put_contents($tmp, $json) !== strlen($json) || ! link($tmp, $path)) {
-                        throw new DomainException('Не удалось сохранить подтверждение. Обновите страницу.');
-                    }
-                } finally {
-                    if (is_file($tmp)) {
-                        unlink($tmp);
-                    }
-                }
-            }
+            $this->storeNew($p);
 
             return $next ?? $sync->refresh($doc);
         });
+    }
+
+    /** Profiles are immutable. Never overwrite another manager's approval. */
+    public function storeNew(array $p): void
+    {
+        $path = $this->path($p['org'], $p['item']);
+        if (! is_file($path)) {
+            File::ensureDirectoryExists(dirname($path), 0700);
+            $tmp = tempnam(dirname($path), 'pending-');
+            try {
+                $json = json_encode($p, JSON_THROW_ON_ERROR);
+                if (file_put_contents($tmp, $json) !== strlen($json) || ! link($tmp, $path)) {
+                    throw new DomainException('Не удалось сохранить подтверждение. Обновите страницу.');
+                }
+            } finally {
+                if (is_file($tmp)) {
+                    unlink($tmp);
+                }
+            }
+        }
     }
 }
