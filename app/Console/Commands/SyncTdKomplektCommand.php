@@ -13,6 +13,7 @@ use App\Services\ProductSourceEnricher;
 use App\Services\SupplierProductAvailabilityService;
 use App\Services\Suppliers\TdKomplektFeed;
 use App\Services\Suppliers\TdKomplektMatcher;
+use App\Services\Suppliers\TdKomplektReviewedRows;
 use App\Services\Suppliers\TdKomplektSpecCompletion;
 use Illuminate\Console\Command;
 use Illuminate\Support\Facades\Cache;
@@ -43,6 +44,7 @@ class SyncTdKomplektCommand extends Command
             $barcodes = array_count_values(array_filter(array_column($rows, 'barcode')));
             $articles = array_count_values(array_map(fn ($r) => TdKomplektMatcher::brandKey($r['brand']).'|'.TdKomplektFeed::key($r['vendor_code']), $rows));
             $matcher = new TdKomplektMatcher;
+            $reviewedRows = new TdKomplektReviewedRows;
             $supplier = Supplier::where('code', 'td_komplekt')->first();
             $old = $supplier ? SupplierProduct::where('supplier_id', $supplier->id)->get()->keyBy('source_wp_id') : collect();
             // A partial local input must never remove stock from a full supplier feed.
@@ -67,7 +69,7 @@ class SyncTdKomplektCommand extends Command
                     $reusedOfferId = $link->id;
                 }
                 $match = $matcher->match($row);
-                if ($row['_duplicate_barcode']) {
+                if ($row['_duplicate_barcode'] && ! ($row['_unique_article'] && $match['product_id'] && $match['reason'] === 'exact_article')) {
                     $match = ['product_id' => null, 'candidates' => $match['candidates'], 'reason' => 'duplicate_feed_barcode'];
                 }
                 if ($link?->product_id) {
@@ -82,9 +84,21 @@ class SyncTdKomplektCommand extends Command
                 if ($row['vendor_code'] !== '' && (($supplierArticles[TdKomplektFeed::key($row['vendor_code'])] ?? 0) > 1 || $articleLinks->count() > 1)) {
                     $match = ['product_id' => null, 'candidates' => $articleLinks->pluck('product_id')->filter()->unique()->values()->all(), 'reason' => 'duplicate_supplier_article'];
                 }
-                $slug = $feed->category($row);
+                $review = $reviewedRows->decision($row);
+                if ($review && (! $link?->product_id || $link->product_id === ($review['product_id'] ?? null))) {
+                    if (isset($review['product_id'])) {
+                        $match = ['product_id' => $review['product_id'], 'candidates' => [$review['product_id']], 'reason' => 'reviewed_exact_identity'];
+                    } elseif (in_array($review['action'], ['duplicate', 'display_equipment'], true)) {
+                        $match = ['product_id' => null, 'candidates' => [], 'reason' => 'reviewed_'.$review['action']];
+                    } elseif (in_array($review['action'], ['create', 'draft'], true) && ! $match['product_id']
+                        && in_array($match['reason'], ['unmatched', 'foreign_brand_article', 'duplicate_feed_barcode', 'brand_unconfirmed'], true)
+                        && ($match['candidates'] === [] || $match['reason'] === 'foreign_brand_article')) {
+                        $match = ['product_id' => null, 'candidates' => [], 'reason' => 'reviewed_new'];
+                    }
+                }
+                $slug = $review['category'] ?? $feed->category($row);
                 $category = $slug ? ($categories[$slug] ?? null) : null;
-                $report[$id] = ['id' => (string) $id, 'article' => $row['vendor_code'], 'name' => $row['name'], 'category' => $slug, 'category_id' => $category, 'duplicate_barcode' => $row['_duplicate_barcode'], 'reused_offer_id' => $reusedOfferId] + $match;
+                $report[$id] = ['id' => (string) $id, 'article' => $row['vendor_code'], 'name' => $row['name'], 'category' => $slug, 'category_id' => $category, 'review_action' => $review['action'] ?? null, 'duplicate_barcode' => $row['_duplicate_barcode'], 'reused_offer_id' => $reusedOfferId] + $match;
                 if ($match['product_id']) {
                     $stats['matched']++;
                 }
@@ -109,10 +123,13 @@ class SyncTdKomplektCommand extends Command
                     }
                     $uniqueBarcode = preg_match('/^\d{8,14}$/D', $row['barcode'] ?? '') && ! $row['_duplicate_barcode'];
                     $identity = $row['_unique_article'] || ($row['okdp'] !== '' && $uniqueBarcode && ! $row['_duplicate_name']);
-                    $draft = ! TdKomplektFeed::image($row['media_img']);
-                    $canCreate = $this->option('create-new') && ! $p && in_array($result['reason'], ['unmatched', 'foreign_brand_article'], true) && $result['category_id'] && $identity && $row['brand'] !== '' && $data['retail'] > 0 && $data['retail'] >= $data['wholesale'] && (! $draft || $this->option('create-drafts'));
+                    $draft = ! TdKomplektFeed::image($row['media_img']) || $result['review_action'] === 'draft';
+                    $canCreate = $this->option('create-new') && ! $p && in_array($result['reason'], ['unmatched', 'foreign_brand_article', 'reviewed_new'], true) && $result['category_id'] && ($identity || $result['reason'] === 'reviewed_new') && ($row['brand'] !== '' || $result['reason'] === 'reviewed_new') && $data['retail'] > 0 && $data['retail'] >= $data['wholesale'] && (! $draft || $this->option('create-drafts') || in_array($result['review_action'], ['draft', 'create'], true));
                     if ($canCreate) {
                         $p = $this->createProduct($row, $result['category_id'], $supplier, $feed, $draft);
+                        if ($result['review_action'] === 'draft') {
+                            $p->update(['created_via' => 'supplier_review']);
+                        }
                         app(ProductSourceEnricher::class)->syncSpecsToAttributeValues($p);
                         $report[$id]['product_id'] = $p->id;
                         $report[$id]['reason'] = $draft ? 'created_draft' : 'created';
@@ -133,7 +150,7 @@ class SyncTdKomplektCommand extends Command
                         'in_stock' => ! $quarantined && $data['in_stock'], 'stock_quantity' => $quarantined ? 0 : $data['quantity'], 'stock_status' => $quarantined ? 'unknown' : $data['stock_status'],
                         'stock_text' => $quarantined ? ($result['reason'] === 'duplicate_supplier_article' ? 'Дублируется артикул — требуется проверка' : 'Изменился артикул — требуется проверка') : $row['warehouse_all'], 'warehouse_name' => 'ТД Комплект — все склады (без суммирования дублей)',
                         'delivery_days' => $data['delivery_days'], 'last_stock_synced_at' => now(), 'last_synced_at' => now(),
-                        'match_status' => $quarantined ? 'review' : ($p ? 'matched' : 'unmatched'), 'match_confidence' => $report[$id]['reason'],
+                        'match_status' => $quarantined ? 'review' : (in_array($result['reason'], ['reviewed_duplicate', 'reviewed_display_equipment'], true) ? 'ignored' : ($p ? 'matched' : 'unmatched')), 'match_confidence' => $report[$id]['reason'],
                         'raw' => array_diff_key($row, ['_data' => true]) + ['catalog_version' => 4, 'retail' => $data['retail'], 'wholesale' => $data['wholesale'], 'source' => 'tools.by CSV', 'identity_review' => $quarantined, 'identity_vendor_code' => $previous?->raw['identity_vendor_code'] ?? ($previous?->product_id ? ($previous->raw['vendor_code'] ?? $row['vendor_code']) : $row['vendor_code']), 'identity_brand' => $previous?->raw['identity_brand'] ?? ($previous?->product_id ? ($previous->raw['brand'] ?? $row['brand']) : $row['brand'])],
                     ]);
                     $stats['offers']++;

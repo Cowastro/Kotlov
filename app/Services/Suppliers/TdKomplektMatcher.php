@@ -26,6 +26,10 @@ class TdKomplektMatcher
     {
         $key = TdKomplektFeed::key($brand);
 
+        if (in_array($key, ['ЦВIК', 'ЦВИК'], true)) {
+            return 'ЦВИК'; // The supplier changed only the spelling, not the manufacturer.
+        }
+
         return in_array($key, ['ALCA', 'ALCAPLAST', 'ALCADRAIN'], true) ? 'ALCA' : $key;
     }
 
