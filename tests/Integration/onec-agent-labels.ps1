@@ -6,6 +6,22 @@ $ast=[Management.Automation.Language.Parser]::ParseFile((Join-Path $repo 'public
 if($errors.Count){throw ($errors|Out-String)}
 foreach($f in $ast.FindAll({param($n) $n -is [Management.Automation.Language.FunctionDefinitionAst]},$false)){Invoke-Expression $f.Extent.Text}
 $Utf8=New-Object Text.UTF8Encoding($false);$OData='http://one-c-fixture.invalid/odata/';$ODataUser='fixture-only';$Out=Join-Path $env:TEMP ('labels-out-'+[guid]::NewGuid()+'.json');$Body=Join-Path $env:TEMP ('labels-body-'+[guid]::NewGuid()+'.json')
+# Exercise the real path validator with no network or production settings.
+& {
+    $Root=$env:TEMP
+    $fixtureKey='bbbbbbbb-0000-0000-0000-000000000001'
+    $path=Get-LabelItemReadbackPath $fixtureKey
+    function Log($message){}
+    function Invoke-Curl($url,$method){
+        if($method -eq 'GET' -and !$url.EndsWith('guid%27'+$fixtureKey+'%27&$top=2')){throw 'Wrong GUID filter'}
+        return '200'
+    }
+    if((Do-ODataRead '1' @('get|label_item_readback|'+$path)) -ne 'read=1'){throw 'Missing readback'}
+    try {
+        Do-ODataRead '1' @('get|label_item_readback|'+$path.Replace('%27',"'"))
+        throw 'Raw apostrophe accepted'
+    } catch { if($_.Exception.Message -notlike 'Недопустимый запрос:*'){throw} }
+}
 $script:patches=0;$script:readbacks=0;$script:deny='';$script:lost=$false;$script:lastHeaders=@();$script:lastBody=$null;$script:upload=$null
 function Invoke-Curl($url,$method,$headers,$user,$body,$extra,$outFile,$headFile=''){
  $decoded=[Uri]::UnescapeDataString($url)
