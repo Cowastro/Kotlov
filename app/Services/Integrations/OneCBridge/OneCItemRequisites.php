@@ -7,6 +7,7 @@ use App\Models\OneCItem;
 use App\Models\OneCReference;
 use App\Models\User;
 use App\Services\ProductLabels\LabelOneCFields;
+use App\Services\ProductLabels\FerritLabels;
 use Carbon\CarbonImmutable;
 use DomainException;
 use Illuminate\Support\Facades\DB;
@@ -22,7 +23,7 @@ final class OneCItemRequisites
         abort_unless($actor->is_active && $actor->isManager(), 403);
     }
 
-    public function read(array $keys, User $actor, ?string $after = null): OneCAgentTask
+    public function read(array $keys, User $actor, ?string $after = null, bool $barcodes = false): OneCAgentTask
     {
         $this->authorize($actor);
         $keys = array_values(array_unique(array_map('strtolower', $keys)));
@@ -33,9 +34,17 @@ final class OneCItemRequisites
             throw new DomainException('В выборе есть группа, удалённая или неизвестная карточка.');
         }
         sort($keys);
+        $extra = [];
+        if ($barcodes) {
+            foreach (array_chunk($keys, 12) as $index => $chunk) {
+                $extra['label_codes_'.$index] = ODataReadTaskHandler::path('InformationRegister_ШтрихкодыНоменклатуры', [
+                    '$filter' => implode(' or ', array_map(fn ($k) => "Номенклатура_Key eq guid'$k'", $chunk)), '$top' => 501,
+                ]);
+            }
+        }
 
-        return app(OneCAgentTasks::class)->enqueue('odata_read', null, 'Номенклатура · реквизиты '.substr(hash('sha256', json_encode([$keys, $after])), 0, 20), $actor, [
-            'item_requisites' => true, 'item_keys' => $keys, 'queries' => [
+        return app(OneCAgentTasks::class)->enqueue('odata_read', null, 'Номенклатура · реквизиты '.substr(hash('sha256', json_encode([$keys, $after, $barcodes])), 0, 20), $actor, [
+            'item_requisites' => true, 'item_keys' => $keys, 'queries' => $extra + [
                 'requisite_items' => ODataReadTaskHandler::path('Catalog_Номенклатура', ['$filter' => implode(' or ', array_map(fn ($k) => "Ref_Key eq guid'$k'", $keys)), '$expand' => 'Производитель,СтранаПроисхождения,ПроизводительИмпортерКонтрагент', '$top' => (string) (count($keys) + 1)]),
                 'manufacturers' => ODataReadTaskHandler::path('Catalog_Производители', ['$select' => 'Ref_Key,Description,DeletionMark', '$top' => '5001']),
             ],
@@ -67,6 +76,19 @@ final class OneCItemRequisites
         if ($actual !== $expected) {
             throw new DomainException('Ответ 1С содержит другой состав карточек. Перечитайте выбор.');
         }
+        $codes = null;
+        foreach (array_keys($task->payload['queries'] ?? []) as $name) {
+            if (str_starts_with($name, 'label_codes_')) {
+                $batch = $this->part($task, $name);
+                if (count($batch) >= 501) {
+                    throw new DomainException('Неполный ответ регистра штрихкодов.');
+                }
+                $codes ??= [];
+                foreach ($batch as $code) {
+                    $codes[$code['Номенклатура_Key']][] = $code;
+                }
+            }
+        }
         $snapshots = [];
         foreach ($rows as $item) {
             if (($item['DeletionMark'] ?? true) !== false || ($item['IsFolder'] ?? true) !== false || ! preg_match('/^[A-Za-z0-9+\/]+={0,2}$/D', $item['DataVersion'] ?? '')) {
@@ -84,6 +106,9 @@ final class OneCItemRequisites
                 $fields[$name] = ['key' => $key, 'name' => $key !== OneCReferences::ZERO && ($linked['Ref_Key'] ?? null) === $key && ($linked['DeletionMark'] ?? true) === false ? ($linked['Description'] ?? '') : ''];
             }
             $snapshots[$item['Ref_Key']] = ['version' => $item['DataVersion'], 'name' => $item['Description'], 'article' => $item['Артикул'] ?? '', 'fields' => $fields];
+            if ($codes !== null) {
+                $snapshots[$item['Ref_Key']]['label_barcodes'] = $codes[$item['Ref_Key']] ?? [];
+            }
         }
         DB::transaction(function () use ($task, $refs, $snapshots): void {
             foreach ($refs as $ref) {
@@ -170,6 +195,16 @@ final class OneCItemRequisites
         $source = OneCAgentTask::find($task->payload['source_task_id'] ?? null);
         $item = $source && $source->status === OneCAgentTask::DONE && data_get($source->payload, 'item_requisites') ? collect($this->part($source, 'requisite_items'))->firstWhere('Ref_Key', $task->payload['item_key']) : null;
         $changes = $task->payload['changes'] ?? [];
+        if (($task->payload['ferrit_labels'] ?? false) === true) {
+            $service = app(FerritLabels::class);
+            if (! $item || ! $changes || $item['DataVersion'] !== $task->payload['data_version']
+                || $item['Артикул'] !== $task->payload['article'] || $item['DeletionMark'] || $item['IsFolder']
+                || $source->created_by !== $actor->id || $changes != $service->changes($item, $service->template())) {
+                throw new DomainException('Нельзя подтвердить заполнение штатных полей для этикеток.');
+            }
+
+            return;
+        }
         $change = $changes[0] ?? [];
         if (! $item || ($item['DataVersion'] ?? null) !== $task->payload['data_version'] || count($changes) !== 1 || ($change['field'] ?? '') !== 'manufacturer' || ($change['target'] ?? '') !== 'Производитель_Key' || ($change['kind'] ?? '') !== 'reference' || ($change['entity'] ?? '') !== 'Catalog_Производители' || ($change['expected'] ?? null) !== ($item['Производитель_Key'] ?? null) || ! Str::isUuid($change['value'] ?? '')) {
             throw new DomainException('Нет точного исходного значения/версии изготовителя.');
