@@ -2,6 +2,8 @@
 
 use App\Services\Integrations\OneCBridge\DocumentStatusTaskHandler;
 use App\Services\Integrations\OneCBridge\ItemTaskHandler;
+use App\Services\Integrations\OneCBridge\LabelCardRepairTaskHandler;
+use App\Services\Integrations\OneCBridge\LabelItemUpdateTaskHandler;
 use App\Services\Integrations\OneCBridge\ODataReadTaskHandler;
 use App\Services\Integrations\OneCBridge\OrderSupplyTaskHandler;
 use App\Services\Integrations\OneCBridge\OrderTaskHandler;
@@ -33,9 +35,10 @@ return [
     // «Мост 1С»: the agent on the 1C server (public/downloads/onec-agent/agent.ps1) and the kinds of tasks it does.
     'agent' => [
         // The current agent.ps1; the panel asks to update an agent that reports an older one.
-        'version' => '21',
+        'version' => '22',
         'handlers' => [
-            'onec_label_item_update' => \App\Services\Integrations\OneCBridge\LabelItemUpdateTaskHandler::class,
+            'onec_label_card_repair' => LabelCardRepairTaskHandler::class,
+            'onec_label_item_update' => LabelItemUpdateTaskHandler::class,
             'price_batch' => PriceBatchTaskHandler::class,
             'odata_read' => ODataReadTaskHandler::class,
             'doc_status' => DocumentStatusTaskHandler::class,

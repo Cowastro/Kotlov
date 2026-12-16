@@ -8,7 +8,9 @@ use App\Models\OneCReference;
 use App\Models\Order;
 use App\Models\ProductLabelBatch;
 use App\Models\ProductLabelDocument;
+use App\Services\Integrations\OneCBridge\LabelCardRepairTaskHandler;
 use App\Services\Integrations\OneCBridge\ODataReadTaskHandler;
+use App\Services\ProductLabels\LabelCardRepair;
 use App\Services\ProductLabels\LabelDocument;
 use App\Services\ProductLabels\LabelOneCBarcodes;
 use App\Services\ProductLabels\LabelOneCFields;
@@ -195,6 +197,54 @@ class ProductLabelController extends Controller
             return redirect(ProductLabels::getUrl(['document' => $batch->document_id, 'batch' => $batch->id, 'format' => $batch->format, 'dpi' => $batch->dpi, 'order' => $batch->order_id]));
         } catch (DomainException $e) {
             return back()->withErrors(['labels' => $e->getMessage()]);
+        }
+    }
+
+    public function readCard(Request $r)
+    {
+        app(LabelCardRepair::class)->authorize();
+        $v = $r->validate(['keys' => 'required|array', 'keys.*' => 'required|uuid', 'repair_task' => 'nullable|integer']);
+        try {
+            $repair = empty($v['repair_task']) ? null : OneCAgentTask::findOrFail($v['repair_task']);
+            if ($repair) {
+                abort_unless($repair->created_by === auth()->id() && $repair->type === LabelCardRepairTaskHandler::TYPE && $repair->status === OneCAgentTask::DONE, 403);
+                $original = OneCAgentTask::findOrFail($repair->payload['source_task']);
+                $v['keys'] = $original->payload['keys'];
+            }
+            $task = app(LabelCardRepair::class)->request($v['keys']);
+            if ($repair) {
+                $task->update(['payload' => $task->payload + ['repair_task' => $repair->id]]);
+            }
+
+            return redirect(ProductLabels::getUrl(['task' => $task->id]));
+        } catch (DomainException $e) {
+            return back()->withErrors(['labels' => $e->getMessage()]);
+        }
+    }
+
+    public function repairCard(Request $r, OneCAgentTask $task)
+    {
+        app(LabelCardRepair::class)->authorize();
+        $v = $r->validate(['proposal' => 'required|json|max:16000', 'reviewed' => 'accepted', 'nonce' => 'required|uuid']);
+        try {
+            $p = json_decode($v['proposal'], true, 32, JSON_THROW_ON_ERROR);
+            $next = app(LabelCardRepair::class)->propose($task, $p['values'] ?? [], $p['proofs'] ?? [], $v['nonce'], true);
+
+            return redirect(ProductLabels::getUrl(['task' => $next->id]));
+        } catch (DomainException $e) {
+            return back()->withErrors(['labels' => $e->getMessage()]);
+        }
+    }
+
+    public function cardPdf(OneCAgentTask $task)
+    {
+        try {
+            $repair = OneCAgentTask::findOrFail($task->payload['repair_task'] ?? 0);
+            $pdf = app(LabelCardRepair::class)->pdf($task, $repair);
+
+            return response($pdf, 200, ['Content-Type' => 'application/pdf', 'Content-Disposition' => 'inline; filename="onec-card-70x100.pdf"', 'Cache-Control' => 'private, no-store']);
+        } catch (DomainException $e) {
+            return response($e->getMessage(), 409)->header('Cache-Control', 'no-store');
         }
     }
 }

@@ -31,6 +31,7 @@
 @foreach($organizations as $o)<option value="{{$o->ref_key}}">{{$o->description}}</option>
 @endforeach</select></label><button>Запросить чтение</button></form><p>Только GET Document_ЗаказКлиента. Запрос не создаёт заказ CRM. Доступность чтения подтверждается ответом моста, не этой кнопкой.</p>
 <form method="post" action="{{route('product-labels.metadata')}}">@csrf<button>Проверить поля обмена 1С</button></form></details></div>
+@include('filament.pages.label-card-repair')
 <details class="labels-box"><summary>Проверить штрихкоды товара напрямую в 1С</summary>
 <p>Читается основной регистр по точному GUID номенклатуры. XLS, поле GTIN и штрихкод базового товара не подставляются. Заказ и комплект этикеток не создаются.</p>
 <form method="post" action="{{route('product-labels.metadata')}}">@csrf<button>Сначала прочитать метаданные 1С</button></form>

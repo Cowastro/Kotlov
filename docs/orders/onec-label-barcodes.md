@@ -1,31 +1,34 @@
-# Штрихкоды этикеток: чтение из базы 1С
+# Standalone label requisites and barcode source
 
-## Источник и границы
+The main barcode register is read by exact nomenclature ID. No XLS or base-variant fallback. Existing order printing remains separate.
 
-На странице «Этикетки из 1С» есть действие «Проверить штрихкоды товара напрямую в 1С». Оно читает точный GUID номенклатуры и основной регистр через существующего агента `odata_read`. Нет загрузки XLS, GTIN-подстановки, изменения заказов, цен, резервов или номенклатуры. Изменения агента и новые права автоматически не устанавливаются.
+## Production observation, 16 December 2026
 
-1. Нажать «Сначала прочитать метаданные 1С» и дождаться ответа.
-2. Ввести GUID номенклатуры и номер успешного чтения метаданных (не старше двух часов).
-3. Нажать «Прочитать штрихкоды из регистра 1С».
-4. После ответа обновить страницу: проверить источник, артикул и тройку ID товара, характеристики и упаковки/единицы. Пустой ответ не заменяется данными файла. Повторный клик возвращает уже активную задачу; создание сериализовано по задаче метаданных.
+The owner published the register after the original 404 diagnosis. Tasks 1785, 1786 and 1800 returned HTTP 200. D150 article TS.FRT.TRB.0150.83374 has barcode 4680205441370 with zero characteristic and packaging IDs. The register has no encoding field. EAN13 is corroborated by the supplied original print sample and checksum, not inferred as a default for other products. Agent v21 reported a fresh heartbeat; D150 has not yet been written.
 
-Метаданные должны объявлять ровно один основной `InformationRegister_…Штрихкод…` с полями `Номенклатура_Key`, `Характеристика_Key`, `Штрихкод` и ровно одним из `Упаковка_Key` / `ЕдиницаИзмерения_Key`. Таблицы документов и штрихкоды номенклатуры контрагентов не подходят. Если нет `ТипШтрихкода`, значение кода видно, но тип не угадывается и печать не разблокируется. Несколько кодов на одну тройку показаны как неоднозначность; один код на разные тройки отклоняется. Неполные/постраничные ответы не выдаются за полный результат.
+The native manufacturer link currently points to the country-like record RF. Country/importer references and item extra values are empty. The old v21 writer deliberately cannot replace nonempty references or create absent property definitions. Do not invent an order to bypass that guard.
 
-Этот же контракт сохраняется в полном чтении заказа и повторном чтении перед выдачей PDF. Новый диагностический экран сам не создаёт документ этикеток или комплект печати.
+## Contract 2 / agent v22
 
-## Фактическая проверка 16.12.2026 (только чтение)
+An administrator opens Sales / Labels from 1C / Requisites of one card (without an order). Read six exact existing references: item, manufacturer catalogue entry, legal manufacturer counterparty, importer counterparty, country and the item's kind property set. Review the real response and roles. Confirm values and evidence per field; legal name, tax IDs and addresses must match the selected source records.
 
-Контрольная позиция: `TS.FRT.TRB.0150.83374`, «Труба L1000 ТМ-Р 430-0.5 D150», GUID `bbd2cbb7-1f62-11e9-bad6-1c1b0d1de7c2`.
+The task has a real authenticated approver, source read, approval time and one-use source task. Duplicate submission returns the same task. Agents below v22 cannot claim it. Revoked/expired approval fails closed.
 
-- В настоящих метаданных задачи 1775 основной `InformationRegister_ШтрихкодыНоменклатуры` отсутствует. Опубликованные таблицы штрихкодов документов и контрагентов его не заменяют.
-- Узкий реальный GET задачи 1781 вернул HTTP 404, код OData 8: сущность `InformationRegister_ШтрихкодыНоменклатуры` не найдена. Завершение транспортной задачи само по себе не доказывает успешное чтение; экран проверяет HTTP-коды обоих ответов.
-- На присланном пользователем экране штатной печати 1С для этой трубы есть `4680205441370`, единица «шт», характеристики не используются. Это контрольное ожидаемое значение, **не результат чтения регистра через мост**. Поле GTIN карточки пусто и не используется как замена.
-- Рабочая 1С, состав публикации и права не менялись. Успешный сценарий в браузере выполнен **на локальной фикстуре**; упаковка в ней синтетическая. Фикстура не подтверждает доступ к настоящему регистру.
+The agent checks exact article/item/DataVersion, current references, kind/set membership and the current exact barcode before any writes. It reuses matching string properties; otherwise creates only the nine explicitly named KOTLOVLabel_* definitions. It preserves unrelated set/item rows and uses If-Match for each PATCH. Only the manufacturer's explicitly expected old reference may be replaced; filled different country/importer or string values are protected. Standard 1C handlers stay enabled. Partial metadata setup is possible if 1C rejects a later operation: it is not success, no rollback erases other users' edits, and reread/review is required. Lost replies reconcile against existing exact IDs rather than recreate them.
 
-## Как снять блокер
+Success requires an exact reverse GET. Then the administrator requests an independent new read of item, linked records, definitions and barcode. PDF is available only for two minutes after this read, one label 70 by 100 mm, 203 dpi, no persistent/fabricated order or label document. Only the unambiguous no-characteristics/no-packages piece-unit case is supported here; other variants use the original order workflow.
 
-В текущей конфигурации администратору нужно найти настройку состава стандартного интерфейса OData (обычно раздел синхронизации данных; название зависит от конфигурации), сохранить исходный состав и добавить только основной регистр «Штрихкоды номенклатуры». Все действующие объекты оставить. Для действующего пользователя моста проверить чтение этого регистра; полный доступ/запись не требуются. Новую общедоступную публикацию не создавать, существующую аутентификацию не отключать.
+## Sources for D150 preparation
 
-После согласованной настройки получить свежий `$metadata` тем же мостом. Проверить фактические имена измерений/ресурсов. Если контракт отличается, сначала адаптировать чтение по реальной схеме. Прочитать только контрольный GUID и сверить `4680205441370`, отсутствие характеристики и реальную единицу/упаковку. Потом проверить другое исполнение отдельно. Старый HTTP 404 и фикстура не считаются прохождением этого шага.
+- Manufacturer legal INN 5905042006: https://teplov.ru/about/contacts/ (matches the existing 1C counterparty).
+- Ferrit AISI430 0.5 warranty: https://teplov.ru/bayers/guaranty/ (one year; not a blanket corrosion promise).
+- Importer role SanBusinessGroup confirmed by owner; legal data/address read from its 1C counterparty. Public contacts: https://kotlov.by/contacts (UNP 191355768).
+- No EAC, made-up standard, lifetime or unspecified manufacturer text is added.
 
-Подтверждённые реквизиты изготовителя/импортёра, которых нет в номенклатуре, следует сначала согласованно заполнить в 1С, затем перечитать через мост и обновить предпросмотр. Эта правка не расширяет ранее существующий обработчик записи и не разрешает самостоятельное изменение рабочей 1С.
+## Verification
+
+Local PHP 8.3 and 8.4: 50 tests / 251 assertions each. New actual-agent fixture tests cover replacement, schema append, preservation, duplicate/lost replies, CAS, changed barcode, wrong set, denial, and nonempty-value protection. Original missing-only agent contract and updater regressions remain enabled in Windows CI.
+
+Browser on isolated SQLite copy: source requested through the form, explicit confirmation queued one task, actual agent functions executed over a fixture transport, reverse answer accepted, separate read requested, PDF link opened. This is a fixture test, not evidence that production 1C accepted v22. Physical printer/scanner checks remain outstanding. Production writes must wait for deployed checked code and confirmed installed v22.
+
+No tokens, original XLS or production response files are committed. Orders, reservations, prices, operational statuses, email and SMS are outside the write allowlist.
