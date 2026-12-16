@@ -1,4 +1,4 @@
-# Updates only the existing scheduled agent. Settings, credentials, task definition and completed receipts stay intact.
+﻿# Updates only the existing scheduled agent. Settings, credentials, task definition and completed receipts stay intact.
 param([string]$ExpectedSha256 = '43cba527960683f34005a9a51b123e98128b2bd68170980684db51dce3a0300a', [string]$ExpectedVersion = '24')
 $ErrorActionPreference = 'Stop'
 
