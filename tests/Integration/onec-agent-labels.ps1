@@ -55,8 +55,39 @@ Reset-Fixture;$script:refs[$ref]['DeletionMark']=$true;Fails {Do-LabelItemUpdate
 Reset-Fixture;$script:item['ДополнительныеРеквизиты'][0]['Ref_Key']=$key;$script:item['ДополнительныеРеквизиты']+=@{'Свойство_Key'='ffffffff-0000-0000-0000-000000000099';'Значение_Type'='Edm.String';'Значение'='unrelated';'ТекстоваяСтрока'='';LineNumber=2};[void](Do-LabelItemUpdate '1' $lines);Check ($script:lastBody['ДополнительныеРеквизиты'].Count -eq 2 -and $script:item['ДополнительныеРеквизиты'][1]['Значение'] -eq 'unrelated') 'unrelated rows preserved';Check (-not $script:lastBody['ДополнительныеРеквизиты'][0].ContainsKey('Ref_Key')) 'readonly owner key is not patched'
 Reset-Fixture;$script:item['ДополнительныеРеквизиты'][0]['Ref_Key']=$ref;Fails {Do-LabelItemUpdate '1' $lines} 'другой';Check ($script:patches -eq 0) 'foreign row owner rejected'
 Reset-Fixture;$script:deny='500';Fails {Do-LabelItemUpdate '901' $lines} 'required manufacturer';Check ($script:patches -eq 1 -and $script:readbacks -eq 0) 'failed write never retried or confirmed';$saved=Join-Path $DoneDir 'label-write-error-901.json';Check ([IO.File]::ReadAllText($saved,$Utf8) -eq $script:errorBody) 'raw first 1C response retained';[IO.File]::WriteAllText($Out,'{"later":"response overwritten"}',$Utf8);[void](Save-LabelWriteFailure '901' '500');Check ([IO.File]::ReadAllText($saved,$Utf8) -eq $script:errorBody) 'later response cannot overwrite first failure'
-Reset-Fixture;$previous='dddddddd-0000-0000-0000-000000000001';$script:item['Производитель_Key']=$previous;$casChange=@{kind='reference';field='manufacturer';target='Производитель_Key';entity='Catalog_Производители';value=$ref;expected=$previous};$casLines=Plan $key 'AAAAAAAB' @($casChange);$casLines[0]='label_contract|2';[void](Do-LabelItemUpdate '902' $casLines);Check ($script:item['Производитель_Key'] -eq $ref -and $script:lastBody.Keys.Count -eq 1) 'explicit CAS changes only manufacturer';[void](Do-LabelItemUpdate '902' $casLines);Check ($script:patches -eq 1) 'repeat CAS only rereads';Check ($script:item['Цена'] -eq 100 -and $script:item['Остаток'] -eq 17) 'CAS cannot change prices or stock'
+function Get-ItemReference($connection,$catalog,$key) {
+ if ($catalog -eq 'Производители') {return $key}
+ $reference=New-Object PSObject
+ Add-Member -InputObject $reference -MemberType ScriptMethod -Name ПолучитьОбъект -Value {return $script:object}
+ return $reference
+}
+function Invoke-ItemManufacturer($item,$change) {
+ $connection=New-Object PSObject
+ Add-Member -InputObject $connection -MemberType ScriptMethod -Name XMLString -Value {return $args[0]}
+ Add-Member -InputObject $connection -MemberType ScriptMethod -Name GetUserMessages -Value {return ,@(@{Text='Отказ из 1С'})}
+ $oldMaker=New-Object PSObject
+ Add-Member -InputObject $oldMaker -MemberType ScriptMethod -Name УникальныйИдентификатор -Value {return $script:item['Производитель_Key']}
+ $script:object=New-Object PSObject -Property @{Производитель=$oldMaker; Артикул=$item['Артикул']}
+ Add-Member -InputObject $script:object -MemberType ScriptMethod -Name Записать -Value {
+    $script:writes++
+    if($script:reject){throw 'validation'}
+    $script:item['Производитель_Key']=$this.Производитель
+ }
+ Write-ItemManufacturer $connection $item $change
+}
+$script:writes=0
+
+Reset-Fixture;$previous='dddddddd-0000-0000-0000-000000000001';$script:item['Производитель_Key']=$previous;$casChange=@{kind='reference';field='manufacturer';target='Производитель_Key';entity='Catalog_Производители';value=$ref;expected=$previous};$casLines=Plan $key 'AAAAAAAB' @($casChange);$casLines[0]='label_contract|2';[void](Do-LabelItemUpdate '902' $casLines);Check ($script:item['Производитель_Key'] -eq $ref -and $script:writes -eq 1) 'explicit CAS changes only manufacturer';[void](Do-LabelItemUpdate '902' $casLines);Check ($script:patches -eq 0 -and $script:writes -eq 1) 'repeat CAS only rereads';Check ($script:item['Цена'] -eq 100 -and $script:item['Остаток'] -eq 17) 'CAS cannot change prices or stock'
+Reset-Fixture;$script:item['Производитель_Key']=$previous;$script:reject=$true
+Fails {Do-LabelItemUpdate '906' $casLines} 'Отказ из 1С'
+Check ($script:writes -eq 2 -and $script:patches -eq 0 -and $script:item['Производитель_Key'] -eq $previous) 'native denial, no retry'
+$script:reject=$false
 Reset-Fixture;$script:item['Производитель_Key']=$ref; $badCas=@{};foreach($k in $casChange.Keys){$badCas[$k]=$casChange[$k]};$badCas['value']='eeeeeeee-0000-0000-0000-000000000002';$script:refs[$badCas['value']]=@{Ref_Key=$badCas['value'];DeletionMark=$false};$badLines=Plan $key 'AAAAAAAB' @($badCas);$badLines[0]='label_contract|2';Fails {Do-LabelItemUpdate '903' $badLines} 'CAS conflict';Check ($script:patches -eq 0) 'other current maker blocks CAS'
 Reset-Fixture;Fails {Do-LabelItemUpdate '904' (Plan $key 'AAAAAAAB' @($casChange))} 'not allowed';Check ($script:patches -eq 0) 'legacy missing-only contract cannot replace'
 Reset-Fixture;$other=Plan $key 'AAAAAAAB' @($c);$other[0]='label_contract|2';Fails {Do-LabelItemUpdate '905' $other} 'cannot write other fields';Check ($script:patches -eq 0) 'manufacturer contract cannot write extra properties'
+Reset-Fixture;$script:item['Производитель_Key']=$previous
+Fails {Invoke-SingleManufacturer $key 'TS.FIXTURE' 'aaaaaaab' $previous $ref} 'DataVersion'
+Fails {Invoke-SingleManufacturer $key 'OTHER' 'AAAAAAAB' $previous $ref} 'артикул'
+$answer=Invoke-SingleManufacturer $key 'TS.FIXTURE' 'AAAAAAAB' $previous $ref
+Check ($answer -match '1C OK' -and $script:writes -eq 3 -and $script:patches -eq 0) 'single item verified after write'
 Write-Output ('PASS: '+$script:checks+' isolated label-agent checks; no network or production 1C')

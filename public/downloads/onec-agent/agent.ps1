@@ -1,14 +1,14 @@
-﻿# KOTLOV agent for the 1C server (PowerShell 2.0, curl.exe next to it). Version 24: explicit manufacturer CAS in native nomenclature; retained validation diagnostics.
+﻿# KOTLOV agent for the 1C server (PowerShell 2.0, curl.exe next to it). Version 25: native manufacturer write with 1C user messages.
 # Takes tasks from kotlov.by one at a time, does them in 1C through the local OData publication and reports back.
 # Task kinds: price_batch — an UNPOSTED «Установка цен номенклатуры»; onec_order — an UNPOSTED «Заказ клиента»;
 # onec_item — a new «Номенклатура» (only when 1C has no item with that article); onec_supplier_order — an UNPOSTED «Заказ поставщику»;
 # odata_read, doc_status — read-only lists of 1C; onec_order_supply — supply actions of a posted open order.
 #   agent.ps1 -Check   read-only check: the site key and the 1C OData user work
 #   agent.ps1          one run (the scheduler starts it every 5 minutes): does every task waiting in the queue
-param([switch]$Check, [string]$NativeProbe, [switch]$Listen)
+param([switch]$Check, [string]$NativeProbe, [switch]$Listen, [switch]$SingleManufacturer, [string]$ItemKey, [string]$Article, [string]$Version, [string]$OldMaker, [string]$NewMaker)
 
 $ErrorActionPreference = 'Stop'
-$AgentVersion = '24'
+$AgentVersion = '25'
 $Root = Split-Path -Parent $MyInvocation.MyCommand.Path
 $Curl = Join-Path $Root 'curl\bin\curl.exe'
 $ConfigPath = Join-Path $Root 'agent.config'
@@ -222,6 +222,72 @@ function Check-LabelChanges($item, $changes, [bool]$apply, [bool]$cas = $false) 
     return $different
 }
 
+function Get-ItemReference($connection, [string]$catalog, [string]$key) {
+    $uuid = [Kotlov.NativeCom]::Call($connection, 'NewObject', @('УникальныйИдентификатор', (Supply-Guid $key)))
+    $manager = [Kotlov.NativeCom]::Get([Kotlov.NativeCom]::Get($connection, 'Справочники'), $catalog)
+    return [Kotlov.NativeCom]::Call($manager, 'ПолучитьСсылку', @($uuid))
+}
+
+function Write-ItemManufacturer($connection, $item, $change) {
+    $key = $item['Ref_Key']
+    $ref = Get-ItemReference $connection 'Номенклатура' $key
+    $maker = Get-ItemReference $connection 'Производители' $change['value']
+    # Read the object first. A concurrent edit after the OData check is subject to normal object version control.
+    $obj = [Kotlov.NativeCom]::Call($ref, 'ПолучитьОбъект', @())
+    $old = [Kotlov.NativeCom]::Get($obj, 'Производитель')
+    $oldId = [Kotlov.NativeCom]::Call($old, 'УникальныйИдентификатор', @())
+    $oldKey = [Kotlov.NativeCom]::Call($connection, 'XMLString', @($oldId))
+    $fresh = Read-LabelItem $key
+    if ($fresh['DataVersion'] -cne $item['DataVersion'] -or $oldKey -ne $change['expected'] -or
+        $fresh['Производитель_Key'] -ne $oldKey -or [Kotlov.NativeCom]::Get($obj, 'Артикул') -cne $item['Артикул']) {
+        throw 'Конфликт версии или производителя, перечитайте карточку'
+    }
+    [Kotlov.NativeCom]::Set($obj, 'Производитель', $maker)
+    try {
+        [void][Kotlov.NativeCom]::Call($obj, 'Записать', @())
+    } catch {
+        $reason = Native-ProbeError $_
+        $messages = Native-ProbeMessages $connection
+        throw (($messages -join ' ') + ' ' + $reason)
+    }
+}
+
+function Invoke-ItemManufacturer($item, $change) {
+    $iis = Join-Path $env:windir 'System32/inetsrv/config/applicationHost.config'
+    $native = Join-Path $env:windir 'Sysnative/inetsrv/config/applicationHost.config'
+    if (Test-Path $native) { $iis = $native }
+    $ib = Find-NativeInfobase $OData $iis
+    $connector = New-Object -ComObject 'V83.COMConnector'
+    $user = ([string]$cfg['odata_user']).Replace('"','""')
+    $password = Unprotect $cfg['odata_password']
+    try {
+        $connection = [Kotlov.NativeCom]::Call($connector, 'Connect', @($ib + 'Usr="' + $user + '";Pwd="' + $password.Replace('"','""') + '";'))
+    } catch { throw 'Не удалось подключиться к 1С через COM под пользователем моста' }
+    try { Write-ItemManufacturer $connection $item $change }
+    finally {
+        [void][Runtime.InteropServices.Marshal]::ReleaseComObject($connection)
+        [void][Runtime.InteropServices.Marshal]::ReleaseComObject($connector)
+    }
+}
+
+# Standalone execution never polls the queue or shares response files with the running agent.
+function Invoke-SingleManufacturer([string]$key, [string]$article, [string]$version, [string]$old, [string]$target) {
+    $Out = [IO.Path]::GetTempFileName()
+    try {
+        $item = Read-LabelItem $key
+        if (-not $article -or $item['Артикул'] -cne $article) { throw 'Не совпал артикул' }
+        $change = @{kind='reference';field='manufacturer';target='Производитель_Key';entity='Catalog_Производители';expected=$old;value=$target}
+        if ((Check-LabelChanges $item @($change) $false $true) -gt 0) {
+            if ($item['DataVersion'] -cne $version) { throw 'Конфликт DataVersion' }
+            Invoke-ItemManufacturer $item $change
+        }
+        $after = Read-LabelItem $key
+        if ($after['Артикул'] -cne $article -or $after['Производитель_Key'] -ne $target) { throw 'Изготовитель не подтверждён чтением 1С' }
+        Write-Output ('1C OK ' + $article + ' manufacturer=' + $target + ' version=' + $after['DataVersion'])
+    } finally { Remove-Item -LiteralPath $Out -Force -ErrorAction SilentlyContinue }
+}
+
+
 function Do-LabelItemUpdate([string]$id, [string[]]$lines) {
     if ($id -notmatch '^\d+$') { throw 'Некорректная задача реквизитов' }
     $contract = ''; $key = ''; $expected = ''; $changes = $null
@@ -240,26 +306,30 @@ function Do-LabelItemUpdate([string]$id, [string[]]$lines) {
     $item = Read-LabelItem $key
     $different = Check-LabelChanges $item $changes $false $cas
     if ($different -gt 0) {
-        if ($item['DataVersion'] -ne $expected) { throw 'Конфликт DataVersion: карточка изменилась, перечитайте 1С' }
-        [void](Check-LabelChanges $item $changes $true $cas)
-                $patch = @{}
-        foreach ($c in $changes) {
-            if ($c['kind'] -eq 'reference') { $patch[[string]$c['target']] = $item[[string]$c['target']] }
-            else {
-                $rows = @()
-                foreach ($r in $item['ДополнительныеРеквизиты']) {
-                    if ($r.ContainsKey('Ref_Key') -and $r['Ref_Key'] -ne $key) { throw 'Строка реквизита принадлежит другой номенклатуре' }
-                    $copy = @{}; foreach ($column in $r.Keys) { if ($column -ne 'Ref_Key') { $copy[$column] = $r[$column] } }
-                    $rows += $copy
+        if ($item['DataVersion'] -cne $expected) { throw 'Конфликт DataVersion: карточка изменилась, перечитайте 1С' }
+        if ($cas) {
+            Invoke-ItemManufacturer $item $changes[0]
+        } else {
+            [void](Check-LabelChanges $item $changes $true $cas)
+            $patch = @{}
+            foreach ($c in $changes) {
+                if ($c['kind'] -eq 'reference') { $patch[[string]$c['target']] = $item[[string]$c['target']] }
+                else {
+                    $rows = @()
+                    foreach ($r in $item['ДополнительныеРеквизиты']) {
+                        if ($r.ContainsKey('Ref_Key') -and $r['Ref_Key'] -ne $key) { throw 'Строка реквизита принадлежит другой номенклатуре' }
+                        $copy = @{}; foreach ($column in $r.Keys) { if ($column -ne 'Ref_Key') { $copy[$column] = $r[$column] } }
+                        $rows += $copy
+                    }
+                    $patch['ДополнительныеРеквизиты'] = $rows
                 }
-                $patch['ДополнительныеРеквизиты'] = $rows
             }
+            $json = (New-SupplyJson).Serialize($patch)
+            [IO.File]::WriteAllText($Body, $json, $Utf8)
+            $url = $OData + [Uri]::EscapeDataString('Catalog_Номенклатура') + "(guid'" + $key + "')?" + '$format=json'
+            $code = Invoke-Curl $url 'PATCH' @('Content-Type: application/json; charset=utf-8','Accept: application/json',('If-Match: ' + $expected)) $ODataUser $Body @() $Out
+            if ($code -ne '200' -and $code -ne '204') { throw (Save-LabelWriteFailure $id $code) }
         }
-        $json = (New-SupplyJson).Serialize($patch)
-        [IO.File]::WriteAllText($Body, $json, $Utf8)
-        $url = $OData + [Uri]::EscapeDataString('Catalog_Номенклатура') + "(guid'" + $key + "')?" + '$format=json'
-        $code = Invoke-Curl $url 'PATCH' @('Content-Type: application/json; charset=utf-8','Accept: application/json',('If-Match: ' + $expected)) $ODataUser $Body @() $Out
-        if ($code -ne '200' -and $code -ne '204') { throw (Save-LabelWriteFailure $id $code) }
     }
     $readback = Read-LabelItem $key
     if ((Check-LabelChanges $readback $changes $false $cas) -ne 0) { throw 'Обратное чтение не подтвердило запись реквизитов' }
@@ -924,6 +994,10 @@ function Do-NativeSupplyProbe([string]$id, [string]$key, [string]$expected, [str
     return @('changed=0', 'posting_validated=1', 'rolled_back=1', ('document_key=' + $key))
 }
 
+if ($SingleManufacturer) {
+    Invoke-SingleManufacturer $ItemKey $Article $Version $OldMaker $NewMaker
+    exit 0
+}
 if (-not (Test-Path $DoneDir)) { [void](New-Item -ItemType Directory -Path $DoneDir) }
 if ($NativeProbe) { Run-NativeProbeWorker $NativeProbe; exit 0 }
 
