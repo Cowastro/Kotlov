@@ -545,12 +545,14 @@
                                     class="tf-btn type-xl btn-primary animate-btn w-100">
                                     Заказать консультацию
                                 </a>
+                                @include('partials.product-consultation-hours-note')
                             @elseif (!$product->is_active)
                                 {{-- Отключённая карточка доступна только в предпросмотре менеджера. --}}
                                 <a href="#ask" data-bs-toggle="modal"
                                     class="tf-btn type-xl btn-primary animate-btn w-100">
                                     Заказать консультацию
                                 </a>
+                                @include('partials.product-consultation-hours-note')
                             @elseif (! $hasAssignedSupplier)
                                 <a href="#ask" data-bs-toggle="modal"
                                     class="tf-btn type-xl btn-primary animate-btn w-100 btn-product-availability-request"
@@ -633,6 +635,7 @@
                                             class="tf-btn type-xl btn-primary animate-btn w-100">
                                             Заказать консультацию
                                         </a>
+                                        @include('partials.product-consultation-hours-note')
                                     </div>
                                 </div>
                             @elseif ($availabilityStatus === 'check')
@@ -640,6 +643,7 @@
                                     class="tf-btn type-xl btn-primary animate-btn w-100">
                                     Заказать консультацию
                                 </a>
+                                @include('partials.product-consultation-hours-note')
                             @else
                                 {{-- Форма уведомления — нет в наличии --}}
                                 <form class="form-notice-stock" action="/subscribe-stock" method="POST">
@@ -664,6 +668,7 @@
                                     class="tf-btn type-xl btn-primary animate-btn w-100 mt-16">
                                     Заказать консультацию
                                 </a>
+                                @include('partials.product-consultation-hours-note')
                             @endif
 
                             @if ($heaterEquipment !== null)
