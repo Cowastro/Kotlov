@@ -272,7 +272,8 @@ function Invoke-ItemManufacturer($item, $change) {
 
 # Standalone execution never polls the queue or shares response files with the running agent.
 function Invoke-SingleManufacturer([string]$key, [string]$article, [string]$version, [string]$old, [string]$target) {
-    $Out = [IO.Path]::GetTempFileName()
+    # Legacy curl cannot reliably open UTF-8 output paths under the Windows profile.
+    $Out = Join-Path $Root ('item-read-' + [Guid]::NewGuid().ToString('N') + '.json')
     try {
         $item = Read-LabelItem $key
         if (-not $article -or $item['Артикул'] -cne $article) { throw 'Не совпал артикул' }

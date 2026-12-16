@@ -8,6 +8,7 @@ foreach($f in $ast.FindAll({param($n) $n -is [Management.Automation.Language.Fun
 $Utf8=New-Object Text.UTF8Encoding($false);$OData='http://one-c-fixture.invalid/odata/';$ODataUser='fixture-only';$Out=Join-Path $env:TEMP ('labels-out-'+[guid]::NewGuid()+'.json');$Body=Join-Path $env:TEMP ('labels-body-'+[guid]::NewGuid()+'.json')
 $script:patches=0;$script:readbacks=0;$script:deny='';$script:lost=$false;$script:lastHeaders=@();$script:lastBody=$null;$script:upload=$null
 function Invoke-Curl($url,$method,$headers,$user,$body,$extra,$outFile,$headFile=''){
+ if($script:singleRun){$script:singleOutput=$outFile}
  $decoded=[Uri]::UnescapeDataString($url)
  if($method -eq 'GET'){
   if($decoded -match 'Catalog_Номенклатура'){[IO.File]::WriteAllText($outFile,(New-SupplyJson).Serialize($script:item),$Utf8);return '200'}
@@ -86,8 +87,10 @@ Reset-Fixture;$script:item['Производитель_Key']=$ref; $badCas=@{};f
 Reset-Fixture;Fails {Do-LabelItemUpdate '904' (Plan $key 'AAAAAAAB' @($casChange))} 'not allowed';Check ($script:patches -eq 0) 'legacy missing-only contract cannot replace'
 Reset-Fixture;$other=Plan $key 'AAAAAAAB' @($c);$other[0]='label_contract|2';Fails {Do-LabelItemUpdate '905' $other} 'cannot write other fields';Check ($script:patches -eq 0) 'manufacturer contract cannot write extra properties'
 Reset-Fixture;$script:item['Производитель_Key']=$previous
+$Root=$DoneDir;$script:singleRun=$true
 Fails {Invoke-SingleManufacturer $key 'TS.FIXTURE' 'aaaaaaab' $previous $ref} 'DataVersion'
 Fails {Invoke-SingleManufacturer $key 'OTHER' 'AAAAAAAB' $previous $ref} 'артикул'
 $answer=Invoke-SingleManufacturer $key 'TS.FIXTURE' 'AAAAAAAB' $previous $ref
 Check ($answer -match '1C OK' -and $script:writes -eq 3 -and $script:patches -eq 0) 'single item verified after write'
+Check ((Split-Path -Parent $script:singleOutput) -eq $Root -and (Split-Path -Leaf $script:singleOutput) -like 'item-read-*.json' -and -not (Test-Path -LiteralPath $script:singleOutput)) 'private response under agent root removed after read'
 Write-Output ('PASS: '+$script:checks+' isolated label-agent checks; no network or production 1C')
