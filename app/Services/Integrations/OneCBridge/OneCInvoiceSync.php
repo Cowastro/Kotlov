@@ -36,6 +36,11 @@ final class OneCInvoiceSync
         $matches = is_array($actualLines) && count($actualLines) === count($expectedLines)
             && ($row['ЦенаВключаетНДС'] ?? null) === false
             && $this->same($row['СуммаДокумента'] ?? null, $document->total, 2);
+        foreach (['Организация_Key', 'Контрагент_Key', 'Партнер_Key', 'Договор_Key', 'Валюта_Key'] as $field) {
+            if (array_key_exists($field, $expected)) {
+                $matches = $matches && strtolower((string) ($row[$field] ?? '')) === strtolower((string) $expected[$field]);
+            }
+        }
         foreach (is_array($actualLines) ? $actualLines : [] as $i => $line) {
             if (! is_array($line)) {
                 $matches = false;

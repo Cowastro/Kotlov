@@ -298,6 +298,37 @@ class InvoiceAccountingTest extends TestCase
         app(OneCInvoiceExport::class)->preview($invoice, $profile->id, $user);
     }
 
+    public function test_company_buyer_is_resolved_by_tax_id_and_contract_is_explicit_when_ambiguous(): void
+    {
+        $user = User::factory()->create(['role' => 'admin', 'onec_user_key' => '00000000-0000-4000-8000-000000000099']);
+        $invoice = $this->calculate($this->invoice(), $user);
+        $invoice->update(['client_unp' => '123456789', 'client_company' => 'Тестовая компания']);
+        $this->mappings($invoice, $user);
+        $profile = $this->profile();
+        $profile->update(['customer_mode' => 'company']);
+        $buyer = '00000000-0000-4000-8000-000000000701';
+        $partner = '00000000-0000-4000-8000-000000000702';
+        OneCReference::create(['kind' => 'counterparty', 'ref_key' => $buyer, 'owner_key' => $partner, 'inn' => '123456789', 'description' => 'Компания']);
+        foreach ([703, 704] as $n) {
+            OneCReference::create(['kind' => 'contract', 'ref_key' => sprintf('00000000-0000-4000-8000-%012d', $n), 'description' => 'Договор '.$n,
+                'data' => ['Контрагент_Key' => $buyer, 'Организация_Key' => $profile->header['Организация_Key']]]);
+        }
+        $export = app(OneCInvoiceExport::class);
+        try {
+            $export->preview($invoice->fresh(), $profile->id, $user);
+            $this->fail('Two contracts must not silently pick the first.');
+        } catch (DomainException $exception) {
+            $this->assertStringContainsString('несколько договоров', $exception->getMessage());
+        }
+        $contract = '00000000-0000-4000-8000-000000000704';
+        $preview = $export->preview($invoice->fresh(), $profile->id, $user, $contract);
+        $this->assertSame($buyer, $preview['body']['Контрагент_Key']);
+        $this->assertSame($partner, $preview['body']['Партнер_Key']);
+        $this->assertSame($contract, $preview['body']['Договор_Key']);
+        $this->expectExceptionMessage('не относится');
+        $export->preview($invoice->fresh(), $profile->id, $user, '00000000-0000-4000-8000-000000000705');
+    }
+
     public function test_invoice_and_linked_order_cannot_both_be_exported(): void
     {
         $user = User::factory()->create(['role' => 'admin', 'onec_user_key' => '00000000-0000-4000-8000-000000000099']);
