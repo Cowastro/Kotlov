@@ -61,12 +61,25 @@ function Upgrade-Stop($ctx) {
 function Upgrade-Mutex { return (New-Object Threading.Mutex($false,'Global\KOTLOV1CAgent')) }
 function Upgrade-Start($ctx) {if($ctx.enabled){$current=$ctx.folder.GetTask('KOTLOV 1C agent');[void]$current.Run($null)}}
 function Upgrade-Replace([string]$candidate,[string]$target,[string]$backup) {[IO.File]::Replace($candidate,$target,$backup)}
-function Upgrade-Check($ctx,[string]$target) {
-    $log=Join-Path $ctx.root ('upgrade-check-'+$ctx.nonce+'.log')
+function Upgrade-CheckOnce($ctx,[string]$target,[string]$log) {
     & (Join-Path $PSHOME 'powershell.exe') -NoProfile -NonInteractive -ExecutionPolicy Bypass -File $target -Check > $log 2>&1
-    if($LASTEXITCODE -ne 0){throw 'New agent connection check failed; restoring previous code.'}
-    $text=[IO.File]::ReadAllText($log)
-    if($text -match 'ошибка|error' -or $text -notmatch 'ключ агента принят' -or $text -notmatch 'виды цен прочитаны'){throw 'Connections were not confirmed; restoring previous code.'}
+    return @{exit_code=$LASTEXITCODE;text=[IO.File]::ReadAllText($log)}
+}
+function Upgrade-CheckRetryDelay { Start-Sleep -Seconds 5 }
+function Upgrade-Check($ctx,[string]$target) {
+    # The killed listener's server-side long poll can retain its admission slot for up to 20 seconds.
+    # Only repeat the read-only check on that explicit site503; never repeat a write/claim task.
+    for($attempt=0;$attempt -lt 6;$attempt++) {
+        $log=Join-Path $ctx.root ('upgrade-check-'+$ctx.nonce+'-'+$attempt+'.log')
+        $result=Upgrade-CheckOnce $ctx $target $log;$text=[string]$result.text
+        if($result.exit_code -eq 0 -and $text -notmatch 'ошибка|error' -and $text -match 'ключ агента принят' -and $text -match 'виды цен прочитаны'){return}
+        if($result.exit_code -eq 0 -and $text -match 'Сайт: ошибка 503' -and $text -notmatch '1С: ошибка' -and $attempt -lt 5){
+            Write-Host 'Waiting for previous listener request to finish; retrying read-only connection check.'
+            Upgrade-CheckRetryDelay
+            continue
+        }
+        throw 'New agent connections were not confirmed; restoring previous code.'
+    }
 }
 function Invoke-VerifiedAgentUpgrade([string]$sha,[string]$version) {
     if($sha -notmatch '^[a-fA-F0-9]{64}$' -or $version -notmatch '^\d+$'){throw 'A pinned code hash/version is required; nothing changed.'}

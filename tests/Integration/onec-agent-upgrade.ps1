@@ -58,6 +58,31 @@ foreach($case in @('foreign_nonce','wrong_state','http_error','missing_status','
  Check $failed ('transport rejects '+$case)
  Check (-not (Test-Path -LiteralPath $script:lastConfig)) 'credential config removed after error'
 }
+# Verify actual connection-check retry without starting any process or touching 1C.
+$script:checkCalls=0;$script:checkDelays=0;$script:checkSequence=@()
+function Upgrade-CheckOnce($ctx,[string]$target,[string]$log) {
+ $script:checkCalls++
+ if($script:checkSequence.Count -gt 1){$v=$script:checkSequence[0];$script:checkSequence=$script:checkSequence[1..($script:checkSequence.Count-1)];return $v}
+ return $script:checkSequence[0]
+}
+function Upgrade-CheckRetryDelay {$script:checkDelays++}
+$busyCheck=@{exit_code=0;text='Сайт: ошибка 503; 1С: виды цен прочитаны'}
+$goodCheck=@{exit_code=0;text='Сайт: ключ агента принят; 1С: виды цен прочитаны'}
+$script:checkSequence=@($busyCheck,$goodCheck)
+Upgrade-Check $transportCtx $fixture
+Check ($script:checkCalls -eq 2 -and $script:checkDelays -eq 1) 'read-only check waits for previous long poll'
+foreach($case in @('busy_forever','unauthorized','onec_error','process_error')) {
+ $script:checkCalls=0;$script:checkDelays=0
+ switch($case) {
+  'busy_forever' {$script:checkSequence=@($busyCheck)}
+  'unauthorized' {$script:checkSequence=@(@{exit_code=0;text='Сайт: ошибка 401; 1С: виды цен прочитаны'})}
+  'onec_error' {$script:checkSequence=@(@{exit_code=0;text='Сайт: ошибка 503; 1С: ошибка 401'})}
+  'process_error' {$script:checkSequence=@(@{exit_code=1;text='Сайт: ошибка 503'})}
+ }
+ $failed=$false;try{Upgrade-Check $transportCtx $fixture}catch{$failed=$true}
+ Check $failed ('failed check rejected: '+$case)
+ if($case -eq 'busy_forever'){Check ($script:checkCalls -eq 6 -and $script:checkDelays -eq 5) 'site503 retry is bounded'}else{Check ($script:checkCalls -eq 1 -and $script:checkDelays -eq 0) 'other failures never retried'}
+}
 function Reset-Fixture {
  $script:caseRoot=Join-Path $testRoot ([Guid]::NewGuid().ToString());[void](New-Item -ItemType Directory $script:caseRoot)
  [IO.File]::WriteAllText((Join-Path $script:caseRoot 'agent.ps1'),'OLD CODE')
