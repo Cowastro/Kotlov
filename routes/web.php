@@ -116,6 +116,7 @@ Route::post('/ai-selection/contact', [PublicAiSelectionController::class, 'conta
 Route::prefix('/1c/agent')->withoutMiddleware([PreventRequestForgery::class, ValidateCsrfToken::class])
     ->middleware('throttle:60,1')->group(function (): void {
         Route::get('/ping', [\App\Http\Controllers\OneCAgentController::class, 'ping'])->name('onec.agent.ping');
+        Route::post('/upgrade', [\App\Http\Controllers\OneCAgentController::class, 'upgrade'])->name('onec.agent.upgrade');
         Route::get('/tasks/next', [\App\Http\Controllers\OneCAgentController::class, 'nextTask'])->name('onec.agent.tasks.next');
         Route::post('/tasks/{task}/part', [\App\Http\Controllers\OneCAgentController::class, 'taskPart'])
             ->whereNumber('task')->name('onec.agent.tasks.part');
