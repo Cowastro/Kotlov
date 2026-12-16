@@ -106,6 +106,7 @@ class UserForm
                             ->label('Привязать Telegram')
                             ->helperText('Включите только если сотруднику действительно нужен Telegram для заказов.')
                             ->default(fn ($record): bool => filled($record?->telegram_username))
+                            ->afterStateHydrated(fn (Toggle $component, $record) => $component->state(filled($record?->telegram_username)))
                             ->live()
                             ->dehydrated(false),
 
