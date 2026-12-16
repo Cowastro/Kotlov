@@ -119,7 +119,7 @@ class ProductLabelsTest extends TestCase
 
     public function test_inherited_or_wrong_variant_package_and_missing_codes_block_whole_set(): void
     {
-        foreach (['inherited', 'wrong_characteristic', 'wrong_package', 'missing', 'invalid'] as $case) {
+        foreach (['inherited', 'wrong_characteristic', 'wrong_package', 'missing', 'invalid', 'reused_code'] as $case) {
             $data = $this->fixture();
             $r = &$data['lines'][1];
             if ($case === 'inherited') {
@@ -133,7 +133,7 @@ class ProductLabelsTest extends TestCase
             }if ($case === 'invalid') {
                 $r['barcode']['code'] = '2000000000016';
             }
-            $data['exported_at'] = now()->addSeconds(-10 + array_search($case, ['inherited', 'wrong_characteristic', 'wrong_package', 'missing', 'invalid']))->toIso8601String();
+            $data['exported_at'] = now()->addSeconds(-10 + array_search($case, ['inherited', 'wrong_characteristic', 'wrong_package', 'missing', 'invalid', 'reused_code']))->toIso8601String();
             $d = $this->doc($data);
             $p = app(LabelPreview::class)->inspect($d, null, '70x100', 203);
             $this->assertNotEmpty($p['rows'][1]['errors']);
@@ -393,6 +393,6 @@ class ProductLabelsTest extends TestCase
         $data['lines'][0]['marking']['fields']['importer_address'] = 'Ещё одно изменение в 1С';
         $this->doc($data);
         $this->get(route('product-labels.pdf', $b))->assertStatus(409);
-        $this->assertDatabaseCount('orders',0);
+        $this->assertDatabaseCount('orders', 0);
     }
 }

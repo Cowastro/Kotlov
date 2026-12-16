@@ -84,6 +84,13 @@ final class LabelPreview
                 $errors[] = 'Количество/состав CRM отличается от 1С: CRM '.json_encode($crmTotals, JSON_UNESCAPED_UNICODE).'; 1С '.json_encode($docTotals, JSON_UNESCAPED_UNICODE).'.';
             }
         }
+        $owners = [];
+        foreach ($d['lines'] as $line) {
+            $code = $line['barcode']['code'] ?? '';
+            if ($code !== '') {
+                $owners[$code][$line['item_key'].'|'.$line['characteristic_key'].'|'.$line['package_key']] = true;
+            }
+        }
         $rows = [];
         foreach ($d['lines'] as $l) {
             $row = $l;
@@ -92,6 +99,9 @@ final class LabelPreview
             $row['errors'] = $resolved['errors'];
             $l['marking']['lines'] = array_merge($resolved['print'], $l['marking']['lines'] ?? []);
             $b = $l['barcode'] ?? [];
+            if (count($owners[$b['code'] ?? ''] ?? []) > 1) {
+                $row['errors'][] = 'Один штрихкод указан у разных товаров, характеристик или упаковок. Исправьте связь в 1С и перечитайте данные.';
+            }
             foreach (['item_key', 'characteristic_key', 'package_key'] as $k) {
                 if (($b[$k] ?? null) !== $l[$k]) {
                     $row['errors'][] = 'Штрихкод не подтверждён для точного товара/характеристики/упаковки.';
@@ -131,6 +141,7 @@ final class LabelPreview
     public function issue(ProductLabelDocument $doc, ?Order $order, array $input): ProductLabelBatch
     {
         $input['dpi'] = (int) $input['dpi'];
+
         return DB::transaction(function () use ($doc, $order, $input) {
             $doc = ProductLabelDocument::whereKey($doc->id)->lockForUpdate()->firstOrFail();
             $p = $this->inspect($doc, $order, $input['format'], (int) $input['dpi']);
