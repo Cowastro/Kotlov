@@ -31,6 +31,29 @@
 @foreach($organizations as $o)<option value="{{$o->ref_key}}">{{$o->description}}</option>
 @endforeach</select></label><button>Запросить чтение</button></form><p>Только GET Document_ЗаказКлиента. Запрос не создаёт заказ CRM. Доступность чтения подтверждается ответом моста, не этой кнопкой.</p>
 <form method="post" action="{{route('product-labels.metadata')}}">@csrf<button>Проверить поля обмена 1С</button></form></details></div>
+<details class="labels-box"><summary>Проверить штрихкоды товара напрямую в 1С</summary>
+<p>Читается основной регистр по точному GUID номенклатуры. XLS, поле GTIN и штрихкод базового товара не подставляются. Заказ и комплект этикеток не создаются.</p>
+<form method="post" action="{{route('product-labels.metadata')}}">@csrf<button>Сначала прочитать метаданные 1С</button></form>
+<form method="post" action="{{route('product-labels.read-barcodes')}}" class="labels-grid">@csrf
+<label>GUID номенклатуры 1С<input name="item_key" required></label>
+<label>Номер успешного чтения метаданных<input name="metadata" type="number" min="1" required></label>
+<button>Прочитать штрихкоды из регистра 1С</button></form>
+<p>Если реестр не опубликован или недоступен, показана причина. Публикация и права 1С автоматически не меняются.</p></details>
+@if($barcodeError)<div class="labels-alert">Чтение штрихкодов не подтверждено: {{$barcodeError}}</div>
+@endif
+@if($barcodeResult)<div class="labels-box"><h2>Штрихкоды из базы 1С</h2>
+<p>{{$barcodeResult['item']['Description']}} · {{$barcodeResult['item']['Артикул'] ?? ''}}</p>
+<p>Источник: {{$barcodeResult['source']}} · задача №{{$task->id}} · {{$barcodeResult['read_at']?->timezone('Europe/Minsk')->format('d.m.Y H:i:s')}} Минск.</p>
+@if(!$barcodeResult['rows'])<p>Этот ответ 1С не вернул ни одного штрихкода выбранной номенклатуры.</p>
+@endif
+@if($barcodeResult['ambiguous'])<p class="labels-alert">У одной связки несколько штрихкодов: код для печати автоматически не выбран.</p>
+@endif
+@foreach($barcodeResult['rows'] as $r)<div class="label-line"><strong>{{$r['Штрихкод']}}</strong>
+<p>Товар: {{$r['Номенклатура_Key']}}<br>Характеристика: {{$r['Характеристика_Key']}}<br>ID упаковки/единицы: {{$r['Упаковка_Key']}} ({{$r['source_unit_field']}})</p>
+<p>Тип из 1С: {{$r['ТипШтрихкода'] ?: 'не передан — тип не угадывается, печать по этому ответу недоступна'}}.</p></div>
+@endforeach
+<p>Это проверка чтения регистра. Для рабочей печати нужны полный состав заказа, реквизиты и повторное чтение перед PDF.</p></div>
+@endif
 @if($task)<div class="labels-box"><h2>Задача моста №{{$task->id}} · {{$task->statusLabel()}}</h2><p>Обновите страницу после ответа агента. Ошибка: {{$task->error ?: 'нет'}}. Доставка/ошибка — не подтверждение данных.</p>
 @if(data_get($task->payload,'refresh_task_id'))
 <a class="labels-link" href="{{\App\Filament\Pages\ProductLabels::getUrl(['document'=>$doc?->id,'task'=>$task->payload['refresh_task_id']])}}">Проверить обратное чтение после записи</a>

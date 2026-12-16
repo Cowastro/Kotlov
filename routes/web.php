@@ -1177,6 +1177,7 @@ Route::middleware(['auth', 'throttle:30,1'])->prefix('admin/product-label-operat
     Route::post('/upload', [$c, 'upload'])->name('product-labels.upload');
     Route::post('/reference/{reference}', [$c, 'reference'])->name('product-labels.reference');
     Route::post('/read', [$c, 'read'])->name('product-labels.read');
+    Route::post('/read-barcodes', [$c, 'readBarcodes'])->name('product-labels.read-barcodes');
     Route::post('/details/{task}', [$c, 'details'])->name('product-labels.details');
     Route::post('/consume/{task}', [$c, 'consume'])->name('product-labels.consume');
     Route::post('/metadata', [$c, 'metadata'])->name('product-labels.metadata');

@@ -325,7 +325,7 @@ class ProductLabelsTest extends TestCase
         // An inherited base barcode must not win when a variant has its own exact code.
         $wrong = $codes[1];
         $wrong['Характеристика_Key'] = '00000000-0000-0000-0000-000000000000';
-        $wrong['Штрихкод'] = $codes[0]['Штрихкод'];
+        $wrong['Штрихкод'] = '0012345678905'; // Distinct base code; cross-owner collisions are tested separately.
         $codes[] = $wrong;
         $parts = ['label_orders' => [['Ref_Key' => $d['document_key'], 'Number' => $d['number'], 'Date' => $d['date'], 'DeletionMark' => false, 'Организация_Key' => $d['organization_key'], 'Товары' => $rows]], 'label_items' => $items, 'label_packages' => $packs, 'label_characteristics' => $chars, 'label_barcodes' => $codes];
         $task = OneCAgentTask::create(['type' => ODataReadTaskHandler::TYPE, 'title' => 'fixture labels', 'created_by' => auth()->id(), 'status' => 'done', 'finished_at' => now(), 'payload' => ['product_labels' => true, 'queries' => array_fill_keys(array_keys($parts), 'fixture'), 'parts' => array_fill_keys(array_keys($parts), ['code' => 200])]]);

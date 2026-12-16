@@ -10,6 +10,7 @@ use App\Models\ProductLabelBatch;
 use App\Models\ProductLabelDocument;
 use App\Services\Integrations\OneCBridge\ODataReadTaskHandler;
 use App\Services\ProductLabels\LabelDocument;
+use App\Services\ProductLabels\LabelOneCBarcodes;
 use App\Services\ProductLabels\LabelOneCFields;
 use App\Services\ProductLabels\LabelOneCRead;
 use App\Services\ProductLabels\LabelPdf;
@@ -60,6 +61,18 @@ class ProductLabelController extends Controller
             return redirect(ProductLabels::getUrl(['task' => $task->id]));
         } catch (DomainException $e) {
             return back()->withErrors(['labels' => $e->getMessage()]);
+        }
+    }
+
+    public function readBarcodes(Request $r)
+    {
+        $v = $r->validate(['item_key' => 'required|uuid', 'metadata' => 'required|integer']);
+        try {
+            $task = app(LabelOneCBarcodes::class)->request($v['item_key'], OneCAgentTask::findOrFail($v['metadata']));
+
+            return redirect(ProductLabels::getUrl(['task' => $task->id]));
+        } catch (DomainException $e) {
+            return back()->withErrors(['labels' => $e->getMessage()])->with('label_barcode_error', $e->getMessage());
         }
     }
 

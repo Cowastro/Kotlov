@@ -20,31 +20,37 @@ final class LabelOneCSchema
             libxml_use_internal_errors($before);
         }
         $xp = new \DOMXPath($dom);
+        // Index once: real publications contain thousands of types (do not scan the DOM per entity).
+        $types = [];
+        foreach ($xp->query('//*[local-name()="EntityType"]') as $node) {
+            $props = [];
+            foreach ($node->childNodes as $prop) {
+                if ($prop instanceof \DOMElement && $prop->localName === 'Property') {
+                    $props[] = $prop->getAttribute('Name');
+                }
+            }
+            $types[$node->getAttribute('Name')] = $props;
+        }
         $entities = [];
         foreach ($xp->query('//*[local-name()="EntitySet"]') as $set) {
             $type = explode('.', $set->getAttribute('EntityType'));
-            $type = end($type);
-            $props = [];
-            foreach ($xp->query('//*[local-name()="EntityType"]') as $node) {
-                if ($node->getAttribute('Name') === $type) {
-                    foreach ($node->childNodes as $prop) {
-                        if ($prop instanceof \DOMElement && $prop->localName === 'Property') {
-                            $props[] = $prop->getAttribute('Name');
-                        }
-                    }
-                }
-            }
-            $entities[$set->getAttribute('Name')] = $props;
+            $entities[$set->getAttribute('Name')] = $types[end($type)] ?? [];
         }
         $candidates = [];
         foreach ($entities as $name => $fields) {
-            if (str_contains($name, 'Штрихкод') && count(array_intersect(['Номенклатура_Key', 'Характеристика_Key', 'Упаковка_Key', 'Штрихкод', 'ТипШтрихкода'], $fields)) === 5) {
-                $candidates[] = $name;
+            // Shipment/document tables and supplier item aliases are not the master register.
+            if (! str_starts_with($name, 'InformationRegister_') || str_ends_with($name, '_RecordType') || ! str_contains($name, 'Штрихкод')) {
+                continue;
+            }
+            $units = array_values(array_intersect(['Упаковка_Key', 'ЕдиницаИзмерения_Key'], $fields));
+            if (count($units) === 1 && count(array_intersect(['Номенклатура_Key', 'Характеристика_Key', 'Штрихкод'], $fields)) === 3) {
+                $candidates[$name] = ['entity' => $name, 'unit_field' => $units[0], 'type_field' => in_array('ТипШтрихкода', $fields, true) ? 'ТипШтрихкода' : null];
             }
         }
         if (count($candidates) !== 1) {
-            throw new DomainException('Метаданные не подтверждают единственный реестр с Номенклатура_Key, Характеристика_Key, Упаковка_Key, Штрихкод, ТипШтрихкода. Нужен контракт/публикация администратора 1С; чтение не выдумывается.');
+            throw new DomainException('Основной реестр товарных штрихкодов не подтверждён публикацией 1С. Нужен ровно один InformationRegister с Номенклатура_Key, Характеристика_Key, Штрихкод и Упаковка_Key либо ЕдиницаИзмерения_Key. Таблицы документов и пустое поле GTIN не заменяют реестр. Администратор 1С должен проверить состав публикации и право чтения; KOTLOV не меняет их автоматически.');
         }
+        $barcodeSchema = reset($candidates);
         $required = ['Catalog_Номенклатура' => ['Ref_Key', 'Description', 'Артикул'], 'Catalog_ХарактеристикиНоменклатуры' => ['Ref_Key', 'Description'], 'Catalog_УпаковкиЕдиницыИзмерения' => ['Ref_Key', 'Description']];
         foreach ($required as $name => $fields) {
             if (count(array_intersect($fields, $entities[$name] ?? [])) !== count($fields)) {
@@ -59,6 +65,6 @@ final class LabelOneCSchema
             }
         }
 
-        return ['barcode_entity' => $candidates[0], 'entities' => $entities, 'nomenclature_expands' => $expands];
+        return ['barcode_entity' => $barcodeSchema['entity'], 'barcode_schema' => $barcodeSchema, 'entities' => $entities, 'nomenclature_expands' => $expands];
     }
 }
