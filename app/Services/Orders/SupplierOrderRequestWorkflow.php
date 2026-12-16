@@ -136,6 +136,24 @@ class SupplierOrderRequestWorkflow
         });
     }
 
+    public function close(SupplierOrderRequest $request, User $user): SupplierOrderRequest
+    {
+        app(OrderManagerAccess::class)->assertCanManage($request->order()->firstOrFail(), $user);
+        abort_unless($user->is_active && $user->isManager(), 403);
+
+        return DB::transaction(function () use ($request, $user): SupplierOrderRequest {
+            $locked = SupplierOrderRequest::query()->lockForUpdate()->findOrFail($request->id);
+            if (! in_array($locked->status, ['draft', 'sent', 'acknowledged', 'rejected'], true)) {
+                return $locked;
+            }
+            $from = $locked->status;
+            $locked->update(['status' => 'closed', 'status_updated_by' => $user->id, 'status_updated_at' => now()]);
+            $this->recordHistory($locked, $user, 'manager', $from, 'closed', 'Резерв закрыт менеджером в CRM.');
+
+            return $locked->fresh();
+        });
+    }
+
     private function publishRequest(
         SupplierOrderRequest $request,
         ?User $user,
