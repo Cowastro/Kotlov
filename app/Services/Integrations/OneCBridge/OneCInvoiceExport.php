@@ -124,6 +124,7 @@ final class OneCInvoiceExport
         }
         // An invoice is not a shipping request: no stock, holds or delivery actions are inferred here.
         $form['address'] = '';
+        $form['delivery'] = $document->delivery_to_client ? 'ДоКлиента' : 'Самовывоз';
         $form['info'] = trim($document->payment_terms."\n".$document->delivery_terms);
         $form['comment'] = 'Счёт сайта '.$document->number.'; '.($document->client_legal_name ?: $document->client_company ?: $document->client_name);
         $form['author_key'] = app(OneCOrderAuthor::class)->key($actor);

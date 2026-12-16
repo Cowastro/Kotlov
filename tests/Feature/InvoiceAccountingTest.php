@@ -145,7 +145,7 @@ class InvoiceAccountingTest extends TestCase
         return OneCOrderProfile::create(['name' => 'Тестовая схема', 'document' => 'invoice', 'customer_mode' => 'retail', 'is_active' => true,
             'header' => [...$keys, 'ЦенаВключаетНДС' => true, 'Статус' => 'КОбеспечению'],
             'row_defaults' => ['СтавкаНДС_Key' => '00000000-0000-4000-8000-000000000030'],
-            'meta' => ['invoice_seller_unp' => (string) config('legal.commercial_documents.unp'), 'keys' => [...array_keys($keys), 'НомерПоДаннымКлиента', 'ЦенаВключаетНДС', 'Статус', 'Автор', 'Автор_Type', 'ЭтоЗаказКакСчет'],
+            'meta' => ['invoice_seller_unp' => (string) config('legal.commercial_documents.unp'), 'keys' => [...array_keys($keys), 'НомерПоДаннымКлиента', 'ЦенаВключаетНДС', 'Статус', 'Автор', 'Автор_Type', 'ЭтоЗаказКакСчет', 'СпособДоставки'],
                 'row_keys' => ['Упаковка_Key', 'ПроцентРучнойСкидки', 'СуммаРучнойСкидки']],
         ]);
     }
@@ -304,7 +304,7 @@ class InvoiceAccountingTest extends TestCase
     {
         $user = User::factory()->create(['role' => 'admin', 'onec_user_key' => '00000000-0000-4000-8000-000000000099']);
         $invoice = $this->calculate($this->invoice(), $user);
-        $invoice->update(['client_unp' => '123456789', 'client_company' => 'Тестовая компания']);
+        $invoice->update(['client_unp' => '123456789', 'client_company' => 'Тестовая компания', 'delivery_to_client' => true]);
         $this->mappings($invoice, $user);
         $profile = $this->profile();
         $profile->update(['customer_mode' => 'company']);
@@ -327,6 +327,7 @@ class InvoiceAccountingTest extends TestCase
         $this->assertSame($buyer, $preview['body']['Контрагент_Key']);
         $this->assertSame($partner, $preview['body']['Партнер_Key']);
         $this->assertSame($contract, $preview['body']['Договор_Key']);
+        $this->assertSame('ДоКлиента', $preview['body']['СпособДоставки']);
         $this->expectExceptionMessage('не относится');
         $export->preview($invoice->fresh(), $profile->id, $user, '00000000-0000-4000-8000-000000000705');
     }
