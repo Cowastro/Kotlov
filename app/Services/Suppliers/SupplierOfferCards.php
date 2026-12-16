@@ -34,6 +34,7 @@ class SupplierOfferCards
         }
         $offers = SupplierProduct::query()->with('supplier:id,name,is_active')
             ->whereNull('product_id')
+            ->where(fn ($q) => $q->whereNull('match_status')->orWhere('match_status', '!=', 'ignored'))
             ->where('stock_status', '!=', 'out_of_stock')
             ->whereHas('supplier', fn ($q) => $q->where('is_active', true))
             ->where(function ($q) use ($tokens): void {
@@ -91,6 +92,9 @@ class SupplierOfferCards
         $offer = SupplierProduct::query()->with('supplier')->findOrFail($offerId);
         if ($offer->product_id) {
             return Product::query()->findOrFail($offer->product_id);
+        }
+        if ($offer->supplier?->code === 'td_komplekt' && $offer->match_status === 'ignored') {
+            throw new RuntimeException('Строка проверена: повторное предложение или торговое оборудование. Новая карточка не требуется.');
         }
         $categoryId = $categoryId ?: $this->suggestedCategoryId($offerId);
         if (! $categoryId || ! Category::query()->whereKey($categoryId)->exists()) {

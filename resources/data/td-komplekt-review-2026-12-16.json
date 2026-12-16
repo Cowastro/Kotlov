@@ -1,0 +1,1081 @@
+{
+  "1689335": {
+    "identity": {
+      "vendor_code": "2045522",
+      "brand": "WILO",
+      "name": "Насос TOP-Z25/6 DM PN6/10  WILO",
+      "barcode": "4016322652793",
+      "okdp": "ЦВ-0051304739",
+      "prop_unit": "шт.",
+      "prop_multiplicity": "1"
+    },
+    "action": "draft",
+    "category": "tsirkulyatsionnyie",
+    "reason": "Explicit Wilo model; supplier clearance section, verify condition before publication."
+  },
+  "1769539": {
+    "identity": {
+      "vendor_code": "19202",
+      "brand": "РосТурПласт",
+      "name": "Крестовина двухпл. ВК 110/110х45/50/50 правая, тыл РТП",
+      "barcode": "4660028382951",
+      "okdp": "ЦБ-0208306644",
+      "prop_unit": "шт.",
+      "prop_multiplicity": "1"
+    },
+    "action": "draft",
+    "category": "vnutrennyaya-kanalizatsiya",
+    "reason": "Same EAN/name/dimensions but differing weight or package quantities: one hidden family card pending variant verification, no public duplicates."
+  },
+  "1700414": {
+    "identity": {
+      "vendor_code": "M91",
+      "brand": "Alcaplast",
+      "name": "Звукоизоляционная плита для подвесного унитаза и для биде, Alcaplast",
+      "barcode": "8595580572808",
+      "okdp": "ЦБ-1453008640",
+      "prop_unit": "шт.",
+      "prop_multiplicity": "1"
+    },
+    "action": "link",
+    "category": "installyatsii-i-armatura-bachkov",
+    "reason": "Reviewed exact factory model and execution; use the populated existing card, do not merge legacy cards.",
+    "product_id": 33346,
+    "product_sku": "BEREG-00034479",
+    "product_name": "Плита звукоизоляционная для подвесного унитаза и биде M91 ALCA"
+  },
+  "945260": {
+    "identity": {
+      "vendor_code": "APZ10-550M",
+      "brand": "Alcaplast",
+      "name": "Водоотводящий желоб с порогами для перфорированной решетки (Simple), Alcaplast",
+      "barcode": "8595580538989",
+      "okdp": "ЦБ-2995676600",
+      "prop_unit": "шт.",
+      "prop_multiplicity": "1"
+    },
+    "action": "create",
+    "category": "sifony-i-trapy",
+    "reason": "Reviewed full manufacturer article and brand; no matching article in current catalogue."
+  },
+  "945262": {
+    "identity": {
+      "vendor_code": "APZ10-750M",
+      "brand": "Alcaplast",
+      "name": "Водоотводящий желоб с порогами для перфорированной решетки (Simple), Alcaplast",
+      "barcode": "8595580537456",
+      "okdp": "ЦБ-0317520000",
+      "prop_unit": "шт.",
+      "prop_multiplicity": "1"
+    },
+    "action": "link",
+    "category": "sifony-i-trapy",
+    "reason": "Reviewed exact factory model and execution; use the populated existing card, do not merge legacy cards.",
+    "product_id": 33366,
+    "product_sku": "BEREG-00035273",
+    "product_name": "Желоб водоотводящий с порогами для перфорированной решетки Simple арт. APZ10-750M ALCA"
+  },
+  "1756622": {
+    "identity": {
+      "vendor_code": "16259",
+      "brand": "РосТурПласт",
+      "name": "Муфта ПП перех. вн/вн 40х20 PN25, бел. РТП",
+      "barcode": "4660028381596",
+      "okdp": "ЦБ-1144886976",
+      "prop_unit": "шт.",
+      "prop_multiplicity": "1"
+    },
+    "action": "draft",
+    "category": "fitingi-dlya-polipropilenovykh-trub",
+    "reason": "Same EAN/name/dimensions but differing weight or package quantities: one hidden family card pending variant verification, no public duplicates."
+  },
+  "1621572": {
+    "identity": {
+      "vendor_code": "V0015-ND-BL-01",
+      "brand": "Alcaplast",
+      "name": "Прокладка резиновая 64х30х2, Alcaplast",
+      "barcode": "8595580576677",
+      "okdp": "ЦД-0011228800",
+      "prop_unit": "шт.",
+      "prop_multiplicity": "1"
+    },
+    "action": "create",
+    "category": "komplektuyushchie-dlya-santekhniki",
+    "reason": "Reviewed full manufacturer article and brand; no matching article in current catalogue."
+  },
+  "1558388": {
+    "identity": {
+      "vendor_code": "APZ10BLACK-550M",
+      "brand": "Alcaplast",
+      "name": "Водоотводящий желоб с порогами для перфорированной решетки чёрный (Simple), Alcaplast",
+      "barcode": "8595580538989",
+      "okdp": "ЦВ-1327858389",
+      "prop_unit": "шт.",
+      "prop_multiplicity": "1"
+    },
+    "action": "create",
+    "category": "sifony-i-trapy",
+    "reason": "Reviewed full manufacturer article and brand; no matching article in current catalogue."
+  },
+  "1558390": {
+    "identity": {
+      "vendor_code": "APZ10BLACK-750M",
+      "brand": "Alcaplast",
+      "name": "Водоотводящий желоб с порогами для перфорированной решетки чёрный (Simple), Alcaplast",
+      "barcode": "8595580537456",
+      "okdp": "ЦВ-1398719205",
+      "prop_unit": "шт.",
+      "prop_multiplicity": "1"
+    },
+    "action": "create",
+    "category": "sifony-i-trapy",
+    "reason": "Reviewed full manufacturer article and brand; no matching article in current catalogue."
+  },
+  "1586419": {
+    "identity": {
+      "vendor_code": "27513",
+      "brand": "РосТурПласт",
+      "name": "Труба ВК 32х1,8х 500мм бел. РТП",
+      "barcode": "4660028386485",
+      "okdp": "ЦГ-0386235619",
+      "prop_unit": "шт.",
+      "prop_multiplicity": "1"
+    },
+    "action": "duplicate",
+    "category": "vnutrennyaya-kanalizatsiya",
+    "reason": "Repeat source row of the same catalogue family; retain raw variant/packaging separately and never sum balances or create a second public card.",
+    "canonical_source_id": "1663668"
+  },
+  "1583568": {
+    "identity": {
+      "vendor_code": "A17-1/2-BL-01",
+      "brand": "Alcaplast",
+      "name": "Впускной механизм с нижней подводкой 1/2, Alcaplast",
+      "barcode": "8595580541743",
+      "okdp": "ЦГ-1210196799",
+      "prop_unit": "шт.",
+      "prop_multiplicity": "1"
+    },
+    "action": "create",
+    "category": "komplektuyushchie-dlya-santekhniki",
+    "reason": "Reviewed full manufacturer article and brand; no matching article in current catalogue."
+  },
+  "1585041": {
+    "identity": {
+      "vendor_code": "M70-BL-01",
+      "brand": "Alcaplast",
+      "name": "Кнопка для инсталляции (белая), Alcaplast",
+      "barcode": "8595580541675",
+      "okdp": "ЦГ-0014100040",
+      "prop_unit": "шт.",
+      "prop_multiplicity": "1"
+    },
+    "action": "create",
+    "category": "installyatsii-i-armatura-bachkov",
+    "reason": "Reviewed full manufacturer article and brand; no matching article in current catalogue."
+  },
+  "1663668": {
+    "identity": {
+      "vendor_code": "41457",
+      "brand": "РосТурПласт",
+      "name": "Труба ВК 32х1,8х 500мм бел. РТП",
+      "barcode": "4660028386485",
+      "okdp": "ЦЗ-0164564950",
+      "prop_unit": "шт.",
+      "prop_multiplicity": "1"
+    },
+    "action": "draft",
+    "category": "vnutrennyaya-kanalizatsiya",
+    "reason": "Same EAN/name/dimensions but differing weight or package quantities: one hidden family card pending variant verification, no public duplicates."
+  },
+  "1589549": {
+    "identity": {
+      "vendor_code": "A18-3/8-BL-01",
+      "brand": "Alcaplast",
+      "name": "Впускной механизм с нижней подводкой и металлической резьбой 3/8, Alcaplast",
+      "barcode": "8595580544102",
+      "okdp": "ЦГ-1412280576",
+      "prop_unit": "шт.",
+      "prop_multiplicity": "1"
+    },
+    "action": "link",
+    "category": "komplektuyushchie-dlya-santekhniki",
+    "reason": "Reviewed exact factory model and execution; use the populated existing card, do not merge legacy cards.",
+    "product_id": 35223,
+    "product_sku": "BEREG-00093474",
+    "product_name": "Арматура наливная нижнее подключение 3/8\" с латунным штуцером A18-3/8\"-BL-01 ALCA"
+  },
+  "1591366": {
+    "identity": {
+      "vendor_code": "M920-BL-01",
+      "brand": "Alcaplast",
+      "name": "Звукоизоляционная плита для унитазов, стоящих на полу и биде, Alcaplast",
+      "barcode": "8595580541972",
+      "okdp": "ЦГ-0786997440",
+      "prop_unit": "шт.",
+      "prop_multiplicity": "1"
+    },
+    "action": "create",
+    "category": "installyatsii-i-armatura-bachkov",
+    "reason": "Reviewed full manufacturer article and brand; no matching article in current catalogue."
+  },
+  "1596914": {
+    "identity": {
+      "vendor_code": "A160-3/8-BL-01",
+      "brand": "Alcaplast",
+      "name": "Впускной механизм с боковой подводкой и металлической резьбой (для керамических бачков) 3/8, Alcapla",
+      "barcode": "8595580573010",
+      "okdp": "ЦГ-0220682880",
+      "prop_unit": "шт.",
+      "prop_multiplicity": "1"
+    },
+    "action": "create",
+    "category": "komplektuyushchie-dlya-santekhniki",
+    "reason": "Reviewed full manufacturer article and brand; no matching article in current catalogue."
+  },
+  "1597255": {
+    "identity": {
+      "vendor_code": "M71-BL-01",
+      "brand": "Alcaplast",
+      "name": "Кнопка для инсталляции (хром - глянцевая), Alcaplast",
+      "barcode": "8595580541682",
+      "okdp": "ЦГ-2854863760",
+      "prop_unit": "шт.",
+      "prop_multiplicity": "1"
+    },
+    "action": "create",
+    "category": "installyatsii-i-armatura-bachkov",
+    "reason": "Reviewed full manufacturer article and brand; no matching article in current catalogue."
+  },
+  "1597575": {
+    "identity": {
+      "vendor_code": "M91-BL-01",
+      "brand": "Alcaplast",
+      "name": "Звукоизоляционная плита для подвесного унитаза и для биде, Alcaplast",
+      "barcode": "8595580572808",
+      "okdp": "ЦГ-0418368064",
+      "prop_unit": "шт.",
+      "prop_multiplicity": "1"
+    },
+    "action": "duplicate",
+    "category": "installyatsii-i-armatura-bachkov",
+    "reason": "Repeat source row of the same catalogue family; retain raw variant/packaging separately and never sum balances or create a second public card.",
+    "canonical_source_id": "1700414"
+  },
+  "1595440": {
+    "identity": {
+      "vendor_code": "M271-BL-01",
+      "brand": "Alcaplast",
+      "name": "Кнопка управления для систем инсталляций (хром - глянцевая), Alcaplast",
+      "barcode": "8595580541705",
+      "okdp": "ЦГ-0001374208",
+      "prop_unit": "шт.",
+      "prop_multiplicity": "1"
+    },
+    "action": "create",
+    "category": "installyatsii-i-armatura-bachkov",
+    "reason": "Reviewed full manufacturer article and brand; no matching article in current catalogue."
+  },
+  "1624513": {
+    "identity": {
+      "vendor_code": "50785C-24-49",
+      "brand": "",
+      "name": "прессостат GFI-1203",
+      "barcode": "",
+      "okdp": "ЦБ-1910440192",
+      "prop_unit": "шт.",
+      "prop_multiplicity": "1"
+    },
+    "action": "draft",
+    "category": "komplektuyushchie-dlya-nasosov",
+    "reason": "Reviewed full manufacturer article and brand; no matching article in current catalogue."
+  },
+  "1689350": {
+    "identity": {
+      "vendor_code": "2045635",
+      "brand": "WILO",
+      "name": "Насос циркуляционный TOP-RL30/6,5 EM PN6/10 WILO",
+      "barcode": "4016322652182",
+      "okdp": "ЦВ-1679678505",
+      "prop_unit": "шт.",
+      "prop_multiplicity": "1"
+    },
+    "action": "draft",
+    "category": "tsirkulyatsionnyie",
+    "reason": "Explicit Wilo model; supplier clearance section, verify condition before publication."
+  },
+  "1624171": {
+    "identity": {
+      "vendor_code": "36406",
+      "brand": "РосТурПласт",
+      "name": "Переход на чугун ВК 50/75 РТП",
+      "barcode": "4640014212516",
+      "okdp": "ЦД-0000378075",
+      "prop_unit": "шт.",
+      "prop_multiplicity": "1"
+    },
+    "action": "duplicate",
+    "category": "vnutrennyaya-kanalizatsiya",
+    "reason": "Repeat source row of the same catalogue family; retain raw variant/packaging separately and never sum balances or create a second public card.",
+    "canonical_source_id": "1772234"
+  },
+  "1615525": {
+    "identity": {
+      "vendor_code": "36699",
+      "brand": "РосТурПласт",
+      "name": "Муфта НК 110 РТП",
+      "barcode": "4640014213117",
+      "okdp": "ЦГ-0830230320",
+      "prop_unit": "шт.",
+      "prop_multiplicity": "1"
+    },
+    "action": "draft",
+    "category": "naruzhnaya-kanalizatsiya",
+    "reason": "Same EAN/name/dimensions but differing weight or package quantities: one hidden family card pending variant verification, no public duplicates."
+  },
+  "1614014": {
+    "identity": {
+      "vendor_code": "36651",
+      "brand": "РосТурПласт",
+      "name": "Колено ВК  110/50х87 вых.вверх РТП",
+      "barcode": "4640014212196",
+      "okdp": "ЦГ-0157379138",
+      "prop_unit": "шт.",
+      "prop_multiplicity": "1"
+    },
+    "action": "draft",
+    "category": "vnutrennyaya-kanalizatsiya",
+    "reason": "Same EAN/name/dimensions but differing weight or package quantities: one hidden family card pending variant verification, no public duplicates."
+  },
+  "1630570": {
+    "identity": {
+      "vendor_code": "36535",
+      "brand": "РосТурПласт",
+      "name": "Крестовина двухпл. ВК 110/110х45/50/50 правая, тыл РТП",
+      "barcode": "4660028382951",
+      "okdp": "ЦД-0831627264",
+      "prop_unit": "шт.",
+      "prop_multiplicity": "1"
+    },
+    "action": "duplicate",
+    "category": "vnutrennyaya-kanalizatsiya",
+    "reason": "Repeat source row of the same catalogue family; retain raw variant/packaging separately and never sum balances or create a second public card.",
+    "canonical_source_id": "1769539"
+  },
+  "1614079": {
+    "identity": {
+      "vendor_code": "36420",
+      "brand": "РосТурПласт",
+      "name": "Колено ВК 50х30 РТП",
+      "barcode": "4640014212127",
+      "okdp": "ЦГ-3565476672",
+      "prop_unit": "шт.",
+      "prop_multiplicity": "1"
+    },
+    "action": "draft",
+    "category": "vnutrennyaya-kanalizatsiya",
+    "reason": "Same EAN/name/dimensions but differing weight or package quantities: one hidden family card pending variant verification, no public duplicates."
+  },
+  "1614585": {
+    "identity": {
+      "vendor_code": "36682",
+      "brand": "РосТурПласт",
+      "name": "Колено ВК 110/50/50х87 левый/правый РТП",
+      "barcode": "4640014212202",
+      "okdp": "ЦГ-2697515932",
+      "prop_unit": "шт.",
+      "prop_multiplicity": "1"
+    },
+    "action": "draft",
+    "category": "vnutrennyaya-kanalizatsiya",
+    "reason": "Same EAN/name/dimensions but differing weight or package quantities: one hidden family card pending variant verification, no public duplicates."
+  },
+  "1666525": {
+    "identity": {
+      "vendor_code": "APZ13-DOUBLE-550",
+      "brand": "Alcaplast",
+      "name": "Водоотводящий желоб с двойной решеткой 550, Alcaplast",
+      "barcode": "8595580571443",
+      "okdp": "ЦД-0277844372",
+      "prop_unit": "шт.",
+      "prop_multiplicity": "1"
+    },
+    "action": "draft",
+    "category": "sifony-i-trapy",
+    "reason": "Reviewed full manufacturer article and brand; no matching article in current catalogue."
+  },
+  "1608709": {
+    "identity": {
+      "vendor_code": "APS2-BL-01",
+      "brand": "Alcaplast",
+      "name": "Сифон для стиральной машины наружный, обратный клапан Alcaplast",
+      "barcode": "8595580576615",
+      "okdp": "ЦГ-0325507468",
+      "prop_unit": "шт.",
+      "prop_multiplicity": "1"
+    },
+    "action": "create",
+    "category": "sifony-i-trapy",
+    "reason": "Reviewed full manufacturer article and brand; no matching article in current catalogue."
+  },
+  "1610667": {
+    "identity": {
+      "vendor_code": "A395-BL-01",
+      "brand": "Alcaplast",
+      "name": "Водослив для умывальника click/clack 5/4, цельнометаллический с большой заглушкой, Alcaplast",
+      "barcode": "8595580500344",
+      "okdp": "ЦГ-0193893264",
+      "prop_unit": "шт.",
+      "prop_multiplicity": "1"
+    },
+    "action": "create",
+    "category": "komplektuyushchie-dlya-santekhniki",
+    "reason": "Reviewed full manufacturer article and brand; no matching article in current catalogue."
+  },
+  "1641697": {
+    "identity": {
+      "vendor_code": "36404",
+      "brand": "РосТурПласт",
+      "name": "Переход ред.ВК 40/32,РТП, бел.",
+      "barcode": "4660028386560",
+      "okdp": "ЦЕ-4014535550",
+      "prop_unit": "шт.",
+      "prop_multiplicity": "1"
+    },
+    "action": "draft",
+    "category": "vnutrennyaya-kanalizatsiya",
+    "reason": "Same EAN/name/dimensions but differing weight or package quantities: one hidden family card pending variant verification, no public duplicates."
+  },
+  "1700517": {
+    "identity": {
+      "vendor_code": "28093",
+      "brand": "РосТурПласт",
+      "name": "Муфта ПП перех. вн/вн 40х20 PN25, бел. РТП",
+      "barcode": "4660028381596",
+      "okdp": "ЦД-2693277648",
+      "prop_unit": "шт.",
+      "prop_multiplicity": "1"
+    },
+    "action": "duplicate",
+    "category": "fitingi-dlya-polipropilenovykh-trub",
+    "reason": "Repeat source row of the same catalogue family; retain raw variant/packaging separately and never sum balances or create a second public card.",
+    "canonical_source_id": "1756622"
+  },
+  "1700515": {
+    "identity": {
+      "vendor_code": "16067",
+      "brand": "РосТурПласт",
+      "name": "Муфта ПП 110 PN25, бел. РТП",
+      "barcode": "4640017660406",
+      "okdp": "ЦБ-0573567280",
+      "prop_unit": "шт.",
+      "prop_multiplicity": "1"
+    },
+    "action": "duplicate",
+    "category": "fitingi-dlya-polipropilenovykh-trub",
+    "reason": "Existing linked source row has the same EAN, brand, dimensions and catalogue title. Preserve the alternate factory/packaging record without another public card or summed balances.",
+    "canonical_source_id": "1700516"
+  },
+  "1689353": {
+    "identity": {
+      "vendor_code": "2175521",
+      "brand": "WILO",
+      "name": "Насос циркуляционный TOP-Z50/7 DM PN6/10 GG  WILO",
+      "barcode": "4048482742755",
+      "okdp": "ЦГ-1729400463",
+      "prop_unit": "шт.",
+      "prop_multiplicity": "1"
+    },
+    "action": "draft",
+    "category": "tsirkulyatsionnyie",
+    "reason": "Explicit Wilo model; supplier clearance section, verify condition before publication."
+  },
+  "1014005": {
+    "identity": {
+      "vendor_code": "WRV150",
+      "brand": "WESTER",
+      "name": "Бак мембранный для отопления Wester WRV150",
+      "barcode": "4627142724203",
+      "okdp": "ЦВ-0106694700",
+      "prop_unit": "шт.",
+      "prop_multiplicity": "1"
+    },
+    "action": "link",
+    "category": "membrannye-baki",
+    "reason": "Reviewed exact factory model and execution; use the populated existing card, do not merge legacy cards.",
+    "product_id": 30829,
+    "product_sku": "BEREG-00041499",
+    "product_name": "Бак мембранный (отопление) WRV 150 л 5 bar WESTER"
+  },
+  "1718220": {
+    "identity": {
+      "vendor_code": "M271",
+      "brand": "Alcaplast",
+      "name": "Кнопка управления для систем инсталляций (хром - глянцевая), Alcaplast",
+      "barcode": "8595580541705",
+      "okdp": "ЦБ-0961558912",
+      "prop_unit": "шт.",
+      "prop_multiplicity": "1"
+    },
+    "action": "duplicate",
+    "category": "installyatsii-i-armatura-bachkov",
+    "reason": "Repeat source row of the same catalogue family; retain raw variant/packaging separately and never sum balances or create a second public card.",
+    "canonical_source_id": "1595440"
+  },
+  "1725668": {
+    "identity": {
+      "vendor_code": "M71",
+      "brand": "Alcaplast",
+      "name": "Кнопка для инсталляции (хром - глянцевая), Alcaplast",
+      "barcode": "8595580541682",
+      "okdp": "ЦБ-0632672320",
+      "prop_unit": "шт.",
+      "prop_multiplicity": "1"
+    },
+    "action": "duplicate",
+    "category": "installyatsii-i-armatura-bachkov",
+    "reason": "Repeat source row of the same catalogue family; retain raw variant/packaging separately and never sum balances or create a second public card.",
+    "canonical_source_id": "1597255"
+  },
+  "1650563": {
+    "identity": {
+      "vendor_code": "11170",
+      "brand": "РосТурПласт",
+      "name": "Труба ВК 110х2,2х 150мм РТП",
+      "barcode": "4640014211830",
+      "okdp": "ЦЕ-2963184627",
+      "prop_unit": "шт.",
+      "prop_multiplicity": "1"
+    },
+    "action": "draft",
+    "category": "vnutrennyaya-kanalizatsiya",
+    "reason": "Reviewed full manufacturer article and brand; no matching article in current catalogue."
+  },
+  "1594209": {
+    "identity": {
+      "vendor_code": "32237",
+      "brand": "РосТурПласт",
+      "name": "Труба ВК 75х1,9х500мм РТП",
+      "barcode": "4610095002061",
+      "okdp": "ЦГ-0002751489",
+      "prop_unit": "шт.",
+      "prop_multiplicity": "1"
+    },
+    "action": "draft",
+    "category": "vnutrennyaya-kanalizatsiya",
+    "reason": "Reviewed full manufacturer article and brand; no matching article in current catalogue."
+  },
+  "1604211": {
+    "identity": {
+      "vendor_code": "10308",
+      "brand": "РосТурПласт",
+      "name": "Труба ПП 32х5,4 PN20 бел. 2м РТП",
+      "barcode": "4640014215487",
+      "okdp": "ЦГ-1484153200",
+      "prop_unit": "шт.",
+      "prop_multiplicity": "1"
+    },
+    "action": "draft",
+    "category": "polipropilenovye-truby",
+    "reason": "Reviewed full manufacturer article and brand; no matching article in current catalogue."
+  },
+  "1700558": {
+    "identity": {
+      "vendor_code": "",
+      "brand": "WILO",
+      "name": "Полка для демонстрации насосов Wilo",
+      "barcode": "1130886475209",
+      "okdp": "ЦБ-3088647520",
+      "prop_unit": "шт.",
+      "prop_multiplicity": "1"
+    },
+    "action": "display_equipment",
+    "category": null,
+    "reason": "Supplier trade stands and display shelves; not customer plumbing goods."
+  },
+  "1700705": {
+    "identity": {
+      "vendor_code": "2723213",
+      "brand": "WILO",
+      "name": "Стеллаж Wilo",
+      "barcode": "1203594407968",
+      "okdp": "ЦВ-0359440796",
+      "prop_unit": "шт.",
+      "prop_multiplicity": "1"
+    },
+    "action": "display_equipment",
+    "category": null,
+    "reason": "Supplier trade stands and display shelves; not customer plumbing goods."
+  },
+  "1700706": {
+    "identity": {
+      "vendor_code": "Стенды ОРП",
+      "brand": "WILO",
+      "name": "Стенд WILO без подсветки (вариант 1)",
+      "barcode": "1102960564703",
+      "okdp": "ЦБ-0296056470",
+      "prop_unit": "шт.",
+      "prop_multiplicity": "1"
+    },
+    "action": "display_equipment",
+    "category": null,
+    "reason": "Supplier trade stands and display shelves; not customer plumbing goods."
+  },
+  "1706475": {
+    "identity": {
+      "vendor_code": "A18-3/8",
+      "brand": "Alcaplast",
+      "name": "Впускной механизм с нижней подводкой и металлической резьбой 3/8, Alcaplast",
+      "barcode": "8595580544102",
+      "okdp": "ЦБ-0000057120",
+      "prop_unit": "шт.",
+      "prop_multiplicity": "1"
+    },
+    "action": "duplicate",
+    "category": "komplektuyushchie-dlya-santekhniki",
+    "reason": "Repeat source row of the same catalogue family; retain raw variant/packaging separately and never sum balances or create a second public card.",
+    "canonical_source_id": "1589549"
+  },
+  "1707432": {
+    "identity": {
+      "vendor_code": "",
+      "brand": "OASIS",
+      "name": "Радиатор стальной панельный Oasis Pro PN 22-3-04 1,15 мм",
+      "barcode": "4640039485674",
+      "okdp": "ЦД-1338243508",
+      "prop_unit": "шт.",
+      "prop_multiplicity": "1"
+    },
+    "action": "draft",
+    "category": "stalnye-radiatory",
+    "reason": "Reviewed full manufacturer article and brand; no matching article in current catalogue."
+  },
+  "1710411": {
+    "identity": {
+      "vendor_code": "ТПТ32х2/AVE100U",
+      "brand": "AV Engineering",
+      "name": "Труба ПЭ ТПТ 32 100м, AV Engineering",
+      "barcode": "4813514001250",
+      "okdp": "ЦЗ-0000043200",
+      "prop_unit": "шт.",
+      "prop_multiplicity": "1"
+    },
+    "action": "create",
+    "category": "polietilenovye-truby",
+    "reason": "Reviewed full manufacturer article and brand; no matching article in current catalogue."
+  },
+  "1716366": {
+    "identity": {
+      "vendor_code": "A395",
+      "brand": "Alcaplast",
+      "name": "Водослив для умывальника click/clack 5/4, цельнометаллический с большой заглушкой, Alcaplast",
+      "barcode": "8595580500344",
+      "okdp": "ЦБ-0823256688",
+      "prop_unit": "шт.",
+      "prop_multiplicity": "1"
+    },
+    "action": "duplicate",
+    "category": "komplektuyushchie-dlya-santekhniki",
+    "reason": "Repeat source row of the same catalogue family; retain raw variant/packaging separately and never sum balances or create a second public card.",
+    "canonical_source_id": "1610667"
+  },
+  "1723083": {
+    "identity": {
+      "vendor_code": "A160-3/8",
+      "brand": "Alcaplast",
+      "name": "Впускной механизм с боковой подводкой и металлической резьбой, Alcaplast",
+      "barcode": "8595580573010",
+      "okdp": "ЦД-0439645056",
+      "prop_unit": "шт.",
+      "prop_multiplicity": "1"
+    },
+    "action": "duplicate",
+    "category": "komplektuyushchie-dlya-santekhniki",
+    "reason": "Repeat source row of the same catalogue family; retain raw variant/packaging separately and never sum balances or create a second public card.",
+    "canonical_source_id": "1596914"
+  },
+  "1723104": {
+    "identity": {
+      "vendor_code": "APS2",
+      "brand": "Alcaplast",
+      "name": "Сифон для стиральной машины наружный, обратный клапан Alcaplast",
+      "barcode": "8595580576615",
+      "okdp": "ЦБ-1708518000",
+      "prop_unit": "шт.",
+      "prop_multiplicity": "1"
+    },
+    "action": "duplicate",
+    "category": "sifony-i-trapy",
+    "reason": "Repeat source row of the same catalogue family; retain raw variant/packaging separately and never sum balances or create a second public card.",
+    "canonical_source_id": "1608709"
+  },
+  "1724445": {
+    "identity": {
+      "vendor_code": "M920",
+      "brand": "Alcaplast",
+      "name": "Звукоизоляционная плита для унитазов, стоящих на полу и биде, Alcaplast",
+      "barcode": "8595580541972",
+      "okdp": "ЦБ-2506916832",
+      "prop_unit": "шт.",
+      "prop_multiplicity": "1"
+    },
+    "action": "duplicate",
+    "category": "installyatsii-i-armatura-bachkov",
+    "reason": "Repeat source row of the same catalogue family; retain raw variant/packaging separately and never sum balances or create a second public card.",
+    "canonical_source_id": "1591366"
+  },
+  "1725334": {
+    "identity": {
+      "vendor_code": "V0015-ND",
+      "brand": "Alcaplast",
+      "name": "Прокладка резиновая 64х30х2, Alcaplast",
+      "barcode": "8595580576677",
+      "okdp": "ЦБ-0329268240",
+      "prop_unit": "шт.",
+      "prop_multiplicity": "1"
+    },
+    "action": "duplicate",
+    "category": "komplektuyushchie-dlya-santekhniki",
+    "reason": "Repeat source row of the same catalogue family; retain raw variant/packaging separately and never sum balances or create a second public card.",
+    "canonical_source_id": "1621572"
+  },
+  "1727331": {
+    "identity": {
+      "vendor_code": "APV1",
+      "brand": "Alcaplast",
+      "name": "Сливной трап 105х105/50, подводка – боковая, решетка – нержавеющая сталь, гидрозатвор – мокрый, Alca",
+      "barcode": "8595580520502",
+      "okdp": "ЦБ-0023218915",
+      "prop_unit": "шт.",
+      "prop_multiplicity": "1"
+    },
+    "action": "link",
+    "category": "sifony-i-trapy",
+    "reason": "Reviewed exact factory model and execution; use the populated existing card, do not merge legacy cards.",
+    "product_id": 33358,
+    "product_sku": "BEREG-00035246",
+    "product_name": "Трап горизонтальный с гидрозатвором мокрым Ду 105х105х50 (решетка нержавеющая сталь) арт. APV1-BL-01 ALCA"
+  },
+  "1740510": {
+    "identity": {
+      "vendor_code": "ST-SS-EC",
+      "brand": "eCon",
+      "name": "Стенд для смесителей eCon",
+      "barcode": "1305076428765",
+      "okdp": "ЦГ-0507642876",
+      "prop_unit": "шт.",
+      "prop_multiplicity": "1"
+    },
+    "action": "display_equipment",
+    "category": null,
+    "reason": "Supplier trade stands and display shelves; not customer plumbing goods."
+  },
+  "1744009": {
+    "identity": {
+      "vendor_code": "ТПЭ32х2/AVE100U",
+      "brand": "AV Engineering",
+      "name": "Труба ПЭ 32х2,0 100м, AV Engineering",
+      "barcode": "4813514001250",
+      "okdp": "ЦИ-4162816288",
+      "prop_unit": "шт.",
+      "prop_multiplicity": "1"
+    },
+    "action": "create",
+    "category": "polietilenovye-truby",
+    "reason": "Reviewed full manufacturer article and brand; no matching article in current catalogue."
+  },
+  "1753975": {
+    "identity": {
+      "vendor_code": "27530",
+      "brand": "РосТурПласт",
+      "name": "Переход ред.ВК 40/32,РТП, бел.",
+      "barcode": "4660028386560",
+      "okdp": "ЦГ-2221531349",
+      "prop_unit": "шт.",
+      "prop_multiplicity": "1"
+    },
+    "action": "duplicate",
+    "category": "vnutrennyaya-kanalizatsiya",
+    "reason": "Repeat source row of the same catalogue family; retain raw variant/packaging separately and never sum balances or create a second public card.",
+    "canonical_source_id": "1641697"
+  },
+  "1756618": {
+    "identity": {
+      "vendor_code": "11632",
+      "brand": "РосТурПласт",
+      "name": "Муфта НК 110 РТП",
+      "barcode": "4640014213117",
+      "okdp": "ЦБ-0069544008",
+      "prop_unit": "шт.",
+      "prop_multiplicity": "1"
+    },
+    "action": "duplicate",
+    "category": "naruzhnaya-kanalizatsiya",
+    "reason": "Repeat source row of the same catalogue family; retain raw variant/packaging separately and never sum balances or create a second public card.",
+    "canonical_source_id": "1615525"
+  },
+  "1758781": {
+    "identity": {
+      "vendor_code": "A17-1/2",
+      "brand": "Alcaplast",
+      "name": "Впускной механизм с нижней подводкой 1/2, Alcaplast",
+      "barcode": "8595580541743",
+      "okdp": "ЦБ-0698969088",
+      "prop_unit": "шт.",
+      "prop_multiplicity": "1"
+    },
+    "action": "duplicate",
+    "category": "komplektuyushchie-dlya-santekhniki",
+    "reason": "Repeat source row of the same catalogue family; retain raw variant/packaging separately and never sum balances or create a second public card.",
+    "canonical_source_id": "1583568"
+  },
+  "1759693": {
+    "identity": {
+      "vendor_code": "APZ13-DOUBLE6-550",
+      "brand": "Alcaplast",
+      "name": "Водоотводящий желоб с двойной решеткой заниженный 550, Alcaplast",
+      "barcode": "8595580571443",
+      "okdp": "ЦИ-0199801836",
+      "prop_unit": "шт.",
+      "prop_multiplicity": "1"
+    },
+    "action": "create",
+    "category": "sifony-i-trapy",
+    "reason": "Reviewed full manufacturer article and brand; no matching article in current catalogue."
+  },
+  "1759694": {
+    "identity": {
+      "vendor_code": "APZ13-DOUBLE6-750",
+      "brand": "Alcaplast",
+      "name": "Водоотводящий желоб с двойной решеткой заниженный 750, Alcaplast",
+      "barcode": "8595580571443",
+      "okdp": "ЦИ-8485459605",
+      "prop_unit": "шт.",
+      "prop_multiplicity": "1"
+    },
+    "action": "create",
+    "category": "sifony-i-trapy",
+    "reason": "Reviewed full manufacturer article and brand; no matching article in current catalogue."
+  },
+  "1759798": {
+    "identity": {
+      "vendor_code": "11343",
+      "brand": "РосТурПласт",
+      "name": "Колено ВК 50х30 РТП",
+      "barcode": "4640014212127",
+      "okdp": "ЦБ-3212348797",
+      "prop_unit": "шт.",
+      "prop_multiplicity": "1"
+    },
+    "action": "duplicate",
+    "category": "vnutrennyaya-kanalizatsiya",
+    "reason": "Repeat source row of the same catalogue family; retain raw variant/packaging separately and never sum balances or create a second public card.",
+    "canonical_source_id": "1614079"
+  },
+  "1766610": {
+    "identity": {
+      "vendor_code": "11361",
+      "brand": "РосТурПласт",
+      "name": "Колено ВК  110/50х87 вых.вверх РТП",
+      "barcode": "4640014212196",
+      "okdp": "ЦБ-0218548028",
+      "prop_unit": "шт.",
+      "prop_multiplicity": "1"
+    },
+    "action": "duplicate",
+    "category": "vnutrennyaya-kanalizatsiya",
+    "reason": "Repeat source row of the same catalogue family; retain raw variant/packaging separately and never sum balances or create a second public card.",
+    "canonical_source_id": "1614014"
+  },
+  "1767049": {
+    "identity": {
+      "vendor_code": "41079",
+      "brand": "",
+      "name": "Плёнка для теплого пола текстурная с разметкой 1,05 м х 0,15 мм х 200 м, прозрачная, РТП",
+      "barcode": "",
+      "okdp": "ЦИ-1048164570",
+      "prop_unit": "шт.",
+      "prop_multiplicity": "1"
+    },
+    "action": "draft",
+    "category": "teploizolyatsiya-dlya-trub",
+    "reason": "Reviewed full manufacturer article and brand; no matching article in current catalogue."
+  },
+  "1769537": {
+    "identity": {
+      "vendor_code": "11348",
+      "brand": "РосТурПласт",
+      "name": "Колено ВК 110/50/50х87 левый/правый РТП",
+      "barcode": "4640014212202",
+      "okdp": "ЦБ-0250472200",
+      "prop_unit": "шт.",
+      "prop_multiplicity": "1"
+    },
+    "action": "duplicate",
+    "category": "vnutrennyaya-kanalizatsiya",
+    "reason": "Repeat source row of the same catalogue family; retain raw variant/packaging separately and never sum balances or create a second public card.",
+    "canonical_source_id": "1614585"
+  },
+  "1769779": {
+    "identity": {
+      "vendor_code": "AVWFP10030",
+      "brand": "AV Engineering",
+      "name": "Шланг сливной для стиральной машины 3,0 м ПВХ, AV Engineering",
+      "barcode": "1800633536643",
+      "okdp": "ЦИ-0063353664",
+      "prop_unit": "шт.",
+      "prop_multiplicity": "1"
+    },
+    "action": "draft",
+    "category": "shlangi-i-soediniteli",
+    "reason": "Reviewed full manufacturer article and brand; no matching article in current catalogue."
+  },
+  "1769770": {
+    "identity": {
+      "vendor_code": "AVWIH10030",
+      "brand": "AV Engineering",
+      "name": "Шланг заливной для стиральной машины 3.0 м, ПВХ, AV Engineering",
+      "barcode": "1868986625131",
+      "okdp": "ЦИ-6898662513",
+      "prop_unit": "шт.",
+      "prop_multiplicity": "1"
+    },
+    "action": "draft",
+    "category": "shlangi-i-soediniteli",
+    "reason": "Reviewed full manufacturer article and brand; no matching article in current catalogue."
+  },
+  "1772233": {
+    "identity": {
+      "vendor_code": "24261",
+      "brand": "РосТурПласт",
+      "name": "Тройник ВК 32/32х87 РТП",
+      "barcode": "4640014218730",
+      "okdp": "ЦБ-0383795720",
+      "prop_unit": "шт.",
+      "prop_multiplicity": "1"
+    },
+    "action": "duplicate",
+    "category": "vnutrennyaya-kanalizatsiya",
+    "reason": "Existing linked source row has the same EAN, brand, dimensions and catalogue title. Preserve the alternate factory/packaging record without another public card or summed balances.",
+    "canonical_source_id": "946123"
+  },
+  "1772234": {
+    "identity": {
+      "vendor_code": "11370",
+      "brand": "РосТурПласт",
+      "name": "Переход на чугун ВК 50/75 РТП",
+      "barcode": "4640014212516",
+      "okdp": "ЦБ-2723896623",
+      "prop_unit": "шт.",
+      "prop_multiplicity": "1"
+    },
+    "action": "draft",
+    "category": "vnutrennyaya-kanalizatsiya",
+    "reason": "Same EAN/name/dimensions but differing weight or package quantities: one hidden family card pending variant verification, no public duplicates."
+  },
+  "1772225": {
+    "identity": {
+      "vendor_code": "M70",
+      "brand": "Alcaplast",
+      "name": "Кнопка для инсталляции (белая), Alcaplast",
+      "barcode": "8595580541675",
+      "okdp": "ЦБ-0535805997",
+      "prop_unit": "шт.",
+      "prop_multiplicity": "1"
+    },
+    "action": "duplicate",
+    "category": "installyatsii-i-armatura-bachkov",
+    "reason": "Repeat source row of the same catalogue family; retain raw variant/packaging separately and never sum balances or create a second public card.",
+    "canonical_source_id": "1585041"
+  },
+  "1772598": {
+    "identity": {
+      "vendor_code": "A5-1605",
+      "brand": "a-five",
+      "name": "Гигиенический душ (Lt) D35, Erie хром, a-five",
+      "barcode": "6979163408142",
+      "okdp": "ЦИ-0218405000",
+      "prop_unit": "шт.",
+      "prop_multiplicity": "1"
+    },
+    "action": "create",
+    "category": "dushevye-sistemy",
+    "reason": "Reviewed full manufacturer article and brand; no matching article in current catalogue."
+  },
+  "1772597": {
+    "identity": {
+      "vendor_code": "A5-1705",
+      "brand": "a-five",
+      "name": "Гигиенический душ  (Lt) D35, Aurora хром, a-five",
+      "barcode": "6979163408180",
+      "okdp": "ЦИ-1717929616",
+      "prop_unit": "шт.",
+      "prop_multiplicity": "1"
+    },
+    "action": "create",
+    "category": "dushevye-sistemy",
+    "reason": "Reviewed full manufacturer article and brand; no matching article in current catalogue."
+  },
+  "1776181": {
+    "identity": {
+      "vendor_code": "47300",
+      "brand": "BAREON",
+      "name": "Труба ПП стекловолокно 20х3,4 PN25 SDR6 бел. 4м BAREON",
+      "barcode": "4610176110432",
+      "okdp": "ЦИ-0079449500",
+      "prop_unit": "шт.",
+      "prop_multiplicity": "4"
+    },
+    "action": "draft",
+    "category": "polipropilenovye-truby",
+    "reason": "Reviewed full manufacturer article and brand; no matching article in current catalogue."
+  },
+  "1780207": {
+    "identity": {
+      "vendor_code": "LD.67.520.25",
+      "brand": "LD",
+      "name": "Американка прямая 1\" вн.-нар., никель, LD",
+      "barcode": "4670033061208",
+      "okdp": "ЦИ-3907824180",
+      "prop_unit": "шт.",
+      "prop_multiplicity": "1"
+    },
+    "action": "link",
+    "category": "rezbovye-fitingi",
+    "reason": "Reviewed exact factory model and execution; use the populated existing card, do not merge legacy cards.",
+    "product_id": 35794,
+    "product_sku": "BEREG-00113692",
+    "product_name": "Соединитель латунный (американка) никелированный прямой с внутренней/наружной резьбой Ду 25 (1\") LD"
+  },
+  "1780214": {
+    "identity": {
+      "vendor_code": "LD.67.501.15",
+      "brand": "LD",
+      "name": "Ниппель 1/2\" нар.-нар., никель, LD",
+      "barcode": "4670033061086",
+      "okdp": "ЦИ-4705031952",
+      "prop_unit": "шт.",
+      "prop_multiplicity": "1"
+    },
+    "action": "link",
+    "category": "rezbovye-fitingi",
+    "reason": "Reviewed exact factory model and execution; use the populated existing card, do not merge legacy cards.",
+    "product_id": 39305,
+    "product_sku": "BEREG-00113675",
+    "product_name": "Ниппель латунный никелированный Ду 15 (1/2\") LD"
+  },
+  "1780413": {
+    "identity": {
+      "vendor_code": "ZW60001",
+      "brand": "Цветлит",
+      "name": "Регулятор давления для баллонов РДСГ 1-1,2, Цветлит (инд. упаковка)",
+      "barcode": "4810603002976",
+      "okdp": "ЦВ-0021696389",
+      "prop_unit": "шт.",
+      "prop_multiplicity": "1"
+    },
+    "action": "create",
+    "category": "regulyatoryi-davleniya-gaza",
+    "reason": "Reviewed full manufacturer article and brand; no matching article in current catalogue."
+  }
+}

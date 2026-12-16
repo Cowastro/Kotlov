@@ -77,28 +77,34 @@ class OneCAgentTasks
     /** @param list<string>|null $types only these types (an old agent knows prices only) */
     public function claimNext(?array $types = null, ?int $agentVersion = null): ?OneCAgentTask
     {
-        $task = DB::transaction(function () use ($types, $agentVersion): ?OneCAgentTask {
-            $this->giveUpStale();
-            $task = OneCAgentTask::query()
-                ->when($types !== null, fn ($q) => $q->whereIn('type', $types))
-                ->when(($agentVersion ?? 0) < LabelItemUpdateTaskHandler::MIN_VERSION, fn ($q) => $q->where('type', '!=', LabelItemUpdateTaskHandler::TYPE))
-                ->when($agentVersion !== null && $agentVersion < 11, fn ($q) => $q->where(fn ($q) => $q
-                    ->where('type', '!=', OrderTaskHandler::TYPE)->orWhereNull('payload->live_supply')->orWhere('payload->live_supply', false)))
-                ->when($agentVersion !== null && $agentVersion < 19, fn ($q) => $q->where(fn ($q) => $q
-                    ->where('type', '!=', OrderSupplyTaskHandler::TYPE)->orWhereNull('payload->diagnose_posting')->orWhere('payload->diagnose_posting', false)))
-                ->where(fn ($q) => $q->where('status', OneCAgentTask::QUEUED)
-                    ->orWhere(fn ($q) => $q->where('status', OneCAgentTask::SENDING)->where('picked_at', '<', now()->subMinutes(self::STALE_MINUTES))))
-                // MySQL extracts JSON true as a JSON boolean; SQLite extracts it as integer 1.
-                ->orderByRaw("CASE WHEN type = 'doc_status' AND CAST(JSON_EXTRACT(payload, '$.interactive') AS CHAR) IN ('true', '1') THEN 0
-                    WHEN type IN ('onec_order', 'onec_supplier_order', 'onec_item') THEN 1 ELSE 2 END")
-                ->orderBy('id')->lockForUpdate()->first();
-            if (! $task) {
+        $task = AgentUpgrade::locked(function () use ($types, $agentVersion): ?OneCAgentTask {
+            if (AgentUpgrade::draining()) {
                 return null;
             }
-            $task->forceFill(['status' => OneCAgentTask::SENDING, 'picked_at' => now(), 'attempts' => $task->attempts + 1])->save();
-            $this->handler($task->type)->claimed($task);
 
-            return $task->status === OneCAgentTask::SENDING ? $task : null;
+            return DB::transaction(function () use ($types, $agentVersion): ?OneCAgentTask {
+                $this->giveUpStale();
+                $task = OneCAgentTask::query()
+                    ->when($types !== null, fn ($q) => $q->whereIn('type', $types))
+                    ->when(($agentVersion ?? 0) < LabelItemUpdateTaskHandler::MIN_VERSION, fn ($q) => $q->where('type', '!=', LabelItemUpdateTaskHandler::TYPE))
+                    ->when($agentVersion !== null && $agentVersion < 11, fn ($q) => $q->where(fn ($q) => $q
+                        ->where('type', '!=', OrderTaskHandler::TYPE)->orWhereNull('payload->live_supply')->orWhere('payload->live_supply', false)))
+                    ->when($agentVersion !== null && $agentVersion < 19, fn ($q) => $q->where(fn ($q) => $q
+                        ->where('type', '!=', OrderSupplyTaskHandler::TYPE)->orWhereNull('payload->diagnose_posting')->orWhere('payload->diagnose_posting', false)))
+                    ->where(fn ($q) => $q->where('status', OneCAgentTask::QUEUED)
+                        ->orWhere(fn ($q) => $q->where('status', OneCAgentTask::SENDING)->where('picked_at', '<', now()->subMinutes(self::STALE_MINUTES))))
+                    // MySQL extracts JSON true as a JSON boolean; SQLite extracts it as integer 1.
+                    ->orderByRaw("CASE WHEN type = 'doc_status' AND CAST(JSON_EXTRACT(payload, '$.interactive') AS CHAR) IN ('true', '1') THEN 0
+                        WHEN type IN ('onec_order', 'onec_supplier_order', 'onec_item') THEN 1 ELSE 2 END")
+                    ->orderBy('id')->lockForUpdate()->first();
+                if (! $task) {
+                    return null;
+                }
+                $task->forceFill(['status' => OneCAgentTask::SENDING, 'picked_at' => now(), 'attempts' => $task->attempts + 1])->save();
+                $this->handler($task->type)->claimed($task);
+
+                return $task->status === OneCAgentTask::SENDING ? $task : null;
+            });
         });
 
         return $task;

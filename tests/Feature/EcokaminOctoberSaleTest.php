@@ -107,7 +107,7 @@ class EcokaminOctoberSaleTest extends TestCase
             ->assertDontSee('eco-promo-slide__product', false)
             ->assertSee('/akcii/ecokamin-skidki#topki', false)
             ->assertSee('/akcii/ecokamin-skidki#kaminy', false)
-            ->assertSee('Акция ЭкоКамин — скидки до 20%');
+            ->assertDontSee('Акция ЭкоКамин — скидки до', false);
         $this->get('/kaminy')->assertOk()->assertSee('eco-promo-slide__product', false)->assertSee('Рио КР206');
         $topki = Category::query()->create(['slug' => 'topki', 'name' => 'Топки', 'parent_id' => $category->id, 'is_active' => true]);
         $delta800->forceFill(['category_id' => $topki->id])->save();

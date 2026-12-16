@@ -5,6 +5,7 @@ namespace App\Http\Controllers;
 use App\Models\OneCAgentTask;
 use App\Models\OneCAgentToken;
 use App\Models\OneCPriceBatch;
+use App\Services\Integrations\OneCBridge\AgentUpgrade;
 use App\Services\Integrations\OneCBridge\ItemTaskHandler;
 use App\Services\Integrations\OneCBridge\ODataReadTaskHandler;
 use App\Services\Integrations\OneCBridge\OneCAgentTasks;
@@ -34,6 +35,23 @@ class OneCAgentController extends Controller
     {
         return $this->authorized($request) ? response()->json(['ok' => true, 'time' => now()->toIso8601String()])
             : $this->denied();
+    }
+
+    public function upgrade(Request $request): Response|JsonResponse
+    {
+        // Unlike ping/next this helper does not claim that a new agent version is already running.
+        $token = OneCAgentToken::findActive($request->bearerToken());
+        if (! $token) {
+            return $this->denied();
+        }
+        $v = $request->validate(['nonce' => 'required|uuid', 'action' => 'required|in:drain,status,resume']);
+        try {
+            $s = app(AgentUpgrade::class)->state($token, $v['nonce'], $v['action']);
+
+            return $this->text(implode('|', [$s['state'], $s['nonce'], $s['sending'], $s['ttl']])."\n");
+        } catch (DomainException $e) {
+            return response()->json(['error' => $e->getMessage()], 409);
+        }
     }
 
     /** The next task: «task|id|type», the lines of its kind, «end»; «none» when the queue is empty. */

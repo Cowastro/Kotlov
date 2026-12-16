@@ -47,6 +47,11 @@ class HttpCapacity
     {
         $path = parse_url($server['REQUEST_URI'] ?? '/', PHP_URL_PATH) ?: '/';
         $host = strtolower(explode(':', $server['HTTP_HOST'] ?? '')[0]);
+        // An upgrader is a second client: the listener's long poll holds the single agent slot.
+        // Share the existing bounded integration pool; never exempt control or raise the DB ceiling.
+        if ($path === '/1c/agent/upgrade') {
+            return 'integration';
+        }
         if (preg_match('~^/1c/agent(?:/|$)~', $path)) {
             return 'agent';
         }
