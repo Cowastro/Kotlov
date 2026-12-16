@@ -17,6 +17,7 @@ use App\Models\User;
 use App\Services\Integrations\OneCBridge\ODataReadTaskHandler;
 use App\Services\ProductLabels\LabelBarcode;
 use App\Services\ProductLabels\LabelDocument;
+use App\Services\ProductLabels\LabelMarking;
 use App\Services\ProductLabels\LabelOneCRead;
 use App\Services\ProductLabels\LabelOneCSchema;
 use App\Services\ProductLabels\LabelPdf;
@@ -368,11 +369,16 @@ class ProductLabelsTest extends TestCase
         $text = implode(' ', $p['rows'][0]['text']);
         $this->assertSame(1, substr_count($text, 'СанБизнесГруп'));
         $this->assertSame(1, substr_count($text, 'Россия'));
-        $this->assertSame(1, substr_count($text, 'По тестовому паспорту'));
+        $this->assertStringNotContainsString('По тестовому паспорту', $text);
+        $this->assertStringContainsString('ИНН DEMO-INN', $text);
+        $this->assertStringContainsString('УНП DEMO-UNP', $text);
+        $this->assertStringContainsString('Гарантия: 12 месяцев', $text);
         $this->assertSame(1, substr_count($text, 'D150'));
         $this->assertStringContainsString('Гарантия', $text);
-        $this->assertStringContainsString('Срок службы', $text);
-        $this->assertStringContainsString('Утилизация', $text);
+        $this->assertStringNotContainsString('Срок службы', $text);
+        $this->assertStringNotContainsString('Утилизация', $text);
+        $this->assertStringNotContainsString('Стандарт:', $text);
+        $this->assertStringNotContainsString('Применение и безопасность', $text);
         $this->assertStringNotContainsString('EAC', $text);
     }
 
@@ -406,5 +412,36 @@ class ProductLabelsTest extends TestCase
         $this->doc($data);
         $this->get(route('product-labels.pdf', $b))->assertStatus(409);
         $this->assertDatabaseCount('orders', 0);
+    }
+
+    public function test_compact_warranty_and_tax_ids_are_only_confirmed_onec_values(): void
+    {
+        $line = $this->fixture()['lines'][0];
+        $line['marking']['fields']['warranty'] = '';
+        $r = app(LabelMarking::class)->resolve($line);
+        $this->assertContains('Не заполнено: Гарантия.', $r['errors']);
+        $this->assertStringNotContainsString('12 месяцев', implode(' ', $r['print']));
+        $line['marking']['fields']['warranty'] = '24 месяца';
+        $line['marking']['fields']['manufacturer_tax_id'] = '0012345678';
+        $r = app(LabelMarking::class)->resolve($line);
+        $this->assertStringContainsString('Гарантия: 24 месяца', implode(' ', $r['print']));
+        $this->assertStringContainsString('ИНН 0012345678', implode(' ', $r['print']));
+        $this->assertSame('Тестовый паспорт', $r['fields']['standard']);
+        $this->assertStringNotContainsString('Стандарт:', implode(' ', $r['print']));
+    }
+
+    public function test_compact_full_requisites_still_do_not_fit_small_label_at_300_or_600_dpi(): void
+    {
+        $l = $this->fixture()['lines'][0];
+        $l['marking']['lines'] = app(LabelMarking::class)->resolve($l)['print'];
+        foreach ([300, 600] as $dpi) {
+            $b = app(LabelBarcode::class)->layout($l['barcode']['code'], 'EAN13', $dpi, '40x42');
+            try {
+                app(LabelPdf::class)->textLines($l, '40x42', $b);
+                $this->fail('Full requisites must not be clipped or overlap the barcode.');
+            } catch (DomainException $e) {
+                $this->assertStringContainsString('70 × 100', $e->getMessage());
+            }
+        }
     }
 }

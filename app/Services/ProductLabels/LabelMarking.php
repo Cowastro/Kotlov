@@ -5,13 +5,14 @@ namespace App\Services\ProductLabels;
 final class LabelMarking
 {
     public const FIELDS = [
+        'manufacturer_tax_id' => 'ИНН изготовителя', 'importer_tax_id' => 'УНП импортёра',
         'manufacturer' => 'Изготовитель', 'manufacturer_address' => 'Адрес изготовителя', 'country' => 'Страна производства',
         'importer' => 'Импортёр', 'importer_address' => 'Адрес импортёра', 'importer_contacts' => 'Контакты импортёра',
         'purpose' => 'Назначение', 'standard' => 'Нормативный документ / обозначение', 'instructions' => 'Применение и безопасность',
         'service_life' => 'Срок службы', 'warranty' => 'Гарантия', 'manufactured_at' => 'Дата изготовления / партия',
         'storage' => 'Хранение', 'disposal' => 'Утилизация', 'conformity' => 'Подтверждение соответствия', 'notice' => 'Дополнительные сведения'];
 
-    public const REQUIRED = ['manufacturer', 'manufacturer_address', 'country', 'importer', 'importer_address', 'importer_contacts', 'purpose', 'standard', 'instructions'];
+    public const REQUIRED = ['manufacturer', 'manufacturer_address', 'country', 'importer', 'importer_address', 'importer_contacts', 'purpose', 'manufacturer_tax_id', 'importer_tax_id', 'warranty'];
 
     public function resolve(array $line): array
     {
@@ -40,28 +41,26 @@ final class LabelMarking
             return implode(', ', array_values(array_filter(array_map(fn ($k) => $fields[$k], $keys), fn ($v) => $v !== '')));
         };
         $maker = $group(['manufacturer', 'country', 'manufacturer_address']);
+        if ($fields['manufacturer_tax_id'] !== '') {
+            $maker .= ', ИНН '.$fields['manufacturer_tax_id'];
+        }
         if ($maker !== '') {
             $print[] = 'Изготовитель: '.$maker;
         }
         $importer = $group(['importer', 'importer_address', 'importer_contacts']);
+        if ($fields['importer_tax_id'] !== '') {
+            $importer .= ', УНП '.$fields['importer_tax_id'];
+        }
         if ($importer !== '') {
             $print[] = 'Импортёр: '.$importer;
         }
-        foreach (['purpose' => 'Назначение', 'standard' => 'Стандарт', 'manufactured_at' => 'Дата / партия', 'conformity' => 'Соответствие', 'notice' => 'Примечание'] as $k => $label) {
+        foreach (['purpose' => 'Назначение', 'warranty' => 'Гарантия'] as $k => $label) {
             if ($fields[$k] !== '') {
                 $print[] = $label.': '.$fields[$k];
             }
         }
-        // Share an identical value only; distinct warranty, lifetime and instructions remain distinct facts.
-        $byValue = [];
-        foreach (['instructions' => 'Применение и безопасность', 'service_life' => 'Срок службы', 'warranty' => 'Гарантия', 'storage' => 'Хранение', 'disposal' => 'Утилизация'] as $k => $label) {
-            if ($fields[$k] !== '') {
-                $byValue[$fields[$k]][] = $label;
-            }
-        }
-        foreach ($byValue as $value => $labels) {
-            $print[] = implode(', ', $labels).': '.$value;
-        }
+        // Other confirmed nomenclature fields remain available in the review/source,
+        // but are not repeated on this compact supplementary product label.
 
         return ['fields' => $fields, 'sources' => $sources, 'print' => $print, 'errors' => $errors, 'confirmed' => (($m['confirmed'] ?? false) === true && ! empty($m['document']))];
     }

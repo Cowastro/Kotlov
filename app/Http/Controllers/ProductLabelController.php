@@ -151,7 +151,7 @@ class ProductLabelController extends Controller
 
     public function updateItem(Request $r, ProductLabelDocument $document)
     {
-        $v = $r->validate(['item_key' => 'required|uuid', 'fingerprint' => 'required|string|size:64', 'values' => 'required|array|max:16', 'values.*' => 'nullable|string|max:500', 'proofs' => 'required|array|max:16', 'proofs.*' => 'nullable|string|max:250', 'nonce' => 'required|uuid', 'reviewed' => 'accepted']);
+        $v = $r->validate(['item_key' => 'required|uuid', 'fingerprint' => 'required|string|size:64', 'values' => 'required|array|max:18', 'values.*' => 'nullable|string|max:500', 'proofs' => 'required|array|max:18', 'proofs.*' => 'nullable|string|max:250', 'nonce' => 'required|uuid', 'reviewed' => 'accepted']);
         try {
             $task = app(LabelSync::class)->propose($document, $v['item_key'], $v['values'], $v['proofs'], $v['fingerprint'], true, $v['nonce']);
 

@@ -43,10 +43,12 @@
           "standard": "Тестовый паспорт",
           "instructions": "По тестовому паспорту",
           "service_life": "По тестовому паспорту",
-          "warranty": "По тестовому паспорту",
+          "warranty": "12 месяцев",
           "storage": "По тестовому паспорту",
           "disposal": "По тестовому паспорту",
-          "notice": "ДЕМО. РЕКВИЗИТЫ УСЛОВНЫЕ. НЕ ДЛЯ ТОВАРА."
+          "notice": "ДЕМО. РЕКВИЗИТЫ УСЛОВНЫЕ. НЕ ДЛЯ ТОВАРА.",
+          "manufacturer_tax_id": "DEMO-INN",
+          "importer_tax_id": "DEMO-UNP"
         },
         "origin": "onec_nomenclature",
         "item_key": "bbbbbbbb-0000-0000-0000-000000000001",
@@ -89,10 +91,12 @@
           "standard": "Тестовый паспорт",
           "instructions": "По тестовому паспорту",
           "service_life": "По тестовому паспорту",
-          "warranty": "По тестовому паспорту",
+          "warranty": "12 месяцев",
           "storage": "По тестовому паспорту",
           "disposal": "По тестовому паспорту",
-          "notice": "ДЕМО. РЕКВИЗИТЫ УСЛОВНЫЕ. НЕ ДЛЯ ТОВАРА."
+          "notice": "ДЕМО. РЕКВИЗИТЫ УСЛОВНЫЕ. НЕ ДЛЯ ТОВАРА.",
+          "manufacturer_tax_id": "DEMO-INN",
+          "importer_tax_id": "DEMO-UNP"
         },
         "origin": "onec_nomenclature",
         "item_key": "bbbbbbbb-0000-0000-0000-000000000002",

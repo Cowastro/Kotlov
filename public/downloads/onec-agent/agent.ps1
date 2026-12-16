@@ -181,9 +181,9 @@ function Read-LabelItem([string]$key) {
 }
 
 function Check-LabelChanges($item, $changes, [bool]$apply) {
-    $allowed = @('manufacturer','manufacturer_address','country','importer','importer_address','importer_contacts','purpose','standard','instructions','service_life','warranty','manufactured_at','storage','disposal','conformity','notice')
+    $allowed = @('manufacturer_tax_id','importer_tax_id','manufacturer','manufacturer_address','country','importer','importer_address','importer_contacts','purpose','standard','instructions','service_life','warranty','manufactured_at','storage','disposal','conformity','notice')
     $seen = @{}; $different = 0
-    if (@($changes).Count -lt 1 -or @($changes).Count -gt 16) { throw 'Некорректный комплект изменений реквизитов' }
+    if (@($changes).Count -lt 1 -or @($changes).Count -gt 18) { throw 'Некорректный комплект изменений реквизитов' }
     foreach ($c in $changes) {
         foreach ($k in $c.Keys) { if (@('property_key','column','field','value','kind','target','entity') -notcontains $k) { throw 'Лишнее поле в контракте реквизитов' } }
         if ($c['kind'] -eq 'reference') {
