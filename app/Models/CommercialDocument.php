@@ -80,7 +80,7 @@ class CommercialDocument extends Model
         'vat_rate', 'payment_terms', 'delivery_terms', 'notes', 'seller_snapshot', 'sent_at', 'accepted_at', 'closed_at',
         'last_contacted_at', 'next_follow_up_at', 'follow_up_note', 'contact_history',
         'last_control_notified_at', 'allow_unconfirmed_purchase_price', 'retail_quick',
-        'calculation_method', 'net_total', 'vat_total',
+        'calculation_method', 'net_total', 'vat_total', 'source_order_id',
     ];
 
     protected $casts = [

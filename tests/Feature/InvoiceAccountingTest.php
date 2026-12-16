@@ -337,6 +337,8 @@ class InvoiceAccountingTest extends TestCase
         $profile = $this->profile();
         $order = Order::create(['commercial_document_id' => $invoice->id, 'number' => 'TEST-DUP', 'status' => 'new',
             'customer_name' => 'Тест', 'customer_phone' => '+375290000000', 'subtotal' => 2632.20, 'total' => 2632.20]);
+        $invoice->update(['source_order_id' => $order->id]);
+        $order->update(['commercial_document_id' => null]);
         app(OneCInvoiceExport::class)->enqueue($invoice, $profile->id, $user);
         $problems = app(OneCOrderExport::class)->problems($order, $profile, []);
         $this->assertNotEmpty(array_filter($problems, fn ($problem) => str_contains($problem, 'Второй заказ не создаётся')));

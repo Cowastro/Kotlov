@@ -91,6 +91,7 @@ final class CreateCommercialDocumentFromOrderAction
 
         return [
             'type' => $type,
+            'source_order_id' => $order->id,
             'crm_counterparty_id' => $order->crm_counterparty_id,
             'crm_contact_id' => $order->crm_contact_id,
             'client_company' => $order->company_name,

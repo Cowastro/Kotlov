@@ -111,6 +111,7 @@ class CommercialDocumentResource extends Resource
                 ->columnSpanFull()
                 ->schema([
                     Hidden::make('crm_mail_thread_id'),
+                    Hidden::make('source_order_id'),
                     Select::make('type')->label('Тип')->options(CommercialDocument::TYPES)->default('quote')->required()->native(false)->live()
                         ->disabled(fn ($livewire): bool => $livewire instanceof CreateCommercialDocument && (bool) $livewire->mailHandoffThreadId),
                     Select::make('status')->label('Статус')->options(CommercialDocument::STATUSES)->default('draft')->required()->native(false),

@@ -351,9 +351,10 @@ class OneCOrderExport
         if ($order->onec_order_guid && ! $order->onec_deleted) {
             $problems[] = 'Заказ уже есть в 1С: '.($order->onec_order_number ?: $order->onec_order_guid);
         }
-        if ($order->commercial_document_id) {
+        if ($order->exists) {
             $invoices = CommercialDocument::query()->where('type', 'invoice')
-                ->where(fn ($query) => $query->whereKey($order->commercial_document_id)->orWhere('source_document_id', $order->commercial_document_id))->get();
+                ->where(fn ($query) => $query->where('source_order_id', $order->id)
+                    ->when($order->commercial_document_id, fn ($query) => $query->orWhereKey($order->commercial_document_id)->orWhere('source_document_id', $order->commercial_document_id)))->get();
             foreach ($invoices as $invoice) {
                 if ($invoice->onec_invoice_guid || OneCAgentTask::query()->whereMorphedTo('subject', $invoice)->where('type', OrderTaskHandler::TYPE)->exists()) {
                     $problems[] = 'Счёт '.$invoice->number.' уже передан в 1С. Второй заказ не создаётся.';

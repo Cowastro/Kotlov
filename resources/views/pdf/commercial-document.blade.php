@@ -119,7 +119,7 @@
             <td class="number">{{ number_format((float)($accounting ? $item->net_unit_price : $item->unit_price), 2, ',', ' ') }}</td>
             @if($accounting)
                 <td class="number">{{ number_format((float)$item->net_total, 2, ',', ' ') }}</td>
-                <td class="number">{{ number_format((float)$item->vat_rate, 0) }}</td>
+                <td class="number">{{ rtrim(rtrim(number_format((float)$item->vat_rate, 2, ',', ' '), '0'), ',') }}</td>
                 <td class="number">{{ number_format((float)$item->vat_amount, 2, ',', ' ') }}</td>
             @endif
             <td class="number"><strong>{{ number_format((float)$item->line_total, 2, ',', ' ') }}</strong></td>

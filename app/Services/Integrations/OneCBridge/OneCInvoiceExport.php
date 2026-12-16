@@ -14,6 +14,7 @@ use App\Models\User;
 use App\Services\CommercialDocuments\InvoiceCalculator;
 use Brick\Math\BigDecimal;
 use DomainException;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Facades\DB;
 
 /** Invoice accounting adapter for the verified UT customer-order endpoint, never a stock/posting action. */
@@ -32,7 +33,7 @@ final class OneCInvoiceExport
         if ($document->onec_invoice_guid) {
             throw new DomainException('Этот счёт уже выгружен в 1С: '.$document->onec_invoice_number);
         }
-        $linkedOrders = Order::query()->whereIn('commercial_document_id', array_filter([$document->id, $document->source_document_id]))->get();
+        $linkedOrders = $this->linkedOrders($document)->get();
         foreach ($linkedOrders as $linkedOrder) {
             if ($linkedOrder->onec_order_guid || OneCAgentTask::query()->whereMorphedTo('subject', $linkedOrder)->where('type', OrderTaskHandler::TYPE)->exists()) {
                 throw new DomainException('Исходный заказ уже передан в 1С: '.($linkedOrder->onec_order_number ?: $linkedOrder->number).'. Второй документ не создаётся.');
@@ -206,7 +207,7 @@ final class OneCInvoiceExport
     {
         return DB::transaction(function () use ($document, $profileId, $actor, $contractKey): OneCAgentTask {
             $document = CommercialDocument::lockForUpdate()->findOrFail($document->id);
-            Order::query()->whereIn('commercial_document_id', array_filter([$document->id, $document->source_document_id]))->lockForUpdate()->get();
+            $this->linkedOrders($document)->lockForUpdate()->get();
             // A failed/cancelled send may have reached 1C: retry the same frozen task, never prepare another body.
             if (OneCAgentTask::query()->whereMorphedTo('subject', $document)->where('type', OrderTaskHandler::TYPE)->exists()) {
                 throw new DomainException('Выгрузка уже создана. Проверьте или повторите её в «Мост 1С»; второй счёт не отправляется.');
@@ -224,6 +225,13 @@ final class OneCInvoiceExport
     public static function clientNumber(CommercialDocument $document): string
     {
         return 'kotlov-invoice-'.$document->id;
+    }
+
+    private function linkedOrders(CommercialDocument $document): Builder
+    {
+        return Order::query()->where(fn ($query) => $query
+            ->whereIn('commercial_document_id', array_filter([$document->id, $document->source_document_id]))
+            ->when($document->source_order_id, fn ($query) => $query->orWhereKey($document->source_order_id)));
     }
 
     private function unit(string $unit): string
