@@ -301,9 +301,18 @@ class ProductController extends Controller
             '@context' => 'https://schema.org',
             '@type' => 'Product',
             'name' => $nameFull,
-            'sku' => $product->sku ?? $product->id,
             'url' => $canonical,
         ];
+
+        // Optional Merchant listings identifier: preserve valid SKUs verbatim.
+        // Google Rich Results Test confirms that 50 characters pass and 51 warn.
+        // Do not truncate identifiers or substitute an unrelated database ID.
+        $schemaSku = $product->sku;
+        if (is_string($schemaSku) && mb_check_encoding($schemaSku, 'UTF-8')
+            && mb_strlen($schemaSku, 'UTF-8') >= 1 && mb_strlen($schemaSku, 'UTF-8') <= 50
+            && preg_match('/[\p{Z}\p{C}]/u', $schemaSku) === 0) {
+            $schema['sku'] = $schemaSku;
+        }
 
         if (filled($product->sku)) {
             $schema['mpn'] = (string) $product->sku;
