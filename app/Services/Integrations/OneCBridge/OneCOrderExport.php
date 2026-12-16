@@ -374,7 +374,7 @@ class OneCOrderExport
         'МаксимальныйКодСтроки', 'АдресДоставкиЗначение', 'АдресДоставкиЗначенияПолей', 'ВремяДоставкиС', 'ВремяДоставкиПо'];
 
     private const MAIN_FIELDS = ['Date', 'Организация_Key', 'Партнер_Key', 'Контрагент_Key', 'Соглашение_Key', 'Договор_Key', 'Склад_Key', 'Валюта_Key',
-        'Подразделение_Key', 'Менеджер_Key', 'Автор_Key', 'НалогообложениеНДС', 'ХозяйственнаяОперация', 'ПорядокРасчетов', 'ЦенаВключаетНДС', 'Статус',
+        'Подразделение_Key', 'Менеджер_Key', 'Автор_Key', 'Автор', 'Автор_Type', 'НалогообложениеНДС', 'ХозяйственнаяОперация', 'ПорядокРасчетов', 'ЦенаВключаетНДС', 'Статус',
         'СпособДоставки', 'ДополнительнаяИнформацияПоДоставке', 'ЖелаемаяДатаОтгрузки', 'ДатаОтгрузки', 'НомерПоДаннымКлиента', 'Комментарий',
         'СуммаДокумента', 'Товары'];
 
@@ -389,7 +389,7 @@ class OneCOrderExport
         $has = fn (string $key): bool => in_array($key, (array) ($meta['keys'] ?? []), true);
         $now = now('Europe/Minsk')->format('Y-m-d\TH:i:s');
         // A scheme made before these fields were left out of samples: payment id and reserve designation belong to the sample order.
-        $doc = collect($profile->header)->except(['ИдентификаторПлатежа', 'МаксимальныйКодСтроки', 'Назначение_Key', 'Автор_Key'])->all();
+        $doc = collect($profile->header)->except(['ИдентификаторПлатежа', 'МаксимальныйКодСтроки', 'Назначение_Key', 'Автор_Key', 'Автор', 'Автор_Type'])->all();
         foreach (array_keys(OneCOrderProfiles::FIELDS) as $field) {
             if (array_key_exists($field, $form['h'] ?? []) || array_key_exists($field, $doc)) {
                 $doc[$field] = ($form['h'][$field] ?? null) ?: OneCReferences::ZERO;
@@ -505,7 +505,14 @@ class OneCOrderExport
         }
 
         if (filled($form['author_key'] ?? null)) {
-            $doc['Автор_Key'] = $form['author_key'];
+            // Some 1C configurations expose a composite reference (Автор + Автор_Type), not Автор_Key.
+            // Sending an unknown Автор_Key silently left the sample document's former employee as author.
+            if ($has('Автор') && $has('Автор_Type')) {
+                $doc['Автор'] = $form['author_key'];
+                $doc['Автор_Type'] = 'StandardODATA.Catalog_Пользователи';
+            } else {
+                $doc['Автор_Key'] = $form['author_key'];
+            }
         }
         $body = self::simplify($doc, $variant);
         // The sending terminal is the driver's actual destination, including on a simplified retry.
