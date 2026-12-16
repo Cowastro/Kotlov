@@ -44,11 +44,44 @@ class SupplierReservationDesk
 
         $requests->selectRaw("id, 'request' as kind, supplier_id, created_by as manager_id, updated_at as sort_at,
             CASE status WHEN 'draft' THEN 'draft' WHEN 'sent' THEN 'waiting' WHEN 'acknowledged' THEN 'confirmed'
-            WHEN 'rejected' THEN 'rejected' WHEN 'fulfilled' THEN 'fulfilled' ELSE 'cancelled' END as state");
+            WHEN 'rejected' THEN 'rejected' WHEN 'fulfilled' THEN 'fulfilled' WHEN 'closed' THEN 'closed' ELSE 'cancelled' END as state");
         $products->selectRaw("id, 'product' as kind, supplier_id, assigned_user_id as manager_id, updated_at as sort_at,
             CASE WHEN status = 'draft' THEN 'draft' WHEN status IN ('closed','spam') THEN 'closed' ELSE 'waiting' END as state");
 
         return DB::query()->fromSub($requests->toBase()->unionAll($products->toBase()), 'reserves');
+    }
+
+    /** Close only the CRM record; do not send a cancellation or change supplier stock. */
+    public function close(string $kind, int $id, User $user): void
+    {
+        abort_unless(in_array($kind, ['request', 'product'], true), 404);
+        DB::transaction(function () use ($kind, $id, $user): void {
+            $entry = $this->query($user)->where('kind', $kind)->where('id', $id)->first();
+            abort_unless($entry, 404);
+            if (! in_array($entry->state, ['draft', 'waiting', 'confirmed', 'rejected'], true)) {
+                return;
+            }
+            if ($kind === 'request') {
+                $request = app(SupplierOrderRequestWorkflow::class)->close(SupplierOrderRequest::findOrFail($id), $user);
+                if ($request->status !== 'closed') {
+                    return;
+                }
+                $threads = CrmMailThread::query()->visibleTo($user)->where('supplier_order_request_id', $request->id);
+            } else {
+                $threads = CrmMailThread::query()->visibleTo($user)->whereKey($id);
+            }
+            foreach ($threads->lockForUpdate()->get() as $thread) {
+                if (in_array($thread->status, ['closed', 'spam'], true)) {
+                    continue;
+                }
+                $thread->update([
+                    'status' => 'closed', 'handled_at' => now(),
+                    'next_follow_up_at' => null, 'follow_up_note' => null,
+                    'manager_note' => trim(($thread->manager_note ? $thread->manager_note."\n" : '').
+                        'Резерв закрыт в CRM: '.$user->name),
+                ]);
+            }
+        });
     }
 
     public function rows(Collection $index, User $user): Collection
@@ -80,7 +113,9 @@ class SupplierReservationDesk
             return [
                 'key' => $entry->kind.'-'.$entry->id, 'number' => $request?->number ?? 'Резерв товара №'.$entry->id,
                 'supplier' => $request?->supplier?->name ?? $request?->supplier_name ?? $thread?->supplier?->name ?? 'Поставщик не указан',
-                'state' => $entry->state, 'label' => self::STATES[$entry->state],
+                'state' => $entry->state, 'label' => $request && $entry->state === 'closed' ? 'Закрыт' : self::STATES[$entry->state],
+                'kind' => $entry->kind, 'id' => $entry->id,
+                'can_close' => in_array($entry->state, ['draft', 'waiting', 'confirmed', 'rejected'], true),
                 'request_id' => $request?->id,
                 'can_respond' => (bool) $request?->awaitsReply(),
                 'color' => match ($entry->state) {
