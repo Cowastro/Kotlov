@@ -1,12 +1,6 @@
 <x-filament-panels::page>
-<style>.labels-box{padding:18px;border:1px solid #9995;border-radius:12px;margin-bottom:16px}.labels-box input,.labels-box select{color:#111;background:#fff;padding:8px;border:1px solid #aaa;border-radius:6px;max-width:100%}.labels-box button,.labels-link{display:inline-block;background:#df4145;color:#fff;padding:9px 14px;border:0;border-radius:8px;cursor:pointer;margin:4px}.labels-grid{display:flex;flex-wrap:wrap;gap:12px;align-items:end}.labels-alert{padding:12px;border-left:3px solid #df4145;margin:8px 0}.label-line{padding:14px 0;border-bottom:1px solid #9994}.label-id{font-size:11px;overflow-wrap:anywhere;opacity:.7}.labels-box label{display:block}.label-preview{background:white;color:black;border:1px dashed #aaa;position:relative;flex-shrink:0;box-sizing:border-box}.label-preview .txt{position:absolute;top:1.5mm;left:1.5mm;white-space:nowrap;line-height:1.14}.label-preview .digits{position:absolute;bottom:1mm;width:100%;text-align:center;font-size:7pt}.labels-scroll{overflow:auto}</style>
-<div class="labels-box"><strong>Данные этикетки — из номенклатуры 1С</strong><p>Изготовитель, страна, импортёр и прочие реквизиты не вводятся отдельной базой в KOTLOV. Если сведений нет, укажите подтверждённые значения и источник ниже: мост заполнит только пустые поля существующей карточки 1С и перечитает её. Если поле ещё не заведено в 1С, сначала настройте реквизит там. После обратного чтения обновите предпросмотр. Автоматической подстановки по названию нет.</p><details><summary>Соответствие полей номенклатуры 1С (только GUID, без отдельной базы реквизитов)</summary><p>Значения берутся из карточки 1С. Для дополнительных строковых реквизитов указываются точные GUID существующих свойств и колонка. Производитель, страна и явно подтверждённая роль импортёра могут ссылаться на существующий справочник. Схема 1С не меняется.</p>
-@if(auth()->user()->isAdmin())
-<form method="post" action="{{route('product-labels.field-map')}}">@csrf<label>Карта полей JSON<textarea name="mapping" rows="8" style="width:100%;color:#111">{{json_encode(app(\App\Services\ProductLabels\LabelOneCFields::class)->mapping(),JSON_PRETTY_PRINT|JSON_UNESCAPED_UNICODE)}}</textarea></label><label><input type="checkbox" name="reviewed" value="1" required> Проверил GUID, типы реквизитов и роли ссылок в 1С</label><button>Сохранить карту полей 1С</button></form>
-@else
-<p>Карту полей настраивает администратор по фактической схеме 1С.</p>
-@endif
-</details></div>
+<style>.labels-box{padding:18px;border:1px solid #9995;border-radius:12px;margin-bottom:16px}.labels-box input,.labels-box select{color:#111;background:#fff;padding:8px;border:1px solid #aaa;border-radius:6px;max-width:100%}.labels-box button,.labels-link{display:inline-block;background:#f4f4f5;color:#27272a;padding:9px 14px;border:0;border-radius:8px;cursor:pointer;margin:4px}.labels-grid{display:flex;flex-wrap:wrap;gap:12px;align-items:end}.labels-alert{padding:12px;border-left:3px solid #df4145;margin:8px 0}.label-line{padding:14px 0;border-bottom:1px solid #9994}.label-id{font-size:11px;overflow-wrap:anywhere;opacity:.7}.labels-box label{display:block}.labels-search label>select{display:block;margin-top:5px}.label-preview{background:white;color:black;border:1px dashed #aaa;position:relative;flex-shrink:0;box-sizing:border-box}.label-preview .txt{position:absolute;top:1.5mm;left:1.5mm;white-space:nowrap;line-height:1.14}.label-preview .digits{position:absolute;bottom:1mm;width:100%;text-align:center;font-size:7pt}.labels-scroll{overflow:auto}.labels-intro{display:flex;gap:14px;align-items:flex-start;margin-bottom:12px}.labels-intro h2,.labels-box h2{font-size:18px;font-weight:650;margin-bottom:6px}.labels-intro p,.labels-muted{color:#71717a;font-size:14px}.labels-icon{display:grid;place-items:center;width:42px;height:42px;border-radius:12px;background:#df414512;color:#df4145;font-size:25px}.labels-steps{font-size:12px;color:#71717a;margin-top:8px}.labels-steps span{margin:0 10px}.labels-box .labels-primary{background:#df4145;color:white}.labels-number{flex:1;min-width:190px;max-width:440px}.labels-number input{display:block;width:100%;margin-top:5px}.labels-filters{flex-basis:100%}.labels-box summary{cursor:pointer;font-size:14px}.labels-filters .labels-grid{margin-top:12px}.labels-result{display:flex;justify-content:space-between;align-items:center;gap:12px;border-top:1px solid #9993;padding:14px 0}.labels-result p{font-size:13px;color:#71717a;margin-top:3px}.labels-results{margin-top:14px}.labels-diagnostics>.labels-box{margin-top:14px}.dark .labels-box button,.dark .labels-link{background:#3f3f46;color:#fafafa}.dark .labels-box .labels-primary{background:#df4145}.labels-box input[type=checkbox]{width:auto}@media(max-width:600px){.labels-result{align-items:flex-start;flex-direction:column}.labels-number{max-width:none}.labels-search .labels-grid>button{margin:0;min-height:40px}.labels-steps span{margin:0 4px}}</style>
+<div class="labels-intro"><span class="labels-icon" aria-hidden="true"><x-heroicon-o-printer style="width:24px;height:24px" /></span><div><h2>Товарные этикетки из 1С</h2><p>Найдите документ, проверьте позиции и подготовьте PDF для печати.</p><div class="labels-steps">1. Номер документа <span>→</span> 2. Предпросмотр <span>→</span> 3. PDF</div></div></div>
 <p>Один PDF на комплект, одна этикетка на каждую штуку. Масштаб печати 100%, без «Вписать». Заказы, цены, остатки и статусы не изменяются. Выдача PDF не означает физическую печать.</p>
 @if($order)<div class="labels-box">Заказ CRM: <a href="{{ \App\Filament\Resources\Orders\OrderResource::getUrl('view',['record'=>$order->id]) }}">{{ $order->number }}</a> · 1С {{ $order->onec_order_number ?: ($order->onec_order_guid ?: 'не связан') }}.</div>
 @endif
@@ -16,22 +10,30 @@
 @endif
 @if($error)<div class="labels-alert">{{ $error }}</div>
 @endif
-<div class="labels-box"><h2>Найти заказ в сохранённом срезе 1С</h2><form method="get" class="labels-grid">
-@if($order)<input type="hidden" name="order" value="{{$order->id}}">
+<div class="labels-box labels-search"><h2>Найти документ</h2>
+<form method="post" action="{{route('product-labels.lookup')}}" class="labels-grid">@csrf
+<label>Документ<select name="document_type"><option value="shipment" @selected($documentType==='shipment')>Из реализации</option><option value="order" @selected($documentType==='order')>Из заказа</option></select></label>
+@if($order)<input type="hidden" name="order" value="{{$order->id}}">@endif
+<label class="labels-number">Номер документа<input name="number" value="{{$number}}" maxlength="40" placeholder="Например, 2186" required autocomplete="off"></label>
+<button class="labels-primary">Найти</button>
+<details class="labels-filters"><summary>Дата и организация</summary><div class="labels-grid">
+<label>С даты<input type="date" name="from" value="{{request('from')}}"></label><label>По дату<input type="date" name="to" value="{{request('to')}}"></label>
+<label>Организация<select name="organization"><option value="">Все доступные</option>@foreach($organizations as $o)<option value="{{$o->ref_key}}" @selected(request('organization')===$o->ref_key)>{{$o->description}}</option>@endforeach</select></label>
+</div></details></form>
+<p class="labels-muted">Введите номер, например 2186. По умолчанию поиск за текущий год. Если совпадений несколько, выберите документ по дате и организации.</p>
+</div>
+<details class="labels-box labels-diagnostics"><summary>Диагностика и настройки обмена</summary>
+<div class="labels-box"><strong>Данные этикетки — из номенклатуры 1С</strong><p>Изготовитель, страна, импортёр и прочие реквизиты не вводятся отдельной базой в KOTLOV. Если сведений нет, укажите подтверждённые значения и источник ниже: мост заполнит только пустые поля существующей карточки 1С и перечитает её. Если поле ещё не заведено в 1С, сначала настройте реквизит там. После обратного чтения обновите предпросмотр. Автоматической подстановки по названию нет.</p><details><summary>Соответствие полей номенклатуры 1С (только GUID, без отдельной базы реквизитов)</summary><p>Значения берутся из карточки 1С. Для дополнительных строковых реквизитов указываются точные GUID существующих свойств и колонка. Производитель, страна и явно подтверждённая роль импортёра могут ссылаться на существующий справочник. Схема 1С не меняется.</p>
+@if(auth()->user()->isAdmin())
+<form method="post" action="{{route('product-labels.field-map')}}">@csrf<label>Карта полей JSON<textarea name="mapping" rows="8" style="width:100%;color:#111">{{json_encode(app(\App\Services\ProductLabels\LabelOneCFields::class)->mapping(),JSON_PRETTY_PRINT|JSON_UNESCAPED_UNICODE)}}</textarea></label><label><input type="checkbox" name="reviewed" value="1" required> Проверил GUID, типы реквизитов и роли ссылок в 1С</label><button>Сохранить карту полей 1С</button></form>
+@else
+<p>Карту полей настраивает администратор по фактической схеме 1С.</p>
 @endif
-<label>Номер<input name="number" value="{{request('number')}}" placeholder="МПУТ-000806"></label><label>С даты<input type="date" name="from" value="{{request('from')}}"></label><label>По дату<input type="date" name="to" value="{{request('to')}}"></label><label>Организация<select name="organization"><option value="">Все доступные</option>
-@foreach($organizations as $o)<option value="{{$o->ref_key}}" @selected(request('organization')===$o->ref_key)>{{$o->description}}</option>
-@endforeach</select></label><button>Найти в срезе</button></form>
-<p>Отсутствие результата в срезе не доказывает отсутствие заказа в 1С.</p>
-@foreach($refs as $ref)<form method="post" action="{{route('product-labels.reference',$ref)}}">@csrf
-@if($order)<input type="hidden" name="order" value="{{$order->id}}">
-@endif<button>Открыть {{$ref->description}} · {{$ref->code}}</button><span>Срез {{$ref->synced_at?->timezone('Europe/Minsk')->format('d.m.Y H:i')}} Минск. Без подтверждённых кодов печать блокируется.</span></form>
-@endforeach
-<details><summary>Прочитать актуальный заказ через мост (без обновления статусов)</summary><form method="post" action="{{route('product-labels.read')}}" class="labels-grid">@csrf<label>Точный номер<input name="number" required value="{{request('number',$order?->onec_order_number)}}"></label><label>С<input type="date" name="from" required value="{{now()->format('Y-m-d')}}"></label><label>По<input type="date" name="to" required value="{{now()->format('Y-m-d')}}"></label><label>Организация<select name="organization" required>
+</details></div>
+<details><summary>Прочитать актуальный заказ через мост (без обновления статусов)</summary><form method="post" action="{{route('product-labels.read')}}" class="labels-grid">@csrf<label>Документ<select name="document_type"><option value="shipment">Из реализации</option><option value="order" selected>Из заказа</option></select></label><label>Точный номер<input name="number" required value="{{request('number',$order?->onec_order_number)}}"></label><label>С<input type="date" name="from" required value="{{now()->format('Y-m-d')}}"></label><label>По<input type="date" name="to" required value="{{now()->format('Y-m-d')}}"></label><label>Организация<select name="organization" required>
 @foreach($organizations as $o)<option value="{{$o->ref_key}}">{{$o->description}}</option>
-@endforeach</select></label><button>Запросить чтение</button></form><p>Только GET Document_ЗаказКлиента. Запрос не создаёт заказ CRM. Доступность чтения подтверждается ответом моста, не этой кнопкой.</p>
-<form method="post" action="{{route('product-labels.metadata')}}">@csrf<button>Проверить поля обмена 1С</button></form></details></div>
-@include('filament.pages.label-card-repair')
+@endforeach</select></label><button>Запросить чтение</button></form><p>Только чтение выбранного документа 1С. Запрос не создаёт заказ CRM. Доступность чтения подтверждается ответом моста, не этой кнопкой.</p>
+<form method="post" action="{{route('product-labels.metadata')}}">@csrf<button>Проверить поля обмена 1С</button></form></details>@include('filament.pages.label-card-repair')
 <details class="labels-box"><summary>Проверить штрихкоды товара напрямую в 1С</summary>
 <p>Читается основной регистр по точному GUID номенклатуры. XLS, поле GTIN и штрихкод базового товара не подставляются. Заказ и комплект этикеток не создаются.</p>
 <form method="post" action="{{route('product-labels.metadata')}}">@csrf<button>Сначала прочитать метаданные 1С</button></form>
@@ -55,7 +57,8 @@
 @endforeach
 <p>Это проверка чтения регистра. Для рабочей печати нужны полный состав заказа, реквизиты и повторное чтение перед PDF.</p></div>
 @endif
-@if($task)<div class="labels-box"><h2>Задача моста №{{$task->id}} · {{$task->statusLabel()}}</h2><p>Обновите страницу после ответа агента. Ошибка: {{$task->error ?: 'нет'}}. Доставка/ошибка — не подтверждение данных.</p>
+</details>
+@if($task)<div class="labels-box"><h2>{{data_get($task->payload,'label_entity')==='Document_РеализацияТоваровУслуг' ? 'Реализация' : 'Документ 1С'}} · {{$task->statusLabel()}}</h2><a class="labels-link" href="{{url()->full()}}">Обновить статус</a><p>Обновите страницу после ответа агента. Ошибка: {{$task->error ?: 'нет'}}. Доставка/ошибка — не подтверждение данных.</p>
 @if(data_get($task->payload,'refresh_task_id'))
 <a class="labels-link" href="{{\App\Filament\Pages\ProductLabels::getUrl(['document'=>$doc?->id,'task'=>$task->payload['refresh_task_id']])}}">Проверить обратное чтение после записи</a>
 @endif
@@ -65,17 +68,21 @@
 @if(data_get($task->payload,'label_document_key'))
 <form method="post" action="{{route('product-labels.consume',$task)}}">@csrf<button>Подготовить из полного ответа 1С</button></form>
 @else
-<form method="post" action="{{route('product-labels.details',$task)}}">@csrf<label>ID документа из ответа 1С<input name="document_key" required></label><label>Номер успешного чтения метаданных<input name="metadata" type="number" required></label><button>Прочитать все данные строк и точные штрихкоды</button></form><p>Поля и реестр выбираются только из полученных метаданных этой 1С. Если их нет в REST, будет показан недостающий контракт. Унаследованные коды не используются.</p>
+@if($readOrders && $labelMetadata)
+@foreach($readOrders as $readOrder)<div class="labels-result"><div><strong>{{$readOrder['Number']}}</strong><p>{{\Carbon\Carbon::parse($readOrder['Date'])->format('d.m.Y')}} · {{$organizations->firstWhere('ref_key',$readOrder['Организация_Key']??'')?->description ?: '1С'}} · {{count($readOrder['Товары']??[])}} строк</p></div><form method="post" action="{{route('product-labels.details',$task)}}">@csrf<input type="hidden" name="document_key" value="{{$readOrder['Ref_Key']}}"><input type="hidden" name="metadata" value="{{$labelMetadata->id}}"><button class="labels-primary">Проверить позиции и штрихкоды</button></form></div>@endforeach
+@elseif(!$readOrders)<p>Ответ 1С не содержит подходящего документа.</p>
+@endif
+<details><summary>Технические параметры чтения</summary><form method="post" action="{{route('product-labels.details',$task)}}">@csrf<label>ID документа из ответа 1С<input name="document_key" required></label><label>Номер успешного чтения метаданных<input name="metadata" type="number" required></label><button>Прочитать все данные строк и точные штрихкоды</button></form><p>Поля и реестр выбираются только из полученных метаданных этой 1С. Если их нет в REST, будет показан недостающий контракт. Унаследованные коды не используются.</p></details>
 @endif
 @endif
 </div>
 @endif
-<div class="labels-box"><h2>Выгрузка этикеток из 1С</h2><p>Если нужные поля ещё не опубликованы в OData: JSON по контракту v1 (пример приложен к PR). Поля строки: ID номенклатуры, характеристики, упаковки; количество штук; название, исполнение, артикул; точный штрихкод с источником; подтверждённая маркировка и документ. XLS «этик.xls» — образец одной этикетки, в нём нет ID заказа и строк, поэтому он не импортирует заказ.</p>
+<details class="labels-box"><summary>Загрузить выгрузку из 1С</summary><p>Если нужные поля ещё не опубликованы в OData: JSON по контракту v1 (пример приложен к PR). Поля строки: ID номенклатуры, характеристики, упаковки; количество штук; название, исполнение, артикул; точный штрихкод с источником; подтверждённая маркировка и документ. XLS «этик.xls» — образец одной этикетки, в нём нет ID заказа и строк, поэтому он не импортирует заказ.</p>
 <form method="post" enctype="multipart/form-data" action="{{route('product-labels.upload')}}">@csrf
 @if($order)<input type="hidden" name="order" value="{{$order->id}}">
 @endif<label>Файл выгрузки<input type="file" name="export" accept=".json,application/json" required></label><label><input type="checkbox" name="reviewed" value="1" required> Проверил источник выгрузки, точное исполнение, упаковку и документ обязательной маркировки</label><button>Загрузить для предпросмотра</button></form>
 @foreach($documents as $d)<a class="labels-link" href="{{\App\Filament\Pages\ProductLabels::getUrl(['document'=>$d->id,'order'=>$order?->id])}}">{{$d->snapshot['number']}} · выгрузка {{\Carbon\Carbon::parse($d->snapshot['exported_at'])->timezone('Europe/Minsk')->format('d.m.Y H:i')}} Минск</a>
-@endforeach</div>
+@endforeach</details>
 @if($batch)
 <div class="labels-box"><h2>Комплект №{{$batch->id}} · {{ ['required'=>'Нужна проверка','waiting'=>'Ожидает чтения 1С','verified'=>(app(\App\Services\ProductLabels\LabelSync::class)->printable($batch) ? 'Подтверждён чтением 1С' : 'Проверка устарела — перечитайте 1С'),'changed'=>'Данные изменились','failed'=>'Проверка не пройдена'][$batch->verification_status] ?? $batch->verification_status }}</h2><p>PDF выдаётся только после повторного успешного чтения 1С. Получение задачи не означает готовность.</p>
 @if(app(\App\Services\ProductLabels\LabelSync::class)->printable($batch))

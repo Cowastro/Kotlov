@@ -16,16 +16,57 @@ use Illuminate\Support\Str;
 /** Raw read only. No sync flag and no DocumentStatusTaskHandler: no statuses/matching/import. */
 final class LabelOneCRead
 {
+    public const ENTITIES = ['order' => 'Document_ЗаказКлиента', 'shipment' => 'Document_РеализацияТоваровУслуг'];
+
+    public function lookup(array $input): OneCAgentTask
+    {
+        app(LabelPreview::class)->authorize();
+        $v = Validator::make($input, ['number' => 'required|string|max:40', 'document_type' => 'required|in:order,shipment', 'from' => 'nullable|date_format:Y-m-d', 'to' => 'nullable|date_format:Y-m-d|after_or_equal:from', 'organization' => 'nullable|uuid'])->validate();
+        $number = trim($v['number']);
+        $short = preg_match('/^[0-9]{1,12}$/D', $number) === 1;
+        $escaped = str_replace("'", "''", $number);
+        $filter = $short ? "endswith(Number,'".$escaped."')" : "Number eq '".$escaped."'";
+        $from = $v['from'] ?? now('Europe/Minsk')->startOfYear()->format('Y-m-d');
+        $to = $v['to'] ?? now('Europe/Minsk')->endOfYear()->format('Y-m-d');
+        if (CarbonImmutable::parse($to)->lt(CarbonImmutable::parse($from)) || CarbonImmutable::parse($from)->diffInDays(CarbonImmutable::parse($to)) > 366) {
+            throw new \DomainException('Уточните даты: поиск ограничен одним годом.');
+        }
+        $filter .= " and Date ge datetime'".$from."T00:00:00' and Date lt datetime'".CarbonImmutable::parse($to)->addDay()->format('Y-m-d')."T00:00:00'";
+        if (! empty($v['organization'])) {
+            $filter .= " and Организация_Key eq guid'".$v['organization']."'";
+        }
+        $metadata = OneCAgentTask::where('created_by', auth()->id())->where('payload->product_labels', true)->whereNotNull('payload->queries->label_metadata')->whereIn('status', array_merge(OneCAgentTask::ACTIVE, [OneCAgentTask::DONE]))->where('created_at', '>=', now()->subHour())->latest('id')->first() ?? $this->metadata();
+
+        return app(OneCAgentTasks::class)->enqueue(ODataReadTaskHandler::TYPE, null, 'Этикетки · поиск '.substr(hash('sha256', json_encode($v)), 0, 16), auth()->user(), ['product_labels' => true, 'label_entity' => self::ENTITIES[$v['document_type']], 'label_lookup_number' => $number, 'metadata_task_id' => $metadata->id, 'queries' => ['label_orders' => ODataReadTaskHandler::path(self::ENTITIES[$v['document_type']], ['$filter' => $filter, '$top' => '51'])]]);
+    }
+
     public function request(array $input): OneCAgentTask
     {
         app(LabelPreview::class)->authorize();
-        $v = Validator::make($input, ['number' => 'required|string|max:40', 'from' => 'required|date_format:Y-m-d', 'to' => 'required|date_format:Y-m-d|after_or_equal:from', 'organization' => 'required|uuid'])->validate();
+        $v = Validator::make($input, ['number' => 'required|string|max:40', 'from' => 'required|date_format:Y-m-d', 'to' => 'required|date_format:Y-m-d|after_or_equal:from', 'organization' => 'required|uuid', 'document_type' => 'nullable|in:order,shipment'])->validate();
         if (CarbonImmutable::parse($v['from'])->diffInDays(CarbonImmutable::parse($v['to'])) > 31) {
             throw new \DomainException('Диапазон чтения — не более 31 дня.');
         }
+        $entity = self::ENTITIES[$v['document_type'] ?? 'order'];
         $filter = "Number eq '".str_replace("'", "''", $v['number'])."' and Date ge datetime'".$v['from']."T00:00:00' and Date lt datetime'".CarbonImmutable::parse($v['to'])->addDay()->format('Y-m-d')."T00:00:00' and Организация_Key eq guid'".$v['organization']."'";
 
-        return app(OneCAgentTasks::class)->enqueue(ODataReadTaskHandler::TYPE, null, 'Этикетки · чтение '.substr(hash('sha256', json_encode($v)), 0, 16), auth()->user(), ['product_labels' => true, 'queries' => ['label_orders' => ODataReadTaskHandler::path('Document_ЗаказКлиента', ['$filter' => $filter, '$top' => '51'])]]);
+        return app(OneCAgentTasks::class)->enqueue(ODataReadTaskHandler::TYPE, null, 'Этикетки · чтение '.substr(hash('sha256', json_encode($v)), 0, 16), auth()->user(), ['product_labels' => true, 'label_entity' => $entity, 'queries' => ['label_orders' => ODataReadTaskHandler::path($entity, ['$filter' => $filter, '$top' => '51'])]]);
+    }
+
+    public static function lookupMatches(string $number, string $candidate): bool
+    {
+        return preg_match('/^[0-9]{1,12}$/D', $number) === 1
+            ? preg_match('/(?:^|-)0*'.preg_quote(ltrim($number, '0') ?: '0', '/').'$/uD', $candidate) === 1
+            : $number === $candidate;
+    }
+
+    public function authorizeRelatedOrders(array $document, ?User $actor = null): void
+    {
+        foreach (array_merge([$document], $document['Товары'] ?? []) as $row) {
+            if (($row['ЗаказКлиента_Type'] ?? null) === 'StandardODATA.Document_ЗаказКлиента' && Str::isUuid($row['ЗаказКлиента'] ?? '') && $row['ЗаказКлиента'] !== OneCReferences::ZERO) {
+                app(LabelPreview::class)->authorizeDocumentKey($row['ЗаказКлиента'], $actor);
+            }
+        }
     }
 
     public function metadata(): OneCAgentTask
@@ -49,6 +90,10 @@ final class LabelOneCRead
             $lines[] = ['line_key' => (string) ($i + 1), 'item_key' => $r['key'], 'characteristic_key' => $r['characteristic'] ?: OneCReferences::ZERO, 'package_key' => $r['unit_key'], 'unit' => 'шт', 'quantity' => $r['quantity'], 'name' => $item->description, 'variant' => '', 'article' => $item->article ?? '', 'category' => 'teplov-suhov'];
         }
 
+        if (! $lines) {
+            throw new \DomainException('В документе нет действующих строк для печати: строки отменены либо состав не получен. Проверьте документ 1С; отменённые позиции не печатаются.');
+        }
+
         return ['version' => 1, 'document_key' => $ref->ref_key, 'number' => $ref->description, 'date' => $ref->code, 'exported_at' => $ref->synced_at?->toIso8601String(), 'organization_key' => $ref->data['org'] ?? '', 'organization' => OneCReference::where('kind', 'organization')->where('ref_key', $ref->data['org'] ?? '')->value('description') ?? '1С', 'source' => 'Срез OneCBridge: штрихкоды, исполнение и маркировка не подтверждены', 'lines' => $lines];
     }
 
@@ -68,6 +113,10 @@ final class LabelOneCRead
             throw new \DomainException('Нет выбранного ID в прочитанном ответе 1С.');
         }
         app(LabelPreview::class)->authorizeDocumentKey($doc['Ref_Key']);
+        if (isset($orders->payload['label_lookup_number']) && ! self::lookupMatches($orders->payload['label_lookup_number'], $doc['Number'] ?? '')) {
+            throw new \DomainException('Номер документа не соответствует поиску.');
+        }
+        $this->authorizeRelatedOrders($doc);
         $parts = (array) ($doc['Товары'] ?? []);
         if (! $parts || count($parts) > 200) {
             throw new \DomainException('Нужен полный заказ до 200 строк.');
@@ -88,7 +137,11 @@ final class LabelOneCRead
         if (count($items) !== count($parts) || count($packs) !== count($parts)) {
             throw new \DomainException('Ответ не содержит ID упаковки/номенклатуры каждой строки.');
         }
-        $queries = ['label_orders' => ODataReadTaskHandler::path('Document_ЗаказКлиента', ['$filter' => "Ref_Key eq guid'".$doc['Ref_Key']."'", '$top' => '2'])];
+        $entity = $orders->payload['label_entity'] ?? self::ENTITIES['order'];
+        if (! in_array($entity, self::ENTITIES, true)) {
+            throw new \DomainException('Неизвестный тип документа.');
+        }
+        $queries = ['label_orders' => ODataReadTaskHandler::path($entity, ['$filter' => "Ref_Key eq guid'".$doc['Ref_Key']."'", '$top' => '2'])];
         $itemQuery = ['$filter' => $filter($items), '$top' => '1001'];
         if ($schema['nomenclature_expands']) {
             $itemQuery['$expand'] = implode(',', $schema['nomenclature_expands']);
@@ -104,7 +157,7 @@ final class LabelOneCRead
         }
         $queries['label_barcodes'] = ODataReadTaskHandler::path($schema['barcode_entity'], ['$filter' => implode(' or ', $barcodeFilter), '$top' => '1001']);
 
-        return app(OneCAgentTasks::class)->enqueue(ODataReadTaskHandler::TYPE, null, 'Этикетки · полные данные '.$doc['Ref_Key'], auth()->user(), ['product_labels' => true, 'label_document_key' => $doc['Ref_Key'], 'label_field_map' => app(LabelOneCFields::class)->mapping(), 'metadata_task_id' => $metadata->id, 'label_barcode_schema' => $schema['barcode_schema'], 'queries' => $queries]);
+        return app(OneCAgentTasks::class)->enqueue(ODataReadTaskHandler::TYPE, null, 'Этикетки · полные данные '.$doc['Ref_Key'], auth()->user(), ['product_labels' => true, 'label_entity' => $entity, 'label_document_key' => $doc['Ref_Key'], 'label_field_map' => app(LabelOneCFields::class)->mapping(), 'metadata_task_id' => $metadata->id, 'label_barcode_schema' => $schema['barcode_schema'], 'queries' => $queries]);
     }
 
     private function completeRows(array $part): array
@@ -130,6 +183,7 @@ final class LabelOneCRead
         if (($doc['DeletionMark'] ?? true) !== false) {
             throw new \DomainException('Пометка удаления или её отсутствие: проверьте документ 1С.');
         }
+        $this->authorizeRelatedOrders($doc, $actor);
         $items = collect($this->completeRows(ODataReadTaskHandler::part($task, 'label_items')))->keyBy('Ref_Key');
         $packages = collect($this->completeRows(ODataReadTaskHandler::part($task, 'label_packages')))->keyBy('Ref_Key');
         $chars = array_key_exists('label_characteristics', $task->payload['queries']) ? collect($this->completeRows(ODataReadTaskHandler::part($task, 'label_characteristics')))->keyBy('Ref_Key') : collect();
@@ -174,6 +228,10 @@ final class LabelOneCRead
             }
             $marking = ['origin' => 'onec_nomenclature', 'item_key' => $ik, 'characteristic_key' => $ck, 'package_key' => $pk, 'confirmed' => collect(LabelMarking::REQUIRED)->every(fn ($f) => filled($markFields[$f] ?? null)), 'document' => 'Catalog_Номенклатура · OneCBridge #'.$task->id, 'fields' => $markFields];
             $lines[] = ['line_key' => (string) ($row['LineNumber'] ?? ($i + 1)), 'item_key' => $ik, 'characteristic_key' => $ck, 'package_key' => $pk, 'unit' => 'шт', 'quantity' => $row['Количество'] ?? null, 'name' => filled($item['НаименованиеПолное'] ?? null) ? $item['НаименованиеПолное'] : $item['Description'], 'variant' => $char['Description'] ?? '', 'article' => $item['Артикул'], 'category' => 'teplov-suhov', 'barcode' => $barcode, 'marking' => $marking];
+        }
+
+        if (! $lines) {
+            throw new \DomainException('В документе нет действующих строк для печати: строки отменены либо состав не получен. Проверьте документ 1С; отменённые позиции не печатаются.');
         }
 
         return ['version' => 1, 'document_key' => $doc['Ref_Key'], 'number' => $doc['Number'], 'date' => $doc['Date'], 'exported_at' => ($task->finished_at ?? now())->toIso8601String(), 'organization_key' => $doc['Организация_Key'], 'organization' => OneCReference::where('kind', 'organization')->where('ref_key', $doc['Организация_Key'])->value('description') ?? '1С', 'source' => 'Полное чтение OneCBridge #'.$task->id.'; обязательная маркировка требует паспорта производителя', 'lines' => $lines];

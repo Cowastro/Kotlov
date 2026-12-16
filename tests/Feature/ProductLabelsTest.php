@@ -79,6 +79,52 @@ class ProductLabelsTest extends TestCase
         return ['fingerprint' => $p['fingerprint'], 'selected' => ['1', '2'], 'format' => $p['format'], 'dpi' => $p['dpi'], 'nonce' => (string) Str::uuid(), 'reviewed' => 1];
     }
 
+    public function test_number_lookup_has_explicit_document_choice_and_queues_only_read_tasks(): void
+    {
+        OneCReference::create(['kind' => 'order', 'ref_key' => (string) Str::uuid(), 'description' => '00УТ-002186', 'code' => '2026-11-04T14:15:07', 'deletion_mark' => false, 'synced_at' => now(), 'data' => []]);
+        $this->get(ProductLabels::getUrl())->assertOk()->assertSee('Например, 2186')->assertSee('Из реализации')->assertSee('Из заказа')->assertDontSee('00УТ-002186');
+        $this->post(route('product-labels.lookup'), ['number' => '2186', 'document_type' => 'shipment'])->assertRedirect();
+        $task = OneCAgentTask::where('payload->label_entity', 'Document_РеализацияТоваровУслуг')->firstOrFail();
+        $this->assertSame('odata_read', $task->type);
+        $this->assertStringContainsString('Document_', urldecode($task->payload['queries']['label_orders']));
+        $this->assertStringContainsString("endswith(Number,'2186')", urldecode($task->payload['queries']['label_orders']));
+        $this->get(ProductLabels::getUrl(['task' => $task->id]))->assertOk()->assertSee('value="shipment" selected', false)->assertSee('value="2186"', false);
+        $this->assertSame(2, OneCAgentTask::count());
+        $this->assertDatabaseCount('orders', 0);
+        $this->assertTrue(LabelOneCRead::lookupMatches('2186', '00УТ-002186'));
+        $this->assertFalse(LabelOneCRead::lookupMatches('2186', '00УТ-012186'));
+        $this->post(route('product-labels.lookup'), ['number' => '2186', 'document_type' => 'order'])->assertRedirect();
+        $this->assertTrue(OneCAgentTask::where('payload->label_entity', 'Document_ЗаказКлиента')->exists());
+    }
+
+    public function test_shipment_details_preserve_selected_entity_and_exact_document_id(): void
+    {
+        $data = $this->fixture();
+        $source = $this->nativeSource($data);
+        $payload = $source->payload;
+        $payload['label_entity'] = LabelOneCRead::ENTITIES['shipment'];
+        $source->update(['payload' => $payload]);
+        $meta = app(LabelOneCRead::class)->metadata();
+        Storage::disk('local')->put(ODataReadTaskHandler::file($meta, 'label_metadata'), file_get_contents(base_path('tests/Fixtures/product-labels/metadata.xml')));
+        $meta->update(['status' => OneCAgentTask::DONE, 'payload' => array_merge($meta->payload, ['parts' => ['label_metadata' => ['code' => 200]]])]);
+        $details = app(LabelOneCRead::class)->details($source, $meta, $data['document_key']);
+        $this->assertSame('odata_read', $details->type);
+        $this->assertSame(LabelOneCRead::ENTITIES['shipment'], $details->payload['label_entity']);
+        $query = urldecode($details->payload['queries']['label_orders']);
+        $this->assertStringContainsString('Document_РеализацияТоваровУслуг', $query);
+        $this->assertStringContainsString($data['document_key'], $query);
+        $this->assertStringNotContainsString('Document_ЗаказКлиента', $query);
+        $this->assertDatabaseCount('orders', 0);
+    }
+
+    public function test_cancelled_reference_does_not_offer_an_empty_label_document(): void
+    {
+        $ref = new OneCReference(['ref_key' => (string) Str::uuid(), 'description' => '00УТ-002186', 'data' => ['transfer' => ['lines' => [['cancelled' => true]]]]]);
+        $this->expectException(DomainException::class);
+        $this->expectExceptionMessage('нет действующих строк');
+        app(LabelOneCRead::class)->fromReference($ref);
+    }
+
     public function test_standalone_preview_pdf_counts_and_idempotency(): void
     {
         $d = $this->doc();
