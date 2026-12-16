@@ -64,6 +64,31 @@ class HttpCapacityTest extends TestCase
             $this->assertNull($guard->acquire(['REQUEST_URI' => $path]));
         }
         $this->assertCount(23, $this->leases);
+        $this->assertNull($guard->acquire(['REQUEST_URI' => '/1c/agent/upgrade?action=drain']));
+    }
+
+    public function test_upgrade_control_is_admitted_while_existing_agent_long_poll_holds_its_slot(): void
+    {
+        $guard = new HttpCapacity($this->directory);
+        $agent = $guard->acquire(['REQUEST_URI' => '/1c/agent/tasks/next?wait=20']);
+        $this->assertIsResource($agent);
+        $this->leases[] = $agent;
+        $this->assertNull($guard->acquire(['REQUEST_URI' => '/1c/agent/tasks/next?wait=20']));
+        $control = $guard->acquire(['REQUEST_URI' => '/1c/agent/upgrade?action=drain&nonce=test']);
+        $this->assertIsResource($control);
+        $this->leases[] = $control;
+        $this->assertSame('integration', $guard->pool(['REQUEST_URI' => '/1c/agent/upgrade']));
+        $this->assertSame('agent', $guard->pool(['REQUEST_URI' => '/1c/agent/upgrade-other']));
+        $exchange = $guard->acquire(['REQUEST_URI' => '/1c/exchange']);
+        $this->assertIsResource($exchange);
+        $this->leases[] = $exchange;
+        // Control shares the existing two slots: it is not exempt and does not increase DB capacity.
+        $this->assertNull($guard->acquire(['REQUEST_URI' => '/1c/agent/upgrade?action=status']));
+        $this->assertNull($guard->acquire(['REQUEST_URI' => '/1c/exchange']));
+        HttpCapacity::release($control);
+        $next = $guard->acquire(['REQUEST_URI' => '/1c/agent/upgrade?action=status']);
+        $this->assertIsResource($next);
+        $this->leases[] = $next;
     }
 
     public function test_ajax_rejection_is_json_and_does_not_suggest_automatic_post_retry(): void
