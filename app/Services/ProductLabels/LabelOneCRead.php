@@ -5,6 +5,7 @@ namespace App\Services\ProductLabels;
 use App\Models\OneCAgentTask;
 use App\Models\OneCItem;
 use App\Models\OneCReference;
+use App\Models\User;
 use App\Services\Integrations\OneCBridge\ODataReadTaskHandler;
 use App\Services\Integrations\OneCBridge\OneCAgentTasks;
 use App\Services\Integrations\OneCBridge\OneCReferences;
@@ -103,7 +104,7 @@ final class LabelOneCRead
         }
         $queries['label_barcodes'] = ODataReadTaskHandler::path($schema['barcode_entity'], ['$filter' => implode(' or ', $barcodeFilter), '$top' => '1001']);
 
-        return app(OneCAgentTasks::class)->enqueue(ODataReadTaskHandler::TYPE, null, 'Этикетки · полные данные '.$doc['Ref_Key'], auth()->user(), ['product_labels' => true, 'label_document_key' => $doc['Ref_Key'], 'queries' => $queries]);
+        return app(OneCAgentTasks::class)->enqueue(ODataReadTaskHandler::TYPE, null, 'Этикетки · полные данные '.$doc['Ref_Key'], auth()->user(), ['product_labels' => true, 'label_document_key' => $doc['Ref_Key'], 'label_field_map' => app(LabelOneCFields::class)->mapping(), 'metadata_task_id' => $metadata->id, 'queries' => $queries]);
     }
 
     private function completeRows(array $part): array
@@ -116,14 +117,16 @@ final class LabelOneCRead
         return $json['value'];
     }
 
-    public function fromTask(OneCAgentTask $task): array
+    public function fromTask(OneCAgentTask $task, ?User $actor = null): array
     {
-        app(LabelPreview::class)->authorize();
-        abort_unless($task->created_by === auth()->id() && data_get($task->payload, 'product_labels') === true, 403);
+        $actor ??= auth()->user();
+        app(LabelPreview::class)->authorize(null, $actor);
+        abort_unless($task->created_by === $actor->id && data_get($task->payload, 'product_labels') === true, 403);
         $docs = $this->completeRows(ODataReadTaskHandler::part($task, 'label_orders'));
         if (count($docs) !== 1) {
             throw new \DomainException('Для предпросмотра нужен один точно выбранный заказ.');
         }$doc = $docs[0];
+        app(LabelPreview::class)->authorizeDocumentKey($doc['Ref_Key'], $actor);
         if (($doc['DeletionMark'] ?? true) !== false) {
             throw new \DomainException('Пометка удаления или её отсутствие: проверьте документ 1С.');
         }
@@ -155,19 +158,22 @@ final class LabelOneCRead
                 $type = match ($b['ТипШтрихкода'] ?? null) {
                     'EAN13','EAN-13' => 'EAN13','EAN8','EAN-8' => 'EAN8',default => null
                 };
-                $barcode = ['code' => (string) ($b['Штрихкод'] ?? ''), 'type' => $type, 'item_key' => $ik, 'characteristic_key' => $ck, 'package_key' => $pk, 'origin' => 'onec_exact', 'evidence' => 'OneCBridge #'.$task->id.' · '.$task->finished_at?->toIso8601String()];
+                $barcode = ['code' => (string) ($b['Штрихкод'] ?? ''), 'type' => $type, 'item_key' => $ik, 'characteristic_key' => $ck, 'package_key' => $pk, 'origin' => 'onec_exact', 'evidence' => 'OneCBridge #'.$task->id.' · '.($task->finished_at ?? now())->toIso8601String()];
             }
-            $markFields = [];
+            $markFields = app(LabelOneCFields::class)->read($item, $task->payload['label_field_map'] ?? []);
             foreach (['manufacturer' => ['Производитель', 'Производитель_Key'], 'country' => ['СтранаПроисхождения', 'СтранаПроисхождения_Key']] as $field => [$expanded, $reference]) {
                 $linked = $item[$expanded] ?? null;
                 if (is_array($linked) && ($linked['Ref_Key'] ?? null) === ($item[$reference] ?? null) && ($linked['DeletionMark'] ?? true) === false && is_string($linked['Description'] ?? null)) {
+                    if (filled($markFields[$field] ?? null) && $markFields[$field] !== $linked['Description']) {
+                        throw new \DomainException('Реквизит 1С противоречит собственной ссылке номенклатуры.');
+                    }
                     $markFields[$field] = $linked['Description'];
                 }
             }
-            $marking = ['origin' => 'onec_nomenclature', 'item_key' => $ik, 'characteristic_key' => $ck, 'package_key' => $pk, 'confirmed' => false, 'document' => 'Catalog_Номенклатура · OneCBridge #'.$task->id, 'fields' => $markFields];
+            $marking = ['origin' => 'onec_nomenclature', 'item_key' => $ik, 'characteristic_key' => $ck, 'package_key' => $pk, 'confirmed' => collect(LabelMarking::REQUIRED)->every(fn ($f) => filled($markFields[$f] ?? null)), 'document' => 'Catalog_Номенклатура · OneCBridge #'.$task->id, 'fields' => $markFields];
             $lines[] = ['line_key' => (string) ($row['LineNumber'] ?? ($i + 1)), 'item_key' => $ik, 'characteristic_key' => $ck, 'package_key' => $pk, 'unit' => 'шт', 'quantity' => $row['Количество'] ?? null, 'name' => filled($item['НаименованиеПолное'] ?? null) ? $item['НаименованиеПолное'] : $item['Description'], 'variant' => $char['Description'] ?? '', 'article' => $item['Артикул'], 'category' => 'teplov-suhov', 'barcode' => $barcode, 'marking' => $marking];
         }
 
-        return ['version' => 1, 'document_key' => $doc['Ref_Key'], 'number' => $doc['Number'], 'date' => $doc['Date'], 'exported_at' => $task->finished_at?->toIso8601String(), 'organization_key' => $doc['Организация_Key'], 'organization' => OneCReference::where('kind', 'organization')->where('ref_key', $doc['Организация_Key'])->value('description') ?? '1С', 'source' => 'Полное чтение OneCBridge #'.$task->id.'; обязательная маркировка требует паспорта производителя', 'lines' => $lines];
+        return ['version' => 1, 'document_key' => $doc['Ref_Key'], 'number' => $doc['Number'], 'date' => $doc['Date'], 'exported_at' => ($task->finished_at ?? now())->toIso8601String(), 'organization_key' => $doc['Организация_Key'], 'organization' => OneCReference::where('kind', 'organization')->where('ref_key', $doc['Организация_Key'])->value('description') ?? '1С', 'source' => 'Полное чтение OneCBridge #'.$task->id.'; обязательная маркировка требует паспорта производителя', 'lines' => $lines];
     }
 }

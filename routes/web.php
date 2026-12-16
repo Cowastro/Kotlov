@@ -1170,6 +1170,10 @@ Route::get('/{category}/{subcategory}/{product}', [ProductController::class, 'sh
 // Product labels are private, explicit read/preview/print operations only.
 Route::middleware(['auth', 'throttle:30,1'])->prefix('admin/product-label-operations')->group(function () {
     $c = \App\Http\Controllers\ProductLabelController::class;
+    Route::post('/field-map', [$c, 'fieldMap'])->name('product-labels.field-map');
+    Route::post('/update/{document}', [$c, 'updateItem'])->name('product-labels.update');
+    Route::post('/refresh/{document}', [$c, 'refreshDocument'])->name('product-labels.refresh');
+    Route::post('/reverify/{batch}', [$c, 'reverify'])->name('product-labels.reverify');
     Route::post('/upload', [$c, 'upload'])->name('product-labels.upload');
     Route::post('/reference/{reference}', [$c, 'reference'])->name('product-labels.reference');
     Route::post('/read', [$c, 'read'])->name('product-labels.read');

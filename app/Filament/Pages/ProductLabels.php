@@ -8,6 +8,7 @@ use App\Models\OneCReference;
 use App\Models\Order;
 use App\Models\ProductLabelBatch;
 use App\Models\ProductLabelDocument;
+use App\Services\Integrations\OneCBridge\LabelItemUpdateTaskHandler;
 use App\Services\ProductLabels\LabelPreview;
 use BackedEnum;
 use Filament\Pages\Page;
@@ -50,7 +51,7 @@ class ProductLabels extends Page
         $refs = OneCReference::where('kind', 'order')->where('deletion_mark', false)->when($order, fn ($q) => $q->where('ref_key', $order->onec_order_guid))
             ->when(request('number'), fn ($q) => $q->where('description', trim(request('number'))))->when(request('from'), fn ($q) => $q->where('code', '>=', request('from')))
             ->when(request('to'), fn ($q) => $q->where('code', '<=', request('to').'T23:59:59'))->when(request('organization'), fn ($q) => $q->where('data->org', request('organization')))->latest('synced_at')->limit(30)->get();
-        $task = request('task') ? OneCAgentTask::where('created_by', auth()->id())->where('payload->product_labels', true)->findOrFail(request('task')) : null;
+        $task = request('task') ? OneCAgentTask::where('created_by', auth()->id())->where(fn ($q) => $q->where('payload->product_labels', true)->orWhere('type', LabelItemUpdateTaskHandler::TYPE))->findOrFail(request('task')) : null;
 
         $canSee = function ($key): bool {
             foreach (Order::where('onec_order_guid', $key)->get() as $linked) {
@@ -63,7 +64,9 @@ class ProductLabels extends Page
         };
         $refs = $refs->filter(fn ($ref) => $canSee($ref->ref_key));
 
-        return compact('order', 'doc', 'preview', 'error', 'refs', 'task') + ['documents' => ProductLabelDocument::when($order, fn ($q) => $q->where('document_key', $order->onec_order_guid))->latest('updated_at')->limit(30)->get()->filter(fn ($d) => $canSee($d->document_key)), 'organizations' => OneCReference::where('kind', 'organization')->where('deletion_mark', false)->get(),
+        $batch = request('batch') ? ProductLabelBatch::where('user_id', auth()->id())->findOrFail(request('batch')) : null;
+
+        return compact('batch', 'order', 'doc', 'preview', 'error', 'refs', 'task') + ['documents' => ProductLabelDocument::when($order, fn ($q) => $q->where('document_key', $order->onec_order_guid))->latest('updated_at')->limit(30)->get()->filter(fn ($d) => $canSee($d->document_key)), 'organizations' => OneCReference::where('kind', 'organization')->where('deletion_mark', false)->get(),
             'batches' => $doc ? ProductLabelBatch::where('document_id', $doc->id)->where('user_id', auth()->id())->latest()->limit(10)->get() : collect()];
     }
 }

@@ -10,5 +10,5 @@ class ProductLabelBatch extends Model
 
     protected $guarded = [];
 
-    protected $casts = ['lines' => 'array', 'issued_at' => 'datetime'];
+    protected $casts = ['lines' => 'array', 'issued_at' => 'datetime', 'verified_at' => 'datetime', 'verification_diff' => 'array', 'expected_facts' => 'array'];
 }

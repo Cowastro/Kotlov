@@ -33,8 +33,9 @@ return [
     // «Мост 1С»: the agent on the 1C server (public/downloads/onec-agent/agent.ps1) and the kinds of tasks it does.
     'agent' => [
         // The current agent.ps1; the panel asks to update an agent that reports an older one.
-        'version' => '19',
+        'version' => '21',
         'handlers' => [
+            'onec_label_item_update' => \App\Services\Integrations\OneCBridge\LabelItemUpdateTaskHandler::class,
             'price_batch' => PriceBatchTaskHandler::class,
             'odata_read' => ODataReadTaskHandler::class,
             'doc_status' => DocumentStatusTaskHandler::class,

@@ -2,8 +2,10 @@
 
 namespace App\Services\ProductLabels;
 
+use App\Models\OneCAgentTask;
 use App\Models\Order;
 use App\Models\ProductLabelDocument;
+use App\Models\User;
 use Carbon\CarbonImmutable;
 use DomainException;
 use Illuminate\Support\Facades\DB;
@@ -12,9 +14,9 @@ use Illuminate\Support\Facades\Validator;
 /** Whitelisted export contract. No catalogue barcode inheritance, fuzzy match or order writes. */
 final class LabelDocument
 {
-    public function save(array $input): ProductLabelDocument
+    public function save(array $input, ?OneCAgentTask $source = null, ?User $actor = null): ProductLabelDocument
     {
-        app(LabelPreview::class)->authorize();
+        app(LabelPreview::class)->authorize(null, $actor);
         $d = Validator::make($input, [
             'version' => 'required|in:1', 'document_key' => 'required|uuid', 'number' => 'required|string|max:60', 'date' => 'required|date',
             'exported_at' => 'required|date', 'organization_key' => 'required|uuid', 'organization' => 'required|string|max:150',
@@ -34,7 +36,7 @@ final class LabelDocument
             'lines.*.marking.lines.*' => 'required|string|max:300',
         ] + collect(LabelMarking::FIELDS)->mapWithKeys(fn ($label, $key) => ['lines.*.marking.fields.'.$key => 'nullable|string|max:500'])->all())->validate();
         foreach (Order::where('onec_order_guid', strtolower($d['document_key']))->get() as $linked) {
-            app(LabelPreview::class)->authorize($linked);
+            app(LabelPreview::class)->authorize($linked, $actor);
         }
         if (CarbonImmutable::parse($d['exported_at'])->isFuture()) {
             throw new DomainException('Дата выгрузки в будущем.');
@@ -71,17 +73,17 @@ final class LabelDocument
             return $l;
         }, $d['lines']);
 
-        return DB::transaction(function () use ($d) {
+        return DB::transaction(function () use ($d, $source) {
             $old = ProductLabelDocument::where('document_key', $d['document_key'])->lockForUpdate()->first();
             $hash = hash('sha256', json_encode($d, JSON_UNESCAPED_UNICODE));
             if ($old && $old->fingerprint === $hash) {
                 return $old;
             }
-            if ($old && CarbonImmutable::parse($d['exported_at'])->lte(CarbonImmutable::parse($old->snapshot['exported_at']))) {
+            if ($old && ((($source && $old->source_task_id && $source->id < $old->source_task_id) || ($source && CarbonImmutable::parse($d['exported_at'])->lt(CarbonImmutable::parse($old->snapshot['exported_at'])))) || (! $source && CarbonImmutable::parse($d['exported_at'])->lte(CarbonImmutable::parse($old->snapshot['exported_at']))))) {
                 throw new DomainException('Более старый или другой снимок с той же датой не заменяет документ.');
             }
 
-            return ProductLabelDocument::updateOrCreate(['document_key' => $d['document_key']], ['snapshot' => $d, 'fingerprint' => $hash]);
+            return ProductLabelDocument::updateOrCreate(['document_key' => $d['document_key']], ['snapshot' => $d, 'fingerprint' => $hash, 'source_task_id' => $source?->id]);
         });
     }
 }

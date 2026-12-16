@@ -10,9 +10,11 @@ use App\Models\ProductLabelBatch;
 use App\Models\ProductLabelDocument;
 use App\Services\Integrations\OneCBridge\ODataReadTaskHandler;
 use App\Services\ProductLabels\LabelDocument;
+use App\Services\ProductLabels\LabelOneCFields;
 use App\Services\ProductLabels\LabelOneCRead;
 use App\Services\ProductLabels\LabelPdf;
 use App\Services\ProductLabels\LabelPreview;
+use App\Services\ProductLabels\LabelSync;
 use DomainException;
 use Illuminate\Http\Request;
 
@@ -91,7 +93,7 @@ class ProductLabelController extends Controller
         try {
             $batch = app(LabelPreview::class)->issue($document, empty($v['order']) ? null : Order::findOrFail($v['order']), $v);
 
-            return redirect()->route('product-labels.pdf', $batch);
+            return redirect(ProductLabels::getUrl(['document' => $document->id, 'batch' => $batch->id, 'format' => $batch->format, 'dpi' => $batch->dpi, 'order' => $batch->order_id]));
         } catch (DomainException $e) {
             return back()->withErrors(['labels' => $e->getMessage()]);
         }
@@ -102,7 +104,10 @@ class ProductLabelController extends Controller
         app(LabelPreview::class)->authorize($batch->order_id ? Order::findOrFail($batch->order_id) : null);
         abort_unless($batch->user_id === auth()->id(), 403);
         $p = app(LabelPreview::class)->inspect(ProductLabelDocument::findOrFail($batch->document_id), $batch->order_id ? Order::findOrFail($batch->order_id) : null, $batch->format, $batch->dpi);
-        if (! hash_equals($batch->fingerprint, $p['fingerprint'])) {
+        if (! app(LabelSync::class)->printable($batch)) {
+            return response('Нужна новая проверка 1С перед печатью. Вернитесь к комплекту и нажмите «Перечитать 1С перед печатью».', 409)->header('Cache-Control', 'no-store');
+        }
+        if (! hash_equals((string) $batch->verified_fingerprint, $p['fingerprint'])) {
             return response('Данные изменились. Обновите предпросмотр перед печатью.', 409)->header('Cache-Control', 'no-store');
         }
 
@@ -124,9 +129,57 @@ class ProductLabelController extends Controller
     public function consume(OneCAgentTask $task)
     {
         try {
-            $doc = app(LabelDocument::class)->save(app(LabelOneCRead::class)->fromTask($task));
+            $doc = app(LabelDocument::class)->save(app(LabelOneCRead::class)->fromTask($task), $task);
 
             return redirect(ProductLabels::getUrl(['document' => $doc->id]));
+        } catch (DomainException $e) {
+            return back()->withErrors(['labels' => $e->getMessage()]);
+        }
+    }
+
+    public function fieldMap(Request $r)
+    {
+        $v = $r->validate(['mapping' => 'required|json', 'reviewed' => 'accepted']);
+        try {
+            app(LabelOneCFields::class)->saveMap(json_decode($v['mapping'], true, 32, JSON_THROW_ON_ERROR));
+
+            return back()->with('label_notice', 'Карта GUID полей сохранена. Перечитайте 1С; значения локально не менялись.');
+        } catch (DomainException $e) {
+            return back()->withErrors(['labels' => $e->getMessage()]);
+        }
+    }
+
+    public function updateItem(Request $r, ProductLabelDocument $document)
+    {
+        $v = $r->validate(['item_key' => 'required|uuid', 'fingerprint' => 'required|string|size:64', 'values' => 'required|array|max:16', 'values.*' => 'nullable|string|max:500', 'proofs' => 'required|array|max:16', 'proofs.*' => 'nullable|string|max:250', 'nonce' => 'required|uuid', 'reviewed' => 'accepted']);
+        try {
+            $task = app(LabelSync::class)->propose($document, $v['item_key'], $v['values'], $v['proofs'], $v['fingerprint'], true, $v['nonce']);
+
+            return redirect(ProductLabels::getUrl(['document' => $document->id, 'task' => $task->id]));
+        } catch (DomainException $e) {
+            return back()->withErrors(['labels' => $e->getMessage()]);
+        }
+    }
+
+    public function refreshDocument(ProductLabelDocument $document)
+    {
+        try {
+            $task = app(LabelSync::class)->refresh($document);
+
+            return redirect(ProductLabels::getUrl(['document' => $document->id, 'task' => $task->id]));
+        } catch (DomainException $e) {
+            return back()->withErrors(['labels' => $e->getMessage()]);
+        }
+    }
+
+    public function reverify(ProductLabelBatch $batch)
+    {
+        app(LabelPreview::class)->authorize();
+        abort_unless($batch->user_id === auth()->id(), 403);
+        try {
+            app(LabelSync::class)->verify($batch, ProductLabelDocument::findOrFail($batch->document_id));
+
+            return redirect(ProductLabels::getUrl(['document' => $batch->document_id, 'batch' => $batch->id, 'format' => $batch->format, 'dpi' => $batch->dpi, 'order' => $batch->order_id]));
         } catch (DomainException $e) {
             return back()->withErrors(['labels' => $e->getMessage()]);
         }

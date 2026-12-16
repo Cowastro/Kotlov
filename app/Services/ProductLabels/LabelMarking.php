@@ -9,7 +9,7 @@ final class LabelMarking
         'importer' => 'Импортёр', 'importer_address' => 'Адрес импортёра', 'importer_contacts' => 'Контакты импортёра',
         'purpose' => 'Назначение', 'standard' => 'Нормативный документ / обозначение', 'instructions' => 'Применение и безопасность',
         'service_life' => 'Срок службы', 'warranty' => 'Гарантия', 'manufactured_at' => 'Дата изготовления / партия',
-        'storage' => 'Хранение', 'disposal' => 'Утилизация', 'conformity' => 'Подтверждение соответствия'];
+        'storage' => 'Хранение', 'disposal' => 'Утилизация', 'conformity' => 'Подтверждение соответствия', 'notice' => 'Дополнительные сведения'];
 
     public const REQUIRED = ['manufacturer', 'manufacturer_address', 'country', 'importer', 'importer_address', 'importer_contacts', 'purpose', 'standard', 'instructions'];
 
@@ -47,7 +47,7 @@ final class LabelMarking
         if ($importer !== '') {
             $print[] = 'Импортёр: '.$importer;
         }
-        foreach (['purpose' => 'Назначение', 'standard' => 'Стандарт', 'manufactured_at' => 'Дата / партия', 'conformity' => 'Соответствие'] as $k => $label) {
+        foreach (['purpose' => 'Назначение', 'standard' => 'Стандарт', 'manufactured_at' => 'Дата / партия', 'conformity' => 'Соответствие', 'notice' => 'Примечание'] as $k => $label) {
             if ($fields[$k] !== '') {
                 $print[] = $label.': '.$fields[$k];
             }

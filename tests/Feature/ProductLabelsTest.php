@@ -32,10 +32,12 @@ use Illuminate\Support\Facades\Queue;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
 use Livewire\Livewire;
+use Tests\Concerns\LabelOneCFixture;
 use Tests\TestCase;
 
 class ProductLabelsTest extends TestCase
 {
+    use LabelOneCFixture;
     use RefreshDatabase;
 
     protected function setUp(): void
@@ -66,7 +68,9 @@ class ProductLabelsTest extends TestCase
 
     private function doc(?array $data = null): ProductLabelDocument
     {
-        return app(LabelDocument::class)->save($data ?? $this->fixture());
+        $data ??= $this->fixture();
+
+        return app(LabelDocument::class)->save($data, $this->nativeSource($data));
     }
 
     private function input(array $p): array
@@ -88,6 +92,8 @@ class ProductLabelsTest extends TestCase
         $this->assertSame($b->id, app(LabelPreview::class)->issue($d, null, $in)->id);
         $in['dpi'] = (string) $in['dpi'];
         $this->assertSame($b->id, app(LabelPreview::class)->issue($d, null, $in)->id);
+        $this->get(route('product-labels.pdf', $b))->assertStatus(409);
+        $this->completeBatch($b);
         $pdf = $this->get(route('product-labels.pdf', $b))->assertOk()->assertHeader('Content-Type', 'application/pdf')->getContent();
         $this->assertStringStartsWith('%PDF', $pdf);
         $this->assertDatabaseCount('orders', 0);
@@ -172,6 +178,7 @@ class ProductLabelsTest extends TestCase
         $d = $this->doc();
         $p = app(LabelPreview::class)->inspect($d, null, '70x100', 203);
         $b = app(LabelPreview::class)->issue($d, null, $this->input($p));
+        $this->completeBatch($b);
         $data = $this->fixture();
         $data['lines'][0]['quantity'] = 4;
         $data['exported_at'] = now()->toIso8601String();
@@ -269,6 +276,8 @@ class ProductLabelsTest extends TestCase
         $lines = array_map(fn ($l) => ['key' => $l['item_key'], 'characteristic' => $l['characteristic_key'], 'unit_key' => $l['package_key'], 'quantity' => $l['quantity']], $data['lines']);
         $lines[1]['characteristic'] = $lines[0]['characteristic'];
         OneCReference::create(['kind' => 'order', 'ref_key' => $d->document_key, 'description' => $data['number'], 'synced_at' => now(), 'data' => ['transfer' => ['lines' => $lines]]]);
+        $this->assertEmpty(app(LabelPreview::class)->inspect($d, null, '70x100', 203)['errors']);
+        $d->update(['source_task_id' => null]);
         $p = app(LabelPreview::class)->inspect($d, null, '70x100', 203);
         $this->assertNotEmpty($p['errors']);
         $this->post(route('product-labels.issue', $d), $this->input($p))->assertRedirect();

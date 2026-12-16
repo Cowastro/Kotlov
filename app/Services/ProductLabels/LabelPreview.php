@@ -8,45 +8,48 @@ use App\Models\OneCReference;
 use App\Models\Order;
 use App\Models\ProductLabelBatch;
 use App\Models\ProductLabelDocument;
+use App\Models\User;
 use App\Services\Integrations\OneCBridge\OneCReferences;
 use Carbon\CarbonImmutable;
 use DomainException;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Gate;
 
 final class LabelPreview
 {
-    public function authorize(?Order $order = null): void
+    public function authorize(?Order $order = null, ?User $actor = null): void
     {
-        abort_unless(auth()->user()?->is_active && auth()->user()?->isManager() && OrderResource::canViewAny(), 403);
+        $actor ??= auth()->user();
+        abort_unless($actor?->is_active && $actor->isManager() && ($actor->isAdmin() || Gate::forUser($actor)->allows('viewAny', Order::class)), 403);
         if ($order) {
-            abort_unless(OrderResource::getEloquentQuery()->whereKey($order->id)->exists() && OrderResource::canView($order), 403);
+            abort_unless(OrderResource::getEloquentQuery()->whereKey($order->id)->exists() && ($actor->isAdmin() || Gate::forUser($actor)->allows('view', $order)), 403);
         }
     }
 
-    public function authorizeDocumentKey(string $key): void
+    public function authorizeDocumentKey(string $key, ?User $actor = null): void
     {
-        $this->authorize();
+        $this->authorize(null, $actor);
         foreach (Order::where('onec_order_guid', strtolower($key))->get() as $linked) {
-            $this->authorize($linked);
+            $this->authorize($linked, $actor);
         }
     }
 
-    public function inspect(ProductLabelDocument $doc, ?Order $order, string $format, int $dpi): array
+    public function inspect(ProductLabelDocument $doc, ?Order $order, string $format, int $dpi, ?User $actor = null): array
     {
-        $this->authorize($order);
+        $this->authorize($order, $actor);
         $doc->refresh();
         $d = $doc->snapshot;
         $errors = [];
         if (CarbonImmutable::parse($d['exported_at'])->lt(now()->subHours(2))) {
             $errors[] = 'Выгрузка старше двух часов. Обновите данные 1С и предпросмотр перед печатью.';
         }
-        $this->authorizeDocumentKey($doc->document_key);
+        $this->authorizeDocumentKey($doc->document_key, $actor);
         if ($order && strtolower((string) $order->onec_order_guid) !== $doc->document_key) {
             $errors[] = 'Документ не связан с выбранным заказом CRM по ID 1С.';
         }
         $ref = OneCReference::where('kind', 'order')->where('ref_key', $doc->document_key)->first();
         $expected = $this->totals($d['lines']);
-        if ($ref) {
+        if ($ref && ! $doc->source_task_id) {
             $actual = collect($ref->data['transfer']['lines'] ?? [])->filter(fn ($r) => ! ($r['cancelled'] ?? false))->map(fn ($r) => ['item_key' => $r['key'], 'characteristic_key' => $r['characteristic'] ?: OneCReferences::ZERO, 'package_key' => $r['unit_key'], 'quantity' => $r['quantity']])->all();
             if ($ref->deletion_mark || ! $actual || $this->totals($actual) != $expected) {
                 $errors[] = 'Состав/характеристики/упаковки/количество отличаются от среза 1С. Обновите выгрузку и предпросмотр.';
@@ -122,7 +125,7 @@ final class LabelPreview
             $row['errors'] = array_values(array_unique($row['errors']));
             $rows[] = $row;
         }
-        $fingerprint = hash('sha256', json_encode([$doc->fingerprint, $ref?->data, $ref?->synced_at?->toIso8601String(), $ref?->deletion_mark, $crm, $order?->updated_at?->toIso8601String(), $rows, $errors]));
+        $fingerprint = hash('sha256', json_encode([$doc->fingerprint, $doc->source_task_id ? null : $ref?->data, $doc->source_task_id ? null : $ref?->synced_at?->toIso8601String(), $doc->source_task_id ? null : $ref?->deletion_mark, $crm, $order?->updated_at?->toIso8601String(), $rows, $errors, app(LabelOneCFields::class)->mapping()]));
 
         return ['document' => $d, 'document_id' => $doc->id, 'order_id' => $order?->id, 'rows' => $rows, 'errors' => array_values(array_unique($errors)), 'fingerprint' => $fingerprint, 'format' => $format, 'dpi' => $dpi];
     }
@@ -143,28 +146,11 @@ final class LabelPreview
         $input['dpi'] = (int) $input['dpi'];
 
         return DB::transaction(function () use ($doc, $order, $input) {
+            $this->authorize($order);
+            $this->authorizeDocumentKey($doc->document_key);
             $doc = ProductLabelDocument::whereKey($doc->id)->lockForUpdate()->firstOrFail();
-            $p = $this->inspect($doc, $order, $input['format'], (int) $input['dpi']);
-            if (! hash_equals($p['fingerprint'], $input['fingerprint'])) {
-                throw new DomainException('Данные изменились после предпросмотра. Обновите предпросмотр: состав, количество или сведения этикетки изменены.');
-            }
-            if ($p['errors']) {
-                throw new DomainException(implode(' ', $p['errors']));
-            }
             $keys = array_values(array_unique($input['selected'] ?? []));
             sort($keys, SORT_STRING);
-            $rows = array_values(array_filter($p['rows'], fn ($l) => in_array($l['line_key'], $keys, true)));
-            if (! $rows || count($rows) !== count(array_unique($keys))) {
-                throw new DomainException('Выберите весь комплект или конкретные строки заново.');
-            }
-            foreach ($rows as $row) {
-                if ($row['errors']) {
-                    throw new DomainException($row['article'].': '.implode(' ', $row['errors']));
-                }
-            }
-            if (array_sum(array_column($rows, 'quantity')) > 500) {
-                throw new DomainException('Не более 500 этикеток за один комплект.');
-            }
             $parent = null;
             if (! empty($input['reprint_of'])) {
                 $parent = ProductLabelBatch::where('user_id', auth()->id())->findOrFail($input['reprint_of']);
@@ -172,9 +158,37 @@ final class LabelPreview
                     throw new DomainException('Повторная печать другого документа запрещена.');
                 }
             }
-            $key = hash('sha256', auth()->id().'|'.json_encode([$doc->id, $p['fingerprint'], $keys, $input['format'], $input['dpi'], $parent?->id, $parent ? $input['nonce'] : null]));
+            $key = hash('sha256', auth()->id().'|'.json_encode([$doc->id, $input['fingerprint'], $keys, $input['format'], $input['dpi'], $parent?->id, $parent ? $input['nonce'] : null]));
+            if ($existing = ProductLabelBatch::where('request_key', $key)->first()) {
+                if (LabelSync::facts($doc->snapshot) !== $existing->expected_facts) {
+                    throw new DomainException('Данные 1С изменились после предпросмотра. Обновите предпросмотр.');
+                }
 
-            return ProductLabelBatch::firstOrCreate(['request_key' => $key], ['user_id' => auth()->id(), 'document_id' => $doc->id, 'order_id' => $order?->id, 'fingerprint' => $p['fingerprint'], 'format' => $input['format'], 'dpi' => $input['dpi'], 'lines' => $rows, 'reprint_of' => $parent?->id, 'issued_at' => now()]);
+                return $existing;
+            }
+            $p = $this->inspect($doc, $order, $input['format'], $input['dpi']);
+            if (! hash_equals($p['fingerprint'], $input['fingerprint'])) {
+                throw new DomainException('Данные изменились после предпросмотра. Обновите предпросмотр.');
+            }
+            if ($p['errors']) {
+                throw new DomainException(implode(' ', $p['errors']));
+            }
+            $rows = array_values(array_filter($p['rows'], fn ($l) => in_array($l['line_key'], $keys, true)));
+            if (! $rows || count($rows) !== count($keys)) {
+                throw new DomainException('Выберите весь комплект или конкретные строки заново.');
+            }
+            foreach ($rows as $r) {
+                if ($r['errors']) {
+                    throw new DomainException($r['article'].': '.implode(' ', $r['errors']));
+                }
+            }
+            if (array_sum(array_column($rows, 'quantity')) > 500) {
+                throw new DomainException('Не более 500 этикеток за комплект.');
+            }
+            $batch = ProductLabelBatch::firstOrCreate(['request_key' => $key], ['user_id' => auth()->id(), 'document_id' => $doc->id, 'order_id' => $order?->id, 'fingerprint' => $p['fingerprint'], 'format' => $input['format'], 'dpi' => $input['dpi'], 'lines' => $rows, 'expected_facts' => LabelSync::facts($doc->snapshot), 'reprint_of' => $parent?->id]);
+            app(LabelSync::class)->verify($batch, $doc);
+
+            return $batch->refresh();
         });
     }
 }
