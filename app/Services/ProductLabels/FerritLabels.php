@@ -36,10 +36,12 @@ final class FerritLabels
     {
         $name = trim($item['НаименованиеПолное'] ?? '');
         $article = $item['Артикул'] ?? '';
+        // Ignore dimension tokens D310 and D250/310 only in the grade check.
+        $grades = preg_replace('/(?<![\pL\d])[DД]\s*\d+(?:\s*\/\s*\d+)*/iu', ' ', $name.' '.($item['Description'] ?? ''));
         if (($item['Parent_Key'] ?? '') !== self::GROUP || ! preg_match('/^TS\.[A-Z0-9]+(?:\.[A-Z0-9]+)+$/D', $article)
             || ! preg_match('/(?:,\s*РФ)$/u', $name) || ! str_contains($item['Description'] ?? '', '430')
-            || ! preg_match('/(?<![\pL\d])430(?:[- ,]+[01][.,]\d+|\/430)/u', $name)
-            || preg_match('/(?<!\d)(?:20[12]|30[149]|31[06]|321|409|439|44[14])(?:L|Ti)?(?!\d)/iu', $name.' '.$item['Description'])) {
+            || ! preg_match('/(?<![\pL\d])430(?:[- ,]+[01][.,]\d+|\/430)/u', $grades)
+            || preg_match('/(?<!\d)(?:20[12]|30[149]|31[06]|321|409|439|44[14])(?:L|Ti)?(?!\d)/iu', $grades)) {
             throw new DomainException('Нужны группа Теплов и Сухов, артикул TS., сталь 430 без примесей других марок и РФ.');
         }
         $purpose = match (Str::before($name, ' ')) {
@@ -125,6 +127,8 @@ final class FerritLabels
             $warning = 'Уже есть шаблон, сохранён без изменений';
         }
         if (! $warning) {
+            $p['await_exact_barcode'] = true;
+            $p['code'] = '';
             $bars = $record->native_requisites['label_barcodes'] ?? null;
             if ($bars === null) {
                 throw new DomainException('Перечитайте реквизиты вместе со штрихкодами.');
@@ -142,6 +146,7 @@ final class FerritLabels
                     }
                     app(LabelBarcode::class)->layout($b['Штрихкод'] ?? '', 'EAN13', 300, '40x42');
                     $p['code'] = $b['Штрихкод'];
+                    unset($p['await_exact_barcode']);
                 } catch (DomainException $e) {
                     $warning = $e->getMessage();
                 }
@@ -174,13 +179,13 @@ final class FerritLabels
                         'queries' => ['label_write_error' => '', 'label_item_readback' => Read::path('Catalog_Номенклатура', ['$filter' => "Ref_Key eq guid'$key'", '$top' => '2'])],
                     ]);
             }
-            if (! $plan['warning']) {
+            if (! $plan['warning'] || ! empty($p['await_exact_barcode'])) {
                 $p['reviewed_by'] = $actor->id;
                 $p['reviewed_at'] = now()->toIso8601String();
                 app(LabelLibrary::class)->storeNew($p);
             }
 
-            return ['task' => $task?->id, 'warning' => $plan['warning']];
+            return ['task' => $task?->id, 'warning' => $plan['warning'], 'draft' => ! empty($p['await_exact_barcode'])];
         });
     }
 }

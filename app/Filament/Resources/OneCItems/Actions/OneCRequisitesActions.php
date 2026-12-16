@@ -99,7 +99,7 @@ final class OneCRequisitesActions
                         if (! hash_equals(self::signature($plans), (string) ($data['digest'] ?? ''))) {
                             throw new DomainException('Выбор или данные изменились. Откройте список заново.');
                         }
-                        $tasks = $saved = $review = 0;
+                        $tasks = $drafts = $saved = $review = 0;
                         foreach ($records as $record) {
                             $plan = $plans[$record->ref_key];
                             if (isset($plan['error'])) {
@@ -110,10 +110,11 @@ final class OneCRequisitesActions
                             $result = app(FerritLabels::class)->apply($record, hash('sha256', json_encode($plan, JSON_THROW_ON_ERROR)), auth()->user());
                             $tasks += (int) (bool) $result['task'];
                             $saved += (int) ! $result['warning'];
-                            $review += (int) (bool) $result['warning'];
+                            $drafts += (int) $result['draft'];
+                            $review += (int) ($result['warning'] && ! $result['draft']);
                         }
                         Notification::make()->title("Шаблонов сохранено: $saved · заданий 1С: $tasks")
-                            ->body("Без нового шаблона: $review. Проверьте результаты записи в «Мост 1С».")->send();
+                            ->body("Черновики без печати: $drafts. Без нового шаблона: $review. Проверьте результаты записи в «Мост 1С».")->send();
 
                         return;
                     }

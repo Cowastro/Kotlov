@@ -65,6 +65,9 @@ final class LabelPdf
     /** Supplementary compact layout for a reviewed document line only. */
     public function compact(array $line, array &$layout, ?array $p): ?array
     {
+        if (! empty($p['await_exact_barcode'])) {
+            $p = app(LabelParties::class)->resolved($p, $line);
+        }
         $c = $p['compact'] ?? null;
         if (! $c || $line['item_key'] !== $p['item'] || $line['line_key'] !== $p['line'] ||
             $line['name'] !== $p['name'] || $line['article'] !== $p['article'] ||

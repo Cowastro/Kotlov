@@ -20,7 +20,7 @@
                             <p>{{ $profile['compact']['seller'] }} · УНП {{ $profile['unp'] }} · {{ $profile['compact']['office'] }}</p>
                         @endif
                         <p>1С · {{ collect($plan['changes'])->map(fn ($c) => \App\Services\ProductLabels\LabelMarking::FIELDS[$c['field']])->implode(', ') ?: 'без изменений' }}</p>
-                        <p>{{ $plan['warning'] ? 'Без нового шаблона · '.$plan['warning'] : 'Сохранить шаблон · '.$profile['code'] }}</p>
+                        <p>{{ $plan['warning'] ? ((!empty($profile['await_exact_barcode']) ? 'Черновик без печати · ' : 'Без нового шаблона · ').$plan['warning']) : 'Сохранить шаблон · '.$profile['code'] }}</p>
                         <a href="{{ $profile['source'] }}" target="_blank" rel="noopener noreferrer" class="underline">Источник</a>
                     @endif
                 </div>
