@@ -15,6 +15,7 @@ return new class extends Migration
             $table->uuid('onec_invoice_guid')->nullable()->unique();
             $table->string('onec_invoice_number')->nullable();
             $table->timestamp('onec_invoice_exported_at')->nullable();
+            $table->json('onec_invoice_state')->nullable();
         });
         Schema::table('commercial_document_items', function (Blueprint $table): void {
             $table->string('accounting_unit', 32)->nullable();
@@ -29,6 +30,6 @@ return new class extends Migration
     public function down(): void
     {
         Schema::table('commercial_document_items', fn (Blueprint $table) => $table->dropColumn(['accounting_unit', 'accounting_quantity', 'net_unit_price', 'net_total', 'vat_amount', 'onec_integration_product_id']));
-        Schema::table('commercial_documents', fn (Blueprint $table) => $table->dropColumn(['calculation_method', 'net_total', 'vat_total', 'onec_invoice_guid', 'onec_invoice_number', 'onec_invoice_exported_at']));
+        Schema::table('commercial_documents', fn (Blueprint $table) => $table->dropColumn(['calculation_method', 'net_total', 'vat_total', 'onec_invoice_guid', 'onec_invoice_number', 'onec_invoice_exported_at', 'onec_invoice_state']));
     }
 };

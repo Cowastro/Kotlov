@@ -29,7 +29,11 @@ final class InvoiceAccounting
     public function exportStatus(CommercialDocument $document): string
     {
         if ($document->onec_invoice_guid) {
-            return $document->onec_invoice_number ?: $document->onec_invoice_guid;
+            $state = $document->onec_invoice_state;
+            $status = ! $state ? 'сверка ожидается' : ($state['deleted'] ? 'помечен на удаление'
+                : (! $state['matches'] ? 'расхождение с 1С' : ($state['posted'] ? 'проведён · суммы совпадают' : 'не проведён · суммы совпадают')));
+
+            return ($document->onec_invoice_number ?: $document->onec_invoice_guid).' · '.$status;
         }
         $task = OneCAgentTask::query()->whereMorphedTo('subject', $document)->where('type', 'onec_order')->latest('id')->first();
 

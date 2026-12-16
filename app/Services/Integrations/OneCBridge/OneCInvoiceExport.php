@@ -19,7 +19,7 @@ use Illuminate\Support\Facades\DB;
 /** Invoice accounting adapter for the verified UT customer-order endpoint, never a stock/posting action. */
 final class OneCInvoiceExport
 {
-    public function preview(CommercialDocument $document, int $profileId, User $actor): array
+    public function preview(CommercialDocument $document, int $profileId, User $actor, ?string $contractKey = null): array
     {
         $document->loadMissing('items', 'manager');
         if ($document->type !== 'invoice' || $document->calculation_method !== InvoiceCalculator::METHOD
@@ -38,13 +38,16 @@ final class OneCInvoiceExport
                 throw new DomainException('Исходный заказ уже передан в 1С: '.($linkedOrder->onec_order_number ?: $linkedOrder->number).'. Второй документ не создаётся.');
             }
         }
-        $profile = OneCOrderProfile::query()->where('document', OneCOrderProfile::CUSTOMER_ORDER)->where('is_active', true)->find($profileId);
+        $profile = OneCOrderProfile::query()->where('document', OneCOrderProfile::INVOICE)->where('is_active', true)->find($profileId);
         if (! $profile || ! in_array('НомерПоДаннымКлиента', $profile->meta['keys'] ?? [], true)
             || ! in_array('ЦенаВключаетНДС', $profile->meta['keys'] ?? [], true)) {
             throw new DomainException('Выберите актуальную схему заказа клиента с ценой без НДС и номером для защиты от дублей.');
         }
         if (filled($document->client_unp) && $profile->customer_mode !== OneCOrderProfile::COMPANY) {
             throw new DomainException('Для организации выберите схему «Компания заказа — по УНП».');
+        }
+        if (blank($profile->meta['invoice_seller_unp'] ?? null) || ($profile->meta['invoice_seller_unp'] ?? null) !== ($document->seller_snapshot['unp'] ?? null)) {
+            throw new DomainException('УНП продавца в схеме 1С не совпадает с продавцом счёта. Проверьте отдельную схему счетов.');
         }
         $currency = OneCReference::query()->where('kind', 'currency')->where('ref_key', $profile->header['Валюта_Key'] ?? '')
             ->where('deletion_mark', false)->first();
@@ -109,20 +112,56 @@ final class OneCInvoiceExport
         $order->setRelation('items', $items);
         $export = app(OneCOrderExport::class);
         $form = $export->defaults($order, $profile);
+        $contracts = $this->contracts($document, $profileId);
+        if ($contractKey !== null && $contractKey !== '') {
+            if (! array_key_exists($contractKey, $contracts)) {
+                throw new DomainException('Выбранный договор не относится к покупателю и организации счёта.');
+            }
+            $form['h']['Договор_Key'] = $contractKey;
+        } elseif (count($contracts) > 1) {
+            throw new DomainException('У покупателя несколько договоров. Выберите договор для этого счёта.');
+        }
         // An invoice is not a shipping request: no stock, holds or delivery actions are inferred here.
         $form['address'] = '';
         $form['info'] = trim($document->payment_terms."\n".$document->delivery_terms);
         $form['comment'] = 'Счёт сайта '.$document->number.'; '.($document->client_legal_name ?: $document->client_company ?: $document->client_name);
         $form['author_key'] = app(OneCOrderAuthor::class)->key($actor);
+        $form['h']['Менеджер_Key'] = app(OneCOrderAuthor::class)->key($document->manager ?? $actor);
         foreach (['Организация_Key', 'Партнер_Key', 'Контрагент_Key', 'Склад_Key', 'Соглашение_Key'] as $key) {
             if (blank($form['h'][$key] ?? null) || $form['h'][$key] === OneCReferences::ZERO) {
                 throw new DomainException('В схеме не определено: '.OneCOrderProfiles::FIELDS[$key][0].'. Проверьте УНП и реквизиты.');
+            }
+        }
+        $agreement = OneCReference::query()->where('kind', 'agreement')->where('ref_key', $form['h']['Соглашение_Key'])->where('deletion_mark', false)->first();
+        if ($agreement) {
+            foreach (['Организация_Key', 'Партнер_Key', 'Контрагент_Key'] as $field) {
+                $owner = $agreement->data[$field] ?? null;
+                if (filled($owner) && $owner !== OneCReferences::ZERO && strtolower($owner) !== strtolower((string) ($form['h'][$field] ?? ''))) {
+                    throw new DomainException('Соглашение образца принадлежит другому покупателю или организации. Выберите подходящую схему счёта.');
+                }
+            }
+            if (($agreement->data['ИспользуютсяДоговорыКонтрагентов'] ?? false) && blank($form['h']['Договор_Key'] ?? null)) {
+                throw new DomainException('Для соглашения требуется договор покупателя. Обновите справочник договоров 1С.');
             }
         }
         $body = $export->body($order, $profile, $form, 0);
         $body['ЦенаВключаетНДС'] = false;
         $body['Статус'] = 'НеСогласован';
         $body['Posted'] = false;
+        if (in_array('ЭтоЗаказКакСчет', $profile->meta['keys'] ?? [], true)) {
+            $body['ЭтоЗаказКакСчет'] = true;
+        }
+        foreach (['БанковскийСчетКонтрагента_Key', 'БанковскийСчетГрузополучателя_Key', 'Грузополучатель_Key',
+            'ПеревозчикПартнер_Key', 'ОбъектРасчетов_Key', 'КонтактноеЛицо_Key', 'КартаЛояльности_Key', 'Сделка_Key', 'Назначение_Key'] as $key) {
+            if (array_key_exists($key, $body)) {
+                $body[$key] = OneCReferences::ZERO;
+            }
+        }
+        foreach (['НазначениеПлатежа', 'ОсобыеУсловияПеревозкиОписание', 'НомерЭДЮридический', 'ЭтапГосконтрактаЕИС'] as $field) {
+            if (array_key_exists($field, $body)) {
+                $body[$field] = '';
+            }
+        }
         $body['НомерПоДаннымКлиента'] = self::clientNumber($document);
         $body['СуммаДокумента'] = (float) $document->total;
         foreach ($body['Товары'] as $i => &$row) {
@@ -149,19 +188,30 @@ final class OneCInvoiceExport
 
         return ['body' => $body, 'lines' => $details, 'profile_id' => $profile->id,
             'buyer' => app(OneCReferences::class)->label('counterparty', $body['Контрагент_Key']) ?: $document->client_legal_name ?: $document->client_company ?: $document->client_name,
+            'organization' => app(OneCReferences::class)->label('organization', $body['Организация_Key']),
+            'contract' => app(OneCReferences::class)->label('contract', $body['Договор_Key'] ?? null),
             'net_total' => $document->net_total, 'vat_total' => $document->vat_total, 'total' => $document->total];
     }
 
-    public function enqueue(CommercialDocument $document, int $profileId, User $actor): OneCAgentTask
+    public function contracts(CommercialDocument $document, int $profileId): array
     {
-        return DB::transaction(function () use ($document, $profileId, $actor): OneCAgentTask {
+        $profile = OneCOrderProfile::query()->where('document', OneCOrderProfile::INVOICE)->where('is_active', true)->find($profileId);
+        $export = app(OneCOrderExport::class);
+        $counterparty = filled($document->client_unp) ? $export->counterpartyByTaxId($document->client_unp) : null;
+
+        return $profile && $counterparty ? $export->contracts($counterparty->ref_key, $profile->header['Организация_Key'] ?? null) : [];
+    }
+
+    public function enqueue(CommercialDocument $document, int $profileId, User $actor, ?string $contractKey = null): OneCAgentTask
+    {
+        return DB::transaction(function () use ($document, $profileId, $actor, $contractKey): OneCAgentTask {
             $document = CommercialDocument::lockForUpdate()->findOrFail($document->id);
             Order::query()->whereIn('commercial_document_id', array_filter([$document->id, $document->source_document_id]))->lockForUpdate()->get();
             // A failed/cancelled send may have reached 1C: retry the same frozen task, never prepare another body.
             if (OneCAgentTask::query()->whereMorphedTo('subject', $document)->where('type', OrderTaskHandler::TYPE)->exists()) {
                 throw new DomainException('Выгрузка уже создана. Проверьте или повторите её в «Мост 1С»; второй счёт не отправляется.');
             }
-            $preview = $this->preview($document, $profileId, $actor);
+            $preview = $this->preview($document, $profileId, $actor, $contractKey);
             $find = ODataReadTaskHandler::path('Document_ЗаказКлиента', ['$filter' => "НомерПоДаннымКлиента eq '".self::clientNumber($document)."'",
                 '$select' => 'Ref_Key,Number', '$top' => '1']);
 

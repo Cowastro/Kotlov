@@ -3,12 +3,14 @@
 namespace App\Services\Integrations\OneCBridge;
 
 use App\Filament\Resources\OneCAgentTasks\OneCAgentTaskResource;
+use App\Models\CommercialDocument;
 use App\Models\OneCAgentTask;
 use App\Models\OneCPriceBatch;
 use App\Models\OneCSupplierOrder;
 use App\Models\Order;
 use App\Models\User;
 use DomainException;
+use Illuminate\Support\Facades\DB;
 
 /**
  * Read-only: asks 1C whether the documents the agent created are posted or marked for deletion, so the site
@@ -36,7 +38,7 @@ class DocumentStatusTaskHandler implements OneCAgentTaskHandler
 
     public function enqueueDocumentsCheck(Order $order, User $user): ?OneCAgentTask
     {
-        return \Illuminate\Support\Facades\DB::transaction(function () use ($order, $user): ?OneCAgentTask {
+        return DB::transaction(function () use ($order, $user): ?OneCAgentTask {
             $order = Order::query()->lockForUpdate()->findOrFail($order->id);
             if ($active = $this->tasks->activeFor($order, self::TYPE)) {
                 return $active;
@@ -96,7 +98,9 @@ class DocumentStatusTaskHandler implements OneCAgentTaskHandler
         // The state of linked orders as 1C lists it (with payment): the stage and «Оплачен» follow it.
         $states = app(OneCOrderStates::class)->queries();
         $supplierStates = app(OneCSupplierOrderStates::class)->queries();
-        if ($keys->isEmpty() && $orders->isEmpty() && $supplierOrders->isEmpty() && $states === [] && $supplierStates === []) {
+        $invoices = CommercialDocument::query()->whereNotNull('onec_invoice_guid')
+            ->where('onec_invoice_exported_at', '>', now()->subDays(self::DAYS))->orderBy('id')->pluck('onec_invoice_guid')->unique()->values();
+        if ($keys->isEmpty() && $orders->isEmpty() && $supplierOrders->isEmpty() && $invoices->isEmpty() && $states === [] && $supplierStates === []) {
             return null;
         }
         $queries = [];
@@ -114,8 +118,11 @@ class DocumentStatusTaskHandler implements OneCAgentTaskHandler
                 ['$filter' => $filter($chunk)]);
         }
         $queries += $states + $supplierStates;
+        foreach ($invoices->chunk(self::CHUNK)->values() as $i => $chunk) {
+            $queries['invoices_'.($i + 1)] = ODataReadTaskHandler::path('Document_ЗаказКлиента', ['$filter' => $filter($chunk)]);
+        }
         try {
-            return $this->tasks->enqueue(self::TYPE, null, 'Проверить документы в 1С: '.($keys->count() + $orders->count() + $supplierOrders->count()).($states ? ', состояния: '.count($states) : ''), $user, ['queries' => $queries]);
+            return $this->tasks->enqueue(self::TYPE, null, 'Проверить документы в 1С: '.($keys->count() + $orders->count() + $supplierOrders->count() + $invoices->count()).($states ? ', состояния: '.count($states) : ''), $user, ['queries' => $queries]);
         } catch (DomainException) {
             return null;
         }
@@ -147,6 +154,7 @@ class DocumentStatusTaskHandler implements OneCAgentTaskHandler
             $part = ODataReadTaskHandler::part($task, $name);
             if (str_starts_with($name, 'supplier_states_')) {
                 $supplierStateRows = array_merge($supplierStateRows, $part['code'] === 200 ? (array) data_get($part['json'], 'value', []) : []);
+
                 continue;
             }
             if (str_starts_with($name, 'states_')) {
@@ -156,6 +164,12 @@ class DocumentStatusTaskHandler implements OneCAgentTaskHandler
                 continue;
             }
             foreach ($part['code'] === 200 ? (array) data_get($part['json'], 'value', []) : [] as $row) {
+                if (str_starts_with($name, 'invoices_')) {
+                    $checked += app(OneCInvoiceSync::class)->apply($row, $observedAt) ? 1 : 0;
+                    $posted += ($row['Posted'] ?? false) ? 1 : 0;
+
+                    continue;
+                }
                 $key = strtolower((string) ($row['Ref_Key'] ?? ''));
                 if (str_starts_with($name, 'supplier_orders_')) {
                     $record = $key !== '' ? OneCSupplierOrder::query()->where('onec_order_guid', $key)->first() : null;

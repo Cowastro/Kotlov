@@ -86,14 +86,17 @@ final class InvoiceAccountingActions
             ->modalWidth('5xl')->modalSubmitActionLabel('Передать в 1С')
             ->schema([
                 Select::make('profile_id')->label('Схема 1С')->required()->live()
-                    ->options(fn (): array => OneCOrderProfile::query()->where('document', OneCOrderProfile::CUSTOMER_ORDER)
+                    ->options(fn (): array => OneCOrderProfile::query()->where('document', OneCOrderProfile::INVOICE)
                         ->where('is_active', true)->orderBy('name')->pluck('name', 'id')->all()),
+                Select::make('contract_key')->label('Договор покупателя')->live()
+                    ->options(fn (CommercialDocument $record, Get $get): array => app(OneCInvoiceExport::class)->contracts($record, (int) $get('profile_id')))
+                    ->helperText('Если у покупателя несколько договоров, выберите нужный. Единственный договор подставляется автоматически.'),
                 Placeholder::make('preview')->label('Проверка выгрузки')->content(function (CommercialDocument $record, Get $get): HtmlString|string {
                     if (! $get('profile_id')) {
                         return 'Выберите схему 1С для проверки.';
                     }
                     try {
-                        $preview = app(OneCInvoiceExport::class)->preview($record->fresh(), (int) $get('profile_id'), auth()->user());
+                        $preview = app(OneCInvoiceExport::class)->preview($record->fresh(), (int) $get('profile_id'), auth()->user(), $get('contract_key'));
 
                         return new HtmlString(view('filament.commercial-documents.invoice-export-preview', ['preview' => $preview])->render());
                     } catch (DomainException $exception) {
@@ -102,7 +105,7 @@ final class InvoiceAccountingActions
                 }),
             ])->action(function (CommercialDocument $record, array $data, $livewire): void {
                 try {
-                    $task = app(OneCInvoiceExport::class)->enqueue($record, (int) $data['profile_id'], auth()->user());
+                    $task = app(OneCInvoiceExport::class)->enqueue($record, (int) $data['profile_id'], auth()->user(), $data['contract_key'] ?? null);
                     $livewire->record->refresh();
                     Notification::make()->success()->title('Счёт в очереди 1С')->body('Задача №'.$task->id.'. Результат появится в «Мост 1С».')->send();
                 } catch (DomainException $exception) {

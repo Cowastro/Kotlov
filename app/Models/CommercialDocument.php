@@ -106,6 +106,7 @@ class CommercialDocument extends Model
         'net_total' => 'decimal:2',
         'vat_total' => 'decimal:2',
         'onec_invoice_exported_at' => 'datetime',
+        'onec_invoice_state' => 'array',
     ];
 
     protected static function booted(): void

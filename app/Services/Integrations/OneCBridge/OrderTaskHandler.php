@@ -68,6 +68,7 @@ class OrderTaskHandler implements OneCAgentTaskHandler
             $number = (string) ($result['data']['document_number'] ?? '');
             $order->forceFill(['onec_invoice_guid' => $key, 'onec_invoice_number' => $number,
                 'onec_invoice_exported_at' => now()])->saveQuietly();
+            app(OneCInvoiceSync::class)->enqueue($order, $task->creator);
 
             return 'Счёт: заказ клиента 1С '.($number ?: $key).' (не проведён)';
         }
