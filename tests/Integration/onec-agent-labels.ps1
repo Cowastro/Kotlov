@@ -93,4 +93,10 @@ Fails {Invoke-SingleManufacturer $key 'OTHER' 'AAAAAAAB' $previous $ref} 'арт
 $answer=Invoke-SingleManufacturer $key 'TS.FIXTURE' 'AAAAAAAB' $previous $ref
 Check ($answer -match '1C OK' -and $script:writes -eq 3 -and $script:patches -eq 0) 'single item verified after write'
 Check ((Split-Path -Parent $script:singleOutput) -eq $Root -and (Split-Path -Leaf $script:singleOutput) -like 'item-read-*.json' -and -not (Test-Path -LiteralPath $script:singleOutput)) 'private response under agent root removed after read'
+try { throw 'Внешнее соединение запрещено. Srvr=private;Usr=test;Pwd=hidden' }
+catch { $safe = Format-ItemConnectionError $_ 'hidden' 'Srvr=private;' }
+Check ($safe -match 'Внешнее соединение запрещено' -and $safe -notmatch 'private|hidden|test') 'COM reason retained without credentials'
+try { throw 'failed a""b and a"b' }
+catch { $safe = Format-ItemConnectionError $_ 'a"b' '' }
+Check ($safe -notmatch 'a"+b') 'raw and escaped password redacted'
 Write-Output ('PASS: '+$script:checks+' isolated label-agent checks; no network or production 1C')

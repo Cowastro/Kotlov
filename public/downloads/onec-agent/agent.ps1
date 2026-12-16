@@ -5,7 +5,7 @@
 # odata_read, doc_status — read-only lists of 1C; onec_order_supply — supply actions of a posted open order.
 #   agent.ps1 -Check   read-only check: the site key and the 1C OData user work
 #   agent.ps1          one run (the scheduler starts it every 5 minutes): does every task waiting in the queue
-param([switch]$Check, [string]$NativeProbe, [switch]$Listen, [switch]$SingleManufacturer, [string]$ItemKey, [string]$Article, [string]$Version, [string]$OldMaker, [string]$NewMaker)
+param([switch]$Check, [string]$NativeProbe, [switch]$Listen, [switch]$CheckItemConnection, [switch]$SingleManufacturer, [string]$ItemKey, [string]$Article, [string]$Version, [string]$OldMaker, [string]$NewMaker)
 
 $ErrorActionPreference = 'Stop'
 $AgentVersion = '25'
@@ -252,7 +252,17 @@ function Write-ItemManufacturer($connection, $item, $change) {
     }
 }
 
-function Invoke-ItemManufacturer($item, $change) {
+function Format-ItemConnectionError($record, [string]$password, [string]$ib) {
+    $errorObject = $record.Exception
+    while ($errorObject.InnerException) { $errorObject = $errorObject.InnerException }
+    $message = [string]$errorObject.Message
+    if ($password) { $message = $message.Replace($password.Replace('"','""'),'***').Replace($password,'***') }
+    if ($ib) { $message = $message.Replace($ib,'***') }
+    $message = $message -replace '(?im)\b(Usr|User|Pwd|Password|Srvr|Ref|File|Пароль)\s*=.*$', '[скрыто]'
+    return ('COM Connect x' + ([IntPtr]::Size * 8) + ': ' + $message)
+}
+
+function Invoke-ItemManufacturer($item, $change, [bool]$connectOnly = $false) {
     $iis = Join-Path $env:windir 'System32/inetsrv/config/applicationHost.config'
     $native = Join-Path $env:windir 'Sysnative/inetsrv/config/applicationHost.config'
     if (Test-Path $native) { $iis = $native }
@@ -262,8 +272,15 @@ function Invoke-ItemManufacturer($item, $change) {
     $password = Unprotect $cfg['odata_password']
     try {
         $connection = [Kotlov.NativeCom]::Call($connector, 'Connect', @($ib + 'Usr="' + $user + '";Pwd="' + $password.Replace('"','""') + '";'))
-    } catch { throw 'Не удалось подключиться к 1С через COM под пользователем моста' }
-    try { Write-ItemManufacturer $connection $item $change }
+    } catch { throw (Format-ItemConnectionError $_ $password $ib) }
+    try {
+        if ($connectOnly) {
+            [void][Kotlov.NativeCom]::Get([Kotlov.NativeCom]::Get($connection, 'Справочники'), 'Номенклатура')
+            Write-Output ('COM OK x' + ([IntPtr]::Size * 8))
+            return
+        }
+        Write-ItemManufacturer $connection $item $change
+    }
     finally {
         [void][Runtime.InteropServices.Marshal]::ReleaseComObject($connection)
         [void][Runtime.InteropServices.Marshal]::ReleaseComObject($connector)
@@ -995,6 +1012,11 @@ function Do-NativeSupplyProbe([string]$id, [string]$key, [string]$expected, [str
     return @('changed=0', 'posting_validated=1', 'rolled_back=1', ('document_key=' + $key))
 }
 
+if ($CheckItemConnection) {
+    [void](New-SupplyJson)
+    Invoke-ItemManufacturer $null $null $true
+    exit 0
+}
 if ($SingleManufacturer) {
     Invoke-SingleManufacturer $ItemKey $Article $Version $OldMaker $NewMaker
     exit 0
