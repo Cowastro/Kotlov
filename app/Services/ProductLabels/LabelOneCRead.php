@@ -165,7 +165,7 @@ final class LabelOneCRead
                 }
             }
             $marking = ['origin' => 'onec_nomenclature', 'item_key' => $ik, 'characteristic_key' => $ck, 'package_key' => $pk, 'confirmed' => false, 'document' => 'Catalog_Номенклатура · OneCBridge #'.$task->id, 'fields' => $markFields];
-            $lines[] = ['line_key' => (string) ($row['LineNumber'] ?? ($i + 1)), 'item_key' => $ik, 'characteristic_key' => $ck, 'package_key' => $pk, 'unit' => 'шт', 'quantity' => $row['Количество'] ?? null, 'name' => $item['Description'], 'variant' => $char['Description'] ?? '', 'article' => $item['Артикул'], 'category' => 'teplov-suhov', 'barcode' => $barcode, 'marking' => $marking];
+            $lines[] = ['line_key' => (string) ($row['LineNumber'] ?? ($i + 1)), 'item_key' => $ik, 'characteristic_key' => $ck, 'package_key' => $pk, 'unit' => 'шт', 'quantity' => $row['Количество'] ?? null, 'name' => filled($item['НаименованиеПолное'] ?? null) ? $item['НаименованиеПолное'] : $item['Description'], 'variant' => $char['Description'] ?? '', 'article' => $item['Артикул'], 'category' => 'teplov-suhov', 'barcode' => $barcode, 'marking' => $marking];
         }
 
         return ['version' => 1, 'document_key' => $doc['Ref_Key'], 'number' => $doc['Number'], 'date' => $doc['Date'], 'exported_at' => $task->finished_at?->toIso8601String(), 'organization_key' => $doc['Организация_Key'], 'organization' => OneCReference::where('kind', 'organization')->where('ref_key', $doc['Организация_Key'])->value('description') ?? '1С', 'source' => 'Полное чтение OneCBridge #'.$task->id.'; обязательная маркировка требует паспорта производителя', 'lines' => $lines];

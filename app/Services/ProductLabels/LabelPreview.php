@@ -130,6 +130,7 @@ final class LabelPreview
 
     public function issue(ProductLabelDocument $doc, ?Order $order, array $input): ProductLabelBatch
     {
+        $input['dpi'] = (int) $input['dpi'];
         return DB::transaction(function () use ($doc, $order, $input) {
             $doc = ProductLabelDocument::whereKey($doc->id)->lockForUpdate()->firstOrFail();
             $p = $this->inspect($doc, $order, $input['format'], (int) $input['dpi']);

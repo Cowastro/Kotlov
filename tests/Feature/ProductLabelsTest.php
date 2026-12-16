@@ -86,6 +86,8 @@ class ProductLabelsTest extends TestCase
         $in = $this->input($p);
         $b = app(LabelPreview::class)->issue($d, null, $in);
         $this->assertSame($b->id, app(LabelPreview::class)->issue($d, null, $in)->id);
+        $in['dpi'] = (string) $in['dpi'];
+        $this->assertSame($b->id, app(LabelPreview::class)->issue($d, null, $in)->id);
         $pdf = $this->get(route('product-labels.pdf', $b))->assertOk()->assertHeader('Content-Type', 'application/pdf')->getContent();
         $this->assertStringStartsWith('%PDF', $pdf);
         $this->assertDatabaseCount('orders', 0);
@@ -302,7 +304,7 @@ class ProductLabelsTest extends TestCase
         $codes = [];
         foreach ($d['lines'] as $l) {
             $rows[] = ['LineNumber' => $l['line_key'], 'Номенклатура_Key' => $l['item_key'], 'Характеристика_Key' => $l['characteristic_key'], 'Упаковка_Key' => $l['package_key'], 'Количество' => $l['quantity']];
-            $items[] = ['Ref_Key' => $l['item_key'], 'Description' => $l['name'], 'Артикул' => 'TS.FIXTURE.'.$l['line_key'], 'DeletionMark' => false];
+            $items[] = ['Ref_Key' => $l['item_key'], 'Description' => $l['name'], 'НаименованиеПолное' => $l['name'].' (полное 1С)', 'Артикул' => 'TS.FIXTURE.'.$l['line_key'], 'DeletionMark' => false];
             $chars[] = ['Ref_Key' => $l['characteristic_key'], 'Description' => $l['variant']];
             $packs[] = ['Ref_Key' => $l['package_key'], 'Description' => 'шт', 'Числитель' => 1, 'Знаменатель' => 1, 'DeletionMark' => false];
             $codes[] = ['Номенклатура_Key' => $l['item_key'], 'Характеристика_Key' => $l['characteristic_key'], 'Упаковка_Key' => $l['package_key'], 'Штрихкод' => $l['barcode']['code'], 'ТипШтрихкода' => 'EAN13'];
@@ -319,6 +321,7 @@ class ProductLabelsTest extends TestCase
         }
         $read = app(LabelOneCRead::class)->fromTask($task);
         $this->assertSame('4680205441370', $read['lines'][0]['barcode']['code']);
+        $this->assertSame($d['lines'][0]['name'].' (полное 1С)', $read['lines'][0]['name']);
         $this->assertSame('2000000000015', $read['lines'][1]['barcode']['code']);
         $this->assertFalse($read['lines'][0]['marking']['confirmed']);
         $this->assertSame(2, $read['lines'][1]['quantity']);
