@@ -10,6 +10,26 @@ $testRoot=Join-Path $root 'storage/upgrade-fixture';[void](New-Item -ItemType Di
 $agentCode="# fixture agent`nparam([switch]`$Listen)`n`$AgentVersion = '21'`n"
 $fixture=Join-Path $testRoot 'fixture-code.ps1';[IO.File]::WriteAllText($fixture,$agentCode)
 $hash=Upgrade-Hash $fixture
+# CLR 2/3 exposes Clear(), but not the public Dispose() method added in .NET 4.
+Add-Type -TypeDefinition @"
+public sealed class LegacyHashApi {
+ private System.Security.Cryptography.SHA256 inner = System.Security.Cryptography.SHA256.Create();
+ public bool Cleared;
+ public bool FailCompute;
+ public byte[] ComputeHash(byte[] bytes) { if(FailCompute) throw new System.InvalidOperationException("fixture hash failure"); return inner.ComputeHash(bytes); }
+ public void Clear() { Cleared=true; inner.Clear(); }
+}
+"@
+$script:legacyEngine=New-Object LegacyHashApi
+function Upgrade-HashEngine { return $script:legacyEngine }
+Check ($null -eq $script:legacyEngine.GetType().GetMethod('Dispose')) 'legacy API does not expose Dispose'
+$legacyHash=Upgrade-Hash $fixture
+Check ($legacyHash -eq $hash) 'legacy Clear API produces the same SHA256'
+Check $script:legacyEngine.Cleared 'legacy API released on success'
+$script:legacyEngine=New-Object LegacyHashApi;$script:legacyEngine.FailCompute=$true
+try{[void](Upgrade-Hash $fixture);throw 'expected hash failure'}catch{Check ($_.Exception.Message -like '*fixture hash failure*') 'original hash failure preserved'}
+Check $script:legacyEngine.Cleared 'legacy API released on hash failure'
+function Upgrade-HashEngine { return [Security.Cryptography.SHA256]::Create() }
 function Reset-Fixture {
  $script:caseRoot=Join-Path $testRoot ([Guid]::NewGuid().ToString());[void](New-Item -ItemType Directory $script:caseRoot)
  [IO.File]::WriteAllText((Join-Path $script:caseRoot 'agent.ps1'),'OLD CODE')

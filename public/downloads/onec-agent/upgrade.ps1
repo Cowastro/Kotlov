@@ -2,10 +2,11 @@
 param([string]$ExpectedSha256 = 'dd4e1eafe7ebd711de6e2751aaafd91357bb8d8e74b88d4545bc3f3f8ad6b968', [string]$ExpectedVersion = '21')
 $ErrorActionPreference = 'Stop'
 
+function Upgrade-HashEngine { return [Security.Cryptography.SHA256]::Create() }
 function Upgrade-Hash([string]$path) {
-    $hash = [Security.Cryptography.SHA256]::Create()
+    $hash = Upgrade-HashEngine
     try { $bytes=[IO.File]::ReadAllBytes($path); $digest=$hash.ComputeHash($bytes); $hex=[BitConverter]::ToString($digest); $hex=$hex.Replace('-',''); return $hex.ToLowerInvariant() }
-    finally { $hash.Dispose() }
+    finally { $hash.Clear() }
 }
 function Upgrade-Context {
     $service = New-Object -ComObject Schedule.Service; $service.Connect()
