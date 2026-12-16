@@ -118,7 +118,8 @@ final class LabelPreview
             }
             try {
                 $row['layout'] = app(LabelBarcode::class)->layout($b['code'] ?? '', $b['type'] ?? '', $dpi, $format);
-                $row['text'] = app(LabelPdf::class)->textLines($l, $format, $row['layout']);
+                $compact = $format === '40x42' && !$row['errors'] ? app(LabelPdf::class)->compact($row, $row['layout'], app(LabelParties::class)->profile($doc->document_key)) : null;
+                $row['text'] = $compact ?? app(LabelPdf::class)->textLines($l, $format, $row['layout']);
             } catch (DomainException $e) {
                 $row['errors'][] = $e->getMessage();
             }
