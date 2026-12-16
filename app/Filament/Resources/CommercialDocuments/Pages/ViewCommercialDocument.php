@@ -2,6 +2,7 @@
 
 namespace App\Filament\Resources\CommercialDocuments\Pages;
 
+use App\Filament\Resources\CommercialDocuments\Actions\InvoiceAccountingActions;
 use App\Filament\Resources\CommercialDocuments\Actions\RecordCommercialDocumentContactAction;
 use App\Filament\Resources\CommercialDocuments\CommercialDocumentResource;
 use App\Filament\Resources\CrmMailThreads\CrmMailThreadResource;
@@ -56,6 +57,8 @@ class ViewCommercialDocument extends ViewRecord
     protected function getHeaderActions(): array
     {
         return [
+            InvoiceAccountingActions::calculate(),
+            InvoiceAccountingActions::export(),
             RecordCommercialDocumentContactAction::make(),
             Action::make('extend_validity')
                 ->label('Продлить КП')

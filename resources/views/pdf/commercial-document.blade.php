@@ -48,6 +48,7 @@
     </style>
 </head>
 <body>
+@php($accounting = $document->calculation_method === \App\Services\CommercialDocuments\InvoiceCalculator::METHOD)
 <table class="header">
     <tr>
         <td class="logo">@if($logo)<img src="{{ $logo }}" alt="KOTLOV.BY">@endif</td>
@@ -96,7 +97,8 @@
         <th style="width: 72px">Артикул</th>
         <th style="width: 40px">Ед.</th>
         <th style="width: 48px">Кол-во</th>
-        <th style="width: 78px">Цена, BYN</th>
+        <th style="width: 78px">{{ $accounting ? 'Цена без НДС' : 'Цена, BYN' }}</th>
+        @if($accounting)<th>Сумма без НДС</th><th>НДС, %</th><th>НДС, BYN</th>@endif
         <th style="width: 82px">Сумма, BYN</th>
     </tr>
     </thead>
@@ -112,9 +114,14 @@
                 @endif
             </td>
             <td>{{ $item->sku ?: '—' }}</td>
-            <td>{{ $item->unit }}</td>
-            <td class="number">{{ rtrim(rtrim(number_format((float)$item->quantity, 3, ',', ' '), '0'), ',') }}</td>
-            <td class="number">{{ number_format((float)$item->unit_price, 2, ',', ' ') }}</td>
+            <td>{{ $accounting ? $item->accounting_unit : $item->unit }}</td>
+            <td class="number">{{ rtrim(rtrim(number_format((float)($accounting ? $item->accounting_quantity : $item->quantity), 3, ',', ' '), '0'), ',') }}</td>
+            <td class="number">{{ number_format((float)($accounting ? $item->net_unit_price : $item->unit_price), 2, ',', ' ') }}</td>
+            @if($accounting)
+                <td class="number">{{ number_format((float)$item->net_total, 2, ',', ' ') }}</td>
+                <td class="number">{{ number_format((float)$item->vat_rate, 0) }}</td>
+                <td class="number">{{ number_format((float)$item->vat_amount, 2, ',', ' ') }}</td>
+            @endif
             <td class="number"><strong>{{ number_format((float)$item->line_total, 2, ',', ' ') }}</strong></td>
         </tr>
     @endforeach
@@ -124,7 +131,12 @@
 <table class="summary">
     <tr><td>Товары:</td><td>{{ number_format((float)$document->subtotal, 2, ',', ' ') }} BYN</td></tr>
     @if((float)$document->discount_total > 0)<tr><td>Дополнительная скидка:</td><td>- {{ number_format((float)$document->discount_total, 2, ',', ' ') }} BYN</td></tr>@endif
-    <tr><td>В том числе НДС {{ number_format((float)$document->vat_rate, 0) }}%:</td><td>{{ number_format((float)$document->total * ((float)$document->vat_rate / (100 + (float)$document->vat_rate)), 2, ',', ' ') }} BYN</td></tr>
+    @if($accounting)
+        <tr><td>Без НДС:</td><td>{{ number_format((float)$document->net_total, 2, ',', ' ') }} BYN</td></tr>
+        <tr><td>НДС по строкам:</td><td>{{ number_format((float)$document->vat_total, 2, ',', ' ') }} BYN</td></tr>
+    @else
+        <tr><td>В том числе НДС {{ number_format((float)$document->vat_rate, 0) }}%:</td><td>{{ number_format((float)$document->total * ((float)$document->vat_rate / (100 + (float)$document->vat_rate)), 2, ',', ' ') }} BYN</td></tr>
+    @endif
     <tr class="total"><td>Итого:</td><td>{{ number_format((float)$document->total, 2, ',', ' ') }} BYN</td></tr>
 </table>
 

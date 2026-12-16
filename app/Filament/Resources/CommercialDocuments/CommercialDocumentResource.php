@@ -21,6 +21,7 @@ use App\Services\CommercialDocuments\CommercialDocumentReadiness;
 use App\Services\CommercialDocuments\CommercialDocumentRevisionComparison;
 use App\Services\CommercialDocuments\CommercialDocumentSentMail;
 use App\Services\CommercialDocuments\CommercialOfferCopilotService;
+use App\Services\CommercialDocuments\InvoiceAccounting;
 use App\Services\CommercialDocuments\QuickCommercialOfferService;
 use App\Services\Crm\BelarusTaxpayerRegistry;
 use App\Services\Crm\CrmCounterpartyFromTaxpayerLookup;
@@ -84,13 +85,15 @@ class CommercialDocumentResource extends Resource
 
     public static function canEdit($record): bool
     {
-        return parent::canEdit($record) && $record->status === 'draft';
+        return parent::canEdit($record) && $record->status === 'draft'
+            && ! $record->calculation_method && ! app(InvoiceAccounting::class)->hasExport($record);
     }
 
     public static function canDelete($record): bool
     {
         return parent::canDelete($record)
             && $record->status === 'draft'
+            && ! $record->onec_invoice_guid && ! app(InvoiceAccounting::class)->hasExport($record)
             && (! $record->exists || ! $record->order()->exists());
     }
 
@@ -921,6 +924,13 @@ class CommercialDocumentResource extends Resource
                         TextEntry::make('discount_total')->label('Скидка')->money(fn (CommercialDocument $record): string => $record->currency),
                         TextEntry::make('delivery_price')->label('Стоимость доставки')->money(fn (CommercialDocument $record): string => $record->currency),
                         TextEntry::make('total')->label('К оплате')->money(fn (CommercialDocument $record): string => $record->currency)->weight(FontWeight::Bold)->color('warning'),
+                        TextEntry::make('net_total')->label('Без НДС')->money(fn (CommercialDocument $record): string => $record->currency)
+                            ->visible(fn (CommercialDocument $record): bool => (bool) $record->calculation_method),
+                        TextEntry::make('vat_total')->label('НДС по строкам')->money(fn (CommercialDocument $record): string => $record->currency)
+                            ->visible(fn (CommercialDocument $record): bool => (bool) $record->calculation_method),
+                        TextEntry::make('onec_invoice_number')->label('Счёт в 1С (заказ клиента)')
+                            ->state(fn (CommercialDocument $record): string => app(InvoiceAccounting::class)->exportStatus($record))
+                            ->visible(fn (CommercialDocument $record): bool => $record->type === 'invoice'),
                         TextEntry::make('delivery_to_client')
                             ->label('Способ получения')
                             ->badge()
@@ -942,6 +952,7 @@ class CommercialDocumentResource extends Resource
                             ->hiddenLabel()
                             ->view('filament.commercial-documents.items-table', fn (CommercialDocument $record): array => [
                                 'items' => $record->items,
+                                'accounting' => (bool) $record->calculation_method,
                             ])
                             ->columnSpanFull(),
                     ]),

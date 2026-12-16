@@ -2,10 +2,13 @@
 
 namespace App\Services\Integrations\OneCBridge;
 
+use App\Filament\Resources\CommercialDocuments\CommercialDocumentResource;
 use App\Filament\Resources\Orders\OrderResource;
+use App\Models\CommercialDocument;
 use App\Models\OneCAgentTask;
 use App\Models\OneCOrderProfile;
 use App\Models\Order;
+use Illuminate\Support\Str;
 
 /**
  * «Заказ клиента» in 1C: the agent first looks for an order with the same «номер по данным клиента» (an order never
@@ -39,6 +42,9 @@ class OrderTaskHandler implements OneCAgentTaskHandler
 
     public function claimed(OneCAgentTask $task): void
     {
+        if ($task->subject instanceof CommercialDocument) {
+            return;
+        }
         $payload = $task->payload;
         $status = data_get($payload, 'body.Статус');
         $supportedStatus = OneCOrderProfiles::exportStatus($status);
@@ -51,6 +57,20 @@ class OrderTaskHandler implements OneCAgentTaskHandler
     public function finished(OneCAgentTask $task, array $result): ?string
     {
         $order = $task->subject;
+        if ($order instanceof CommercialDocument) {
+            if (! $result['ok']) {
+                return null;
+            }
+            $key = strtolower((string) ($result['data']['document_key'] ?? ''));
+            if (! Str::isUuid($key)) {
+                throw new \DomainException('1С не вернула корректный ключ счёта.');
+            }
+            $number = (string) ($result['data']['document_number'] ?? '');
+            $order->forceFill(['onec_invoice_guid' => $key, 'onec_invoice_number' => $number,
+                'onec_invoice_exported_at' => now()])->saveQuietly();
+
+            return 'Счёт: заказ клиента 1С '.($number ?: $key).' (не проведён)';
+        }
         if (! $order instanceof Order) {
             return null;
         }
@@ -108,6 +128,10 @@ class OrderTaskHandler implements OneCAgentTaskHandler
 
     public function url(OneCAgentTask $task): ?string
     {
+        if ($task->subject instanceof CommercialDocument) {
+            return CommercialDocumentResource::getUrl('view', ['record' => $task->subject_id]);
+        }
+
         return $task->subject_id ? OrderResource::getUrl('view', ['record' => $task->subject_id]) : null;
     }
 }
