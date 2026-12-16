@@ -89,7 +89,7 @@ final class LabelSync
 
     private function readPayload(OneCAgentTask $source, ProductLabelDocument $doc): array
     {
-        return ['label_entity' => $source->payload['label_entity'] ?? LabelOneCRead::ENTITIES['order'], 'label_template_key' => $source->payload['label_template_key'] ?? null, 'product_labels' => true, 'label_document_key' => $doc->document_key, 'queries' => app(LabelParties::class)->queries($source->payload['queries'], app(LabelParties::class)->profile($doc->document_key)), 'label_field_map' => app(LabelOneCFields::class)->mapping(), 'metadata_task_id' => $source->payload['metadata_task_id'] ?? null, 'label_barcode_schema' => $source->payload['label_barcode_schema'] ?? ['unit_field' => 'Упаковка_Key', 'type_field' => 'ТипШтрихкода'], 'label_sync' => 'refresh', 'label_document_id' => $doc->id];
+        return ['label_entity' => $source->payload['label_entity'] ?? LabelOneCRead::ENTITIES['order'], 'label_template_key' => $source->payload['label_template_key'] ?? null, 'product_labels' => true, 'label_document_key' => $doc->document_key, 'queries' => app(LabelParties::class)->queries($source->payload['queries'], app(LabelLibrary::class)->bindings($doc->document_key, $doc->snapshot['organization_key'], $doc->snapshot['lines'])), 'label_field_map' => app(LabelOneCFields::class)->mapping(), 'metadata_task_id' => $source->payload['metadata_task_id'] ?? null, 'label_barcode_schema' => $source->payload['label_barcode_schema'] ?? ['unit_field' => 'Упаковка_Key', 'type_field' => 'ТипШтрихкода'], 'label_sync' => 'refresh', 'label_document_id' => $doc->id];
     }
 
     public function refresh(ProductLabelDocument $doc): OneCAgentTask

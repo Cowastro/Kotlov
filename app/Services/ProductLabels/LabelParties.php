@@ -28,6 +28,36 @@ final class LabelParties
         return $p;
     }
 
+    /** Keep each line's approval hash independent of other lines on this shipment. */
+    public function forLine(?array $profile, array $line): ?array
+    {
+        if (! $profile) {
+            return null;
+        }
+        $extra = $profile['additional_lines'] ?? [];
+        unset($profile['additional_lines']);
+        $selected = null;
+        foreach ([$profile, ...$extra] as $entry) {
+            if ($entry['line'] !== $line['line_key']) {
+                continue;
+            }
+            if ($selected !== null) {
+                throw new DomainException('У строки несколько профилей печати.');
+            }
+            foreach (['document', 'factory', 'seller', 'org', 'inn', 'unp'] as $shared) {
+                if ($entry[$shared] !== $profile[$shared]) {
+                    throw new DomainException('Несовместимые ссылки на документ или компании.');
+                }
+            }
+            if (! str_starts_with($entry['source'], 'https://')) {
+                throw new DomainException('Не указан источник гарантии.');
+            }
+            $selected = $entry;
+        }
+
+        return $selected && $selected['item'] === $line['item_key'] ? $selected : null;
+    }
+
     public function queries(array $queries, ?array $p): array
     {
         foreach (self::TABLES as $field => $table) {
