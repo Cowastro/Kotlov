@@ -3,6 +3,7 @@
 namespace App\Filament\Resources\OneCItems;
 
 use App\Filament\Resources\OneCItems\Actions\ManageOneCLinksAction;
+use App\Filament\Resources\OneCItems\Actions\OneCRequisitesActions;
 use App\Filament\Resources\OneCItems\Pages\ListOneCItems;
 use App\Filament\Resources\OneCPriceBatches\OneCPriceBatchResource;
 use App\Filament\Resources\Products\ProductResource;
@@ -109,6 +110,14 @@ class OneCItemResource extends Resource
                         ? OneCItemCosts::markup($r->price_wholesale ?: null, $r)
                         : (($sent = OneCItemCosts::lastSent($r)) ? OneCItemCosts::markup((float) $sent->wholesale, $r).' · пакет №'.$sent->onec_price_batch_id : null))),
                 TextColumn::make('article')->label('Артикул')->searchable()->toggleable()->fontFamily('mono'),
+                TextColumn::make('manufacturer_native')->label('Изготовитель 1С')->toggleable()->wrap()
+                    ->state(fn (OneCItem $r): ?string => $r->is_folder ? null : (data_get($r->native_requisites, 'fields.manufacturer.name') ?: (data_get($r->native_requisites, 'fields.manufacturer.key') === OneCReferences::ZERO ? 'Не заполнен' : 'Не прочитан')))
+                    ->description(fn (OneCItem $r): ?string => $r->requisites_read_at ? '1С · '.$r->requisites_read_at->timezone('Europe/Minsk')->format('d.m H:i') : null)
+                    ->color(fn (OneCItem $r): ?string => in_array(mb_strtolower(data_get($r->native_requisites, 'fields.manufacturer.name', '')), ['рф', 'россия', 'китай', 'беларусь'], true) ? 'warning' : null),
+                TextColumn::make('country_native')->label('Страна 1С')->toggleable(isToggledHiddenByDefault: true)
+                    ->state(fn (OneCItem $r) => data_get($r->native_requisites, 'fields.country.name') ?: (data_get($r->native_requisites, 'fields.country.key') === OneCReferences::ZERO ? 'Не заполнена' : 'Не прочитана')),
+                TextColumn::make('importer_native')->label('Импортёр 1С')->toggleable(isToggledHiddenByDefault: true)
+                    ->state(fn (OneCItem $r) => data_get($r->native_requisites, 'fields.importer.name') ?: (data_get($r->native_requisites, 'fields.importer.key') === OneCReferences::ZERO ? 'Не заполнен' : 'Не прочитан')),
                 TextColumn::make('kind')->label('Вид номенклатуры')->toggleable()
                     ->state(fn (OneCItem $r): ?string => $r->kind_key ? $refs->label('item_kind', $r->kind_key) : null),
                 TextColumn::make('product.name')->label('Карточка на сайте')->wrap()
@@ -144,6 +153,15 @@ class OneCItemResource extends Resource
                         ->where(fn ($w) => $w->whereColumn('integration_products.external_id', 'onec_items.ref_key')
                             ->orWhereRaw('integration_products.external_id like '.(DB::connection()->getDriverName() === 'sqlite'
                                 ? "onec_items.ref_key || '#%'" : "concat(onec_items.ref_key, '#%')"))))),
+                SelectFilter::make('requisite_quality')->label('Изготовитель 1С')->options(['unread' => 'Реквизиты не прочитаны', 'empty' => 'Изготовитель не заполнен', 'country' => 'Вместо изготовителя указана страна'])
+                    ->query(function (Builder $query, array $data): Builder {
+                        return match ($data['value'] ?? null) {
+                            'unread' => $query->whereNull('requisites_read_at'),
+                            'empty' => $query->where('native_requisites->fields->manufacturer->key', OneCReferences::ZERO),
+                            'country' => $query->whereIn('native_requisites->fields->manufacturer->name', ['РФ', 'РОССИЯ', 'Россия', 'КИТАЙ', 'Китай', 'БЕЛАРУСЬ', 'Беларусь']),
+                            default => $query,
+                        };
+                    }),
                 Filter::make('with_cost')->label('Есть себестоимость')->query(fn (Builder $query): Builder => $query->where('cost_gross', '>', 0)),
                 Filter::make('characteristics')->label('С характеристиками')->query(fn (Builder $query): Builder => $query->where('characteristic_count', '>', 0)),
                 Filter::make('from_site')->label('Созданы с сайта')->query(fn (Builder $query): Builder => $query->where('created_from_site', true)),
@@ -179,6 +197,8 @@ class OneCItemResource extends Resource
                     }),
             ])
             ->toolbarActions([
+                OneCRequisitesActions::read(),
+                OneCRequisitesActions::manufacturer(),
                 BulkAction::make('setPrices')->label('Задать цены')->icon('heroicon-o-calculator')
                     ->modalHeading('Цены для 1С')
                     ->modalDescription('По наценке: от себестоимости 1С с НДС (не поступал — от закупки поставщика), до рубля. Или одни и те же цены всем отмеченным. Товары попадут в черновик «Цены для 1С»: там любую цену можно поправить и отправить в 1С.')

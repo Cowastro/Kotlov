@@ -1,4 +1,4 @@
-﻿# KOTLOV agent for the 1C server (PowerShell 2.0, curl.exe next to it). Version 23: preserve the first native label write failure before reporting; no automatic retry.
+﻿# KOTLOV agent for the 1C server (PowerShell 2.0, curl.exe next to it). Version 24: explicit manufacturer CAS in native nomenclature; retained validation diagnostics.
 # Takes tasks from kotlov.by one at a time, does them in 1C through the local OData publication and reports back.
 # Task kinds: price_batch — an UNPOSTED «Установка цен номенклатуры»; onec_order — an UNPOSTED «Заказ клиента»;
 # onec_item — a new «Номенклатура» (only when 1C has no item with that article); onec_supplier_order — an UNPOSTED «Заказ поставщику»;
@@ -8,7 +8,7 @@
 param([switch]$Check, [string]$NativeProbe, [switch]$Listen)
 
 $ErrorActionPreference = 'Stop'
-$AgentVersion = '23'
+$AgentVersion = '24'
 $Root = Split-Path -Parent $MyInvocation.MyCommand.Path
 $Curl = Join-Path $Root 'curl\bin\curl.exe'
 $ConfigPath = Join-Path $Root 'agent.config'
@@ -180,12 +180,13 @@ function Read-LabelItem([string]$key) {
     return $item
 }
 
-function Check-LabelChanges($item, $changes, [bool]$apply) {
+function Check-LabelChanges($item, $changes, [bool]$apply, [bool]$cas = $false) {
     $allowed = @('manufacturer_tax_id','importer_tax_id','manufacturer','manufacturer_address','country','importer','importer_address','importer_contacts','purpose','standard','instructions','service_life','warranty','manufactured_at','storage','disposal','conformity','notice')
     $seen = @{}; $different = 0
     if (@($changes).Count -lt 1 -or @($changes).Count -gt 18) { throw 'Некорректный комплект изменений реквизитов' }
     foreach ($c in $changes) {
-        foreach ($k in $c.Keys) { if (@('property_key','column','field','value','kind','target','entity') -notcontains $k) { throw 'Лишнее поле в контракте реквизитов' } }
+        foreach ($k in $c.Keys) { if (@('property_key','column','field','value','kind','target','entity','expected') -notcontains $k) { throw 'Лишнее поле в контракте реквизитов' } }
+        if ($c.ContainsKey('expected') -and -not $cas) { throw 'CAS is not allowed in missing-only contract' }
         if ($c['kind'] -eq 'reference') {
             $refs = @{ manufacturer = @('Производитель_Key','Catalog_Производители'); country = @('СтранаПроисхождения_Key','Catalog_СтраныМира'); importer = @('ПроизводительИмпортерКонтрагент_Key','Catalog_Контрагенты') }
             $ref = $refs[[string]$c['field']]
@@ -193,9 +194,12 @@ function Check-LabelChanges($item, $changes, [bool]$apply) {
             $value = Supply-Guid ([string]$c['value']); $target = [string]$ref[0]
             if ($seen.ContainsKey($target)) { throw 'Дублируется поле ссылки' }; $seen[$target] = $true
             $linked = Read-SupplyJson ($OData + [Uri]::EscapeDataString([string]$ref[1]) + "(guid'" + $value + "')?" + '$format=json')
-            if ($linked['Ref_Key'] -ne $value -or $linked['DeletionMark'] -ne $false) { throw 'Не подтверждена существующая запись справочника' }
+            if ($linked['Ref_Key'] -ne $value -or $linked['DeletionMark'] -ne $false -or $linked['IsFolder'] -eq $true) { throw 'Не подтверждена существующая запись справочника' }
+            if ($cas -and ($c['field'] -ne 'manufacturer' -or -not $c.ContainsKey('expected'))) { throw 'Only an explicit manufacturer CAS is allowed' }
+            if ($cas) { $old = Supply-Guid ([string]$c['expected']) }
             if ($item[$target] -eq $value) { continue }
-            if ($item[$target] -and $item[$target] -ne '00000000-0000-0000-0000-000000000000') { throw 'Ссылка уже заполнена другим значением: перезапись запрещена' }
+            if ($cas -and $item[$target] -ne $old) { throw 'Manufacturer CAS conflict; reread 1C' }
+            if (-not $cas -and $item[$target] -and $item[$target] -ne '00000000-0000-0000-0000-000000000000') { throw 'Ссылка уже заполнена другим значением: перезапись запрещена' }
             $different++
             if ($apply) { $item[$target] = $value }
             continue
@@ -230,12 +234,14 @@ function Do-LabelItemUpdate([string]$id, [string[]]$lines) {
             'label_changes' { $changes = (New-SupplyJson).DeserializeObject([Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($p[1]))) }
         }
     }
-    if ($contract -ne '1' -or -not $key -or $expected -notmatch '^[A-Za-z0-9+/]+={0,2}$' -or -not $changes) { throw 'Неполный контракт обновления номенклатуры' }
+    if (@('1','2') -notcontains $contract -or -not $key -or $expected -notmatch '^[A-Za-z0-9+/]+={0,2}$' -or -not $changes) { throw 'Неполный контракт обновления номенклатуры' }
+    $cas = ($contract -eq '2')
+    if ($cas) { foreach ($c in $changes) { if ($c['kind'] -ne 'reference' -or $c['field'] -ne 'manufacturer') { throw 'Native manufacturer contract cannot write other fields' } } }
     $item = Read-LabelItem $key
-    $different = Check-LabelChanges $item $changes $false
+    $different = Check-LabelChanges $item $changes $false $cas
     if ($different -gt 0) {
         if ($item['DataVersion'] -ne $expected) { throw 'Конфликт DataVersion: карточка изменилась, перечитайте 1С' }
-        [void](Check-LabelChanges $item $changes $true)
+        [void](Check-LabelChanges $item $changes $true $cas)
                 $patch = @{}
         foreach ($c in $changes) {
             if ($c['kind'] -eq 'reference') { $patch[[string]$c['target']] = $item[[string]$c['target']] }
@@ -256,7 +262,7 @@ function Do-LabelItemUpdate([string]$id, [string[]]$lines) {
         if ($code -ne '200' -and $code -ne '204') { throw (Save-LabelWriteFailure $id $code) }
     }
     $readback = Read-LabelItem $key
-    if ((Check-LabelChanges $readback $changes $false) -ne 0) { throw 'Обратное чтение не подтвердило запись реквизитов' }
+    if ((Check-LabelChanges $readback $changes $false $cas) -ne 0) { throw 'Обратное чтение не подтвердило запись реквизитов' }
     $filter = "Ref_Key eq guid'" + $key + "'"
     $path = [Uri]::EscapeDataString('Catalog_Номенклатура') + '?$format=json&$filter=' + [Uri]::EscapeDataString($filter) + '&$top=2'
     [void](Do-ODataRead $id @('get|label_item_readback|' + $path))
@@ -963,6 +969,7 @@ for ($round = 0; $Listen -or $round -lt 20; $round++) {
             'onec_item' { $data = Do-Create $lines 'Catalog_Номенклатура' }
             'onec_label_card_repair' { $data = Do-LabelCardRepair $id $lines }
             'onec_label_item_update' { $data = Do-LabelItemUpdate $id $lines }
+            'onec_item_requisites' { $data = Do-LabelItemUpdate $id $lines }
             'onec_supplier_order' { $data = Do-Create $lines 'Document_ЗаказПоставщику' }
             default { throw ('Агент версии ' + $AgentVersion + ' не умеет задачи «' + $type + '»: обновите agent.ps1 с сайта') }
         }
