@@ -595,4 +595,82 @@ class TdKomplektSyncTest extends TestCase
         $this->assertNull($matcher->match($row)['product_id']);
         $this->assertSame('unmatched', $matcher->match($row)['reason']);
     }
+    public function test_reviewed_model_is_created_once_and_its_repeated_source_row_stays_unlinked(): void
+    {
+        $records = json_decode(file_get_contents(resource_path('data/td-komplekt-review-2026-12-16.json')), true);
+        $ids = ['1585041', '1772225']; // Same M70, packaged and bulk source rows.
+        $rows = [];
+        foreach ($ids as $id) {
+            $rows[] = $this->row(['id' => $id] + $records[$id]['identity']);
+        }
+        Category::firstOrCreate(['slug' => 'installyatsii-i-armatura-bachkov'], ['name' => 'Инсталляции', 'parent_id' => 0]);
+        $file = $this->csv($rows);
+        $this->artisan('supplier:sync-td-komplekt', ['--file' => $file, '--apply' => true, '--create-new' => true])->assertSuccessful();
+        $product = Product::where('sku', 'TDK-1585041')->firstOrFail();
+        $this->assertNull(SupplierProduct::where('source_wp_id', 1772225)->value('product_id'));
+        $ignored = SupplierProduct::where('source_wp_id', 1772225)->firstOrFail();
+        $this->assertSame('ignored', $ignored->match_status);
+        $cards = app(\App\Services\Suppliers\SupplierOfferCards::class);
+        $this->assertArrayNotHasKey($ignored->id, $cards->search('Кнопка'));
+        try {
+            $cards->create($ignored->id);
+            $this->fail('A reviewed duplicate must not become another card');
+        } catch (\RuntimeException $e) {
+            $this->assertStringContainsString('Новая карточка не требуется', $e->getMessage());
+        }
+        $this->artisan('supplier:sync-td-komplekt', ['--file' => $file, '--apply' => true, '--create-new' => true])->assertSuccessful();
+        $this->assertSame(1, Product::whereIn('sku', ['TDK-1585041', 'TDK-1772225'])->count());
+        $this->assertSame($product->id, SupplierProduct::where('source_wp_id', 1585041)->value('product_id'));
+    }
+
+    public function test_reviewed_incomplete_card_stays_hidden_and_keeps_receiving_stock(): void
+    {
+        $records = json_decode(file_get_contents(resource_path('data/td-komplekt-review-2026-12-16.json')), true);
+        $row = $this->row(['id' => '1769539', 'warehouse_all' => '5'] + $records['1769539']['identity']);
+        Category::firstOrCreate(['slug' => 'vnutrennyaya-kanalizatsiya'], ['name' => 'Канализация', 'parent_id' => 0]);
+        $this->artisan('supplier:sync-td-komplekt', ['--file' => $this->csv([$row]), '--apply' => true, '--create-new' => true])->assertSuccessful();
+        $p = Product::where('sku', 'TDK-1769539')->firstOrFail();
+        $this->assertFalse($p->is_active);
+        $row['warehouse_all'] = '8';
+        $this->artisan('supplier:sync-td-komplekt', ['--file' => $this->csv([$row]), '--apply' => true, '--create-new' => true])->assertSuccessful();
+        $this->assertSame(8, SupplierProduct::where('product_id', $p->id)->value('stock_quantity'));
+        $this->assertFalse($p->fresh()->is_active);
+    }
+
+    public function test_review_is_invalidated_by_a_changed_article_and_guarded_against_target_changes(): void
+    {
+        $review = new \App\Services\Suppliers\TdKomplektReviewedRows([
+            '12345' => ['identity' => ['vendor_code' => 'AV-12345'], 'action' => 'draft'],
+        ]);
+        $this->assertNotNull($review->decision($this->row()));
+        $this->assertNull($review->decision($this->row(['vendor_code' => 'OTHER'])));
+        $this->assertNull((new \App\Services\Suppliers\TdKomplektReviewedRows([
+            '12345' => ['identity' => [], 'action' => 'link', 'product_id' => 999999, 'product_sku' => 'gone', 'product_name' => 'gone'],
+        ]))->decision($this->row()));
+    }
+
+    public function test_cvik_spelling_change_does_not_withdraw_stock_or_create_another_card(): void
+    {
+        $row = $this->row(['brand' => 'ЦВIК']);
+        $this->artisan('supplier:sync-td-komplekt', ['--file' => $this->csv([$row]), '--apply' => true, '--create-new' => true])->assertSuccessful();
+        $offer = SupplierProduct::where('source_wp_id', 12345)->firstOrFail();
+        $id = $offer->product_id;
+        $row['brand'] = 'ЦВИК';
+        $row['warehouse_all'] = '7';
+        $this->artisan('supplier:sync-td-komplekt', ['--file' => $this->csv([$row]), '--apply' => true, '--create-new' => true])->assertSuccessful();
+        $this->assertSame($id, $offer->fresh()->product_id);
+        $this->assertTrue($offer->fresh()->in_stock);
+        $this->assertSame('matched', $offer->fresh()->match_status);
+        $this->assertSame(7, $offer->fresh()->stock_quantity);
+    }
+
+    public function test_repeated_ean_does_not_block_an_independent_exact_brand_and_article_match(): void
+    {
+        $brand = Brand::create(['name' => 'AV Engineering', 'slug' => 'av-exact-duplicate-ean']);
+        $p = Product::create(['name' => 'Exact article', 'sku' => 'AV-12345', 'slug' => 'exact-article-ean', 'brand_id' => $brand->id,
+            'category_id' => Category::where('slug', 'rezbovye-fitingi')->value('id'), 'price' => 20, 'is_active' => true]);
+        $this->artisan('supplier:sync-td-komplekt', ['--file' => $this->csv([$this->row(), $this->row(['id' => '67890', 'vendor_code' => 'OTHER-456'])]), '--apply' => true, '--create-new' => true])->assertSuccessful();
+        $this->assertSame($p->id, SupplierProduct::where('source_wp_id', 12345)->value('product_id'));
+        $this->assertNull(SupplierProduct::where('source_wp_id', 67890)->value('product_id'));
+    }
 }
