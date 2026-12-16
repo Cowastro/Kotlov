@@ -1172,6 +1172,7 @@ Route::get('/{category}/{subcategory}/{product}', [ProductController::class, 'sh
 Route::middleware(['auth', 'throttle:30,1'])->prefix('admin/product-label-operations')->group(function () {
     $c = \App\Http\Controllers\ProductLabelController::class;
     Route::post('/field-map', [$c, 'fieldMap'])->name('product-labels.field-map');
+    Route::post('/complete/{document}', [$c, 'completeLine'])->name('product-labels.complete');
     Route::post('/update/{document}', [$c, 'updateItem'])->name('product-labels.update');
     Route::post('/refresh/{document}', [$c, 'refreshDocument'])->name('product-labels.refresh');
     Route::post('/reverify/{batch}', [$c, 'reverify'])->name('product-labels.reverify');

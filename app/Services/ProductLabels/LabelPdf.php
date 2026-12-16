@@ -84,7 +84,7 @@ final class LabelPdf
             }
         }
         $text = [$c['title'], $c['spec'], $line['article'], $c['factory'], $c['address'],
-            'ИНН '.$f['manufacturer_tax_id'].' · Гарантия '.$f['warranty'], $c['seller'], $c['office'],
+            'ИНН '.$f['manufacturer_tax_id'].' · '.($f['warranty'] === '12 мес. (продавец)' ? 'Гар. продавца 12 мес.' : 'Гарантия '.$f['warranty']), $c['seller'], $c['office'],
             'УНП '.$f['importer_tax_id'].' · '.$f['importer_contacts'], $f['purpose']];
         $metrics = $this->engine()->getFontMetrics();
         $tops = [1, 4.6, 6.65, 10.45, 12.85, 15, 17.8, 20.2, 22.35, 25.15];

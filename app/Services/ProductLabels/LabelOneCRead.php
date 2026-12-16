@@ -160,7 +160,7 @@ final class LabelOneCRead
             $queries['label_templates'] = ODataReadTaskHandler::path($schema['template_entity'], ['$select' => 'Ref_Key,Description,DeletionMark,ТипШтрихкода,Назначение,ДляЧего,ДляЧего_Type', '$filter' => 'DeletionMark eq false', '$top' => '1001']);
         }
 
-        return app(OneCAgentTasks::class)->enqueue(ODataReadTaskHandler::TYPE, null, 'Этикетки · полные данные '.$doc['Ref_Key'], auth()->user(), ['product_labels' => true, 'label_entity' => $entity, 'label_document_key' => $doc['Ref_Key'], 'label_field_map' => app(LabelOneCFields::class)->mapping(), 'metadata_task_id' => $metadata->id, 'label_barcode_schema' => $schema['barcode_schema'], 'queries' => $entity === self::ENTITIES['shipment'] ? app(LabelParties::class)->queries($queries, app(LabelParties::class)->profile($doc['Ref_Key'])) : $queries]);
+        return app(OneCAgentTasks::class)->enqueue(ODataReadTaskHandler::TYPE, null, 'Этикетки · полные данные '.$doc['Ref_Key'], auth()->user(), ['product_labels' => true, 'label_entity' => $entity, 'label_document_key' => $doc['Ref_Key'], 'label_field_map' => app(LabelOneCFields::class)->mapping(), 'metadata_task_id' => $metadata->id, 'label_barcode_schema' => $schema['barcode_schema'], 'queries' => app(LabelParties::class)->queries($queries, app(LabelLibrary::class)->bindings($doc['Ref_Key'], $doc['Организация_Key'] ?? '', $parts))]);
     }
 
     /** Explicit manager choice of an existing 1C print template; never write a 1C setting. */
@@ -228,8 +228,7 @@ final class LabelOneCRead
             }
         }
         $parties = app(LabelParties::class);
-        $profile = ($task->payload['label_entity'] ?? null) === self::ENTITIES['shipment']
-            && isset($task->payload['queries']['label_party_factory']) ? $parties->profile($doc['Ref_Key']) : null;
+        $profile = isset($task->payload['queries']['label_party_factory']) ? app(LabelLibrary::class)->bindings($doc['Ref_Key'], $doc['Организация_Key'] ?? '', $doc['Товары'] ?? []) : null;
         $lines = [];
         foreach ($doc['Товары'] ?? [] as $i => $row) {
             if (($row['Отменено'] ?? false) === true) {
