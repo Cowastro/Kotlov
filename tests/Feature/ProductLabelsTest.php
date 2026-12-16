@@ -22,6 +22,7 @@ use App\Services\ProductLabels\LabelOneCRead;
 use App\Services\ProductLabels\LabelOneCSchema;
 use App\Services\ProductLabels\LabelPdf;
 use App\Services\ProductLabels\LabelPreview;
+use App\Services\ProductLabels\LabelSync;
 use Carbon\Carbon;
 use DomainException;
 use Filament\Facades\Filament;
@@ -115,6 +116,143 @@ class ProductLabelsTest extends TestCase
         $this->assertStringContainsString($data['document_key'], $query);
         $this->assertStringNotContainsString('Document_ЗаказКлиента', $query);
         $this->assertDatabaseCount('orders', 0);
+    }
+
+    private function unpackagedSource(): OneCAgentTask
+    {
+        $source = $this->nativeSource($this->fixture());
+        $zero = '00000000-0000-0000-0000-000000000000';
+        foreach (['label_orders', 'label_items', 'label_barcodes'] as $part) {
+            $json = ODataReadTaskHandler::part($source, $part)['json'];
+            foreach ($json['value'] as &$row) {
+                if ($part === 'label_orders') {
+                    foreach ($row['Товары'] as &$line) {
+                        $line['Упаковка_Key'] = $zero;
+                        $line['КоличествоУпаковок'] = $line['Количество'];
+                    }
+                    unset($line);
+                } elseif ($part === 'label_items') {
+                    $row['ИспользоватьУпаковки'] = false;
+                    $row['ЕдиницаИзмерения_Key'] = 'eeeeeeee-0000-0000-0000-000000000001';
+                    $row['ЕдиницаИзмерения'] = ['Ref_Key' => $row['ЕдиницаИзмерения_Key'], 'Description' => 'шт', 'DeletionMark' => false, 'Числитель' => 0, 'Знаменатель' => 0];
+                    $row['ДополнительныеРеквизиты'] = [];
+                } else {
+                    $row['Упаковка_Key'] = $zero;
+                    unset($row['ТипШтрихкода']);
+                }
+            }
+            unset($row);
+            Storage::disk('local')->put(ODataReadTaskHandler::file($source, $part), json_encode($json));
+        }
+        $p = $source->payload;
+        $p['label_barcode_schema'] = ['unit_field' => 'Упаковка_Key', 'type_field' => null];
+        $source->update(['payload' => $p]);
+
+        return $source;
+    }
+
+    public function test_empty_package_uses_verified_base_unit_and_does_not_invent_encoding_or_marking(): void
+    {
+        $source = $this->unpackagedSource();
+        $data = app(LabelOneCRead::class)->fromTask($source);
+        $this->assertSame('00000000-0000-0000-0000-000000000000', $data['lines'][0]['package_key']);
+        $this->assertSame('4680205441370', $data['lines'][0]['barcode']['code']);
+        $this->assertNull($data['lines'][0]['barcode']['type']);
+        $this->assertFalse($data['lines'][0]['marking']['confirmed']);
+        $doc = app(LabelDocument::class)->save($data, $source);
+        foreach (['40x42', '70x100'] as $format) {
+            $preview = app(LabelPreview::class)->inspect($doc, null, $format, 300);
+            $this->assertNotEmpty($preview['rows'][0]['errors']);
+            $this->assertNotEmpty($preview['rows'][0]['preview_text']);
+            $this->get(ProductLabels::getUrl(['document' => $doc->id, 'format' => $format]))->assertOk()->assertSee('Неполный предпросмотр');
+        }
+        $this->expectException(DomainException::class);
+        app(LabelPreview::class)->issue($doc, null, $this->input($preview));
+    }
+
+    public function test_empty_package_requires_disabled_packages_exact_unit_and_one_to_one_quantity(): void
+    {
+        $source = $this->unpackagedSource();
+        $original = ODataReadTaskHandler::part($source, 'label_items')['json'];
+        foreach (['enabled', 'unit_missing', 'wrong_id', 'kg', 'deleted'] as $case) {
+            $json = $original;
+            $item = &$json['value'][0];
+            if ($case === 'enabled') {
+                $item['ИспользоватьУпаковки'] = true;
+            }
+            if ($case === 'unit_missing') {
+                unset($item['ЕдиницаИзмерения']);
+            }
+            if ($case === 'wrong_id') {
+                $item['ЕдиницаИзмерения']['Ref_Key'] = (string) Str::uuid();
+            }
+            if ($case === 'kg') {
+                $item['ЕдиницаИзмерения']['Description'] = 'кг';
+            }
+            if ($case === 'deleted') {
+                $item['ЕдиницаИзмерения']['DeletionMark'] = true;
+            }
+            unset($item);
+            Storage::disk('local')->put(ODataReadTaskHandler::file($source, 'label_items'), json_encode($json));
+            try {
+                app(LabelOneCRead::class)->fromTask($source);
+                $this->fail('Invalid base unit was accepted: '.$case);
+            } catch (DomainException $e) {
+                $this->assertNotEmpty($e->getMessage());
+            }
+        }
+        Storage::disk('local')->put(ODataReadTaskHandler::file($source, 'label_items'), json_encode($original));
+        $json = ODataReadTaskHandler::part($source, 'label_orders')['json'];
+        $json['value'][0]['Товары'][0]['КоличествоУпаковок'] = 999;
+        Storage::disk('local')->put(ODataReadTaskHandler::file($source, 'label_orders'), json_encode($json));
+        $this->expectException(DomainException::class);
+        app(LabelOneCRead::class)->fromTask($source);
+    }
+
+    public function test_explicit_onec_template_supplies_encoding_after_fresh_read_and_rejects_conflict(): void
+    {
+        $source = $this->unpackagedSource();
+        $key = (string) Str::uuid();
+        $p = $source->payload;
+        $p['queries']['label_templates'] = 'fixture';
+        $p['parts']['label_templates'] = ['code' => 200];
+        $source->update(['payload' => $p]);
+        $template = ['Ref_Key' => $key, 'Description' => 'Synthetic 1C label', 'DeletionMark' => false, 'ТипШтрихкода' => 'EAN13', 'Назначение' => 'ЭтикеткаДляТоваров', 'ДляЧего_Type' => 'StandardODATA.Catalog_Номенклатура', 'ДляЧего' => '00000000-0000-0000-0000-000000000000'];
+        Storage::disk('local')->put(ODataReadTaskHandler::file($source, 'label_templates'), json_encode(['value' => [$template]]));
+        $wrong = $template;
+        $wrong['Ref_Key'] = (string) Str::uuid();
+        $wrong['Назначение'] = 'ЭтикеткаДляДоставки';
+        Storage::disk('local')->put(ODataReadTaskHandler::file($source, 'label_templates'), json_encode(['value' => [$template, $wrong]]));
+        $this->assertCount(1, app(LabelOneCRead::class)->templates($source));
+        $this->assertNull(app(LabelOneCRead::class)->fromTask($source)['lines'][0]['barcode']['type']);
+        $read = app(LabelOneCRead::class)->withTemplate($source, $key);
+        $this->assertSame('odata_read', $read->type);
+        $this->assertSame($key, $read->payload['label_template_key']);
+        $this->assertStringContainsString($key, urldecode($read->payload['queries']['label_templates']));
+        $p['label_template_key'] = $key;
+        $source->update(['payload' => $p]); // completed isolated reply of selected-template GET
+        $data = app(LabelOneCRead::class)->fromTask($source);
+        $this->assertSame('EAN13', $data['lines'][0]['barcode']['type']);
+        $this->assertStringContainsString($key, $data['lines'][0]['barcode']['evidence']);
+        $this->assertFalse($data['lines'][0]['marking']['confirmed']);
+        $doc = app(LabelDocument::class)->save($data, $source);
+        $refresh = app(LabelSync::class)->refresh($doc);
+        $this->assertSame($key, $refresh->payload['label_template_key']);
+        $p['label_barcode_schema']['type_field'] = 'ТипШтрихкода';
+        $source->update(['payload' => $p]);
+        $codes = ODataReadTaskHandler::part($source, 'label_barcodes')['json'];
+        $codes['value'][0]['ТипШтрихкода'] = 'EAN8';
+        Storage::disk('local')->put(ODataReadTaskHandler::file($source, 'label_barcodes'), json_encode($codes));
+        try {
+            app(LabelOneCRead::class)->fromTask($source);
+            $this->fail('A conflicting native type must block the selected template.');
+        } catch (DomainException $e) {
+            $this->assertStringContainsString('противоречит', $e->getMessage());
+        }
+        $template['DeletionMark'] = true;
+        Storage::disk('local')->put(ODataReadTaskHandler::file($source, 'label_templates'), json_encode(['value' => [$template]]));
+        $this->expectException(DomainException::class);
+        app(LabelOneCRead::class)->fromTask($source);
     }
 
     public function test_cancelled_reference_does_not_offer_an_empty_label_document(): void

@@ -70,6 +70,14 @@ class ProductLabels extends Page
             $labelMetadata = OneCAgentTask::when(data_get($task->payload, 'metadata_task_id'), fn ($q) => $q->whereKey($task->payload['metadata_task_id']))->where('created_by', auth()->id())->where('status', OneCAgentTask::DONE)->where('payload->product_labels', true)->where('payload->parts->label_metadata->code', 200)->latest('id')->first();
         }
 
+        $labelTemplates = [];
+        if ($task && $task->status === OneCAgentTask::DONE && data_get($task->payload, 'label_document_key')) {
+            try {
+                $labelTemplates = app(LabelOneCRead::class)->templates($task);
+            } catch (\DomainException $e) {
+                $error = $e->getMessage();
+            }
+        }
         $barcodeResult = null;
         $barcodeError = session('label_barcode_error');
         if ($task && data_get($task->payload, 'label_barcode_check') && $task->status === OneCAgentTask::DONE) {
@@ -92,7 +100,7 @@ class ProductLabels extends Page
 
         $batch = request('batch') ? ProductLabelBatch::where('user_id', auth()->id())->findOrFail(request('batch')) : null;
 
-        return compact('batch', 'order', 'doc', 'preview', 'error', 'task', 'barcodeResult', 'barcodeError', 'number', 'readOrders', 'labelMetadata', 'documentType') + ['documents' => ProductLabelDocument::when($order, fn ($q) => $q->where('document_key', $order->onec_order_guid))->latest('updated_at')->limit(30)->get()->filter(fn ($d) => $canSee($d->document_key)), 'organizations' => OneCReference::where('kind', 'organization')->where('deletion_mark', false)->get(),
+        return compact('batch', 'order', 'doc', 'preview', 'error', 'task', 'barcodeResult', 'barcodeError', 'number', 'readOrders', 'labelMetadata', 'documentType', 'labelTemplates') + ['documents' => ProductLabelDocument::when($order, fn ($q) => $q->where('document_key', $order->onec_order_guid))->latest('updated_at')->limit(30)->get()->filter(fn ($d) => $canSee($d->document_key)), 'organizations' => OneCReference::where('kind', 'organization')->where('deletion_mark', false)->get(),
             'batches' => $doc ? ProductLabelBatch::where('document_id', $doc->id)->where('user_id', auth()->id())->latest()->limit(10)->get() : collect()];
     }
 }

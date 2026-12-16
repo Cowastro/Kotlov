@@ -156,8 +156,38 @@ final class LabelOneCRead
             $barcodeFilter[] = "Номенклатура_Key eq guid'".$k."'";
         }
         $queries['label_barcodes'] = ODataReadTaskHandler::path($schema['barcode_entity'], ['$filter' => implode(' or ', $barcodeFilter), '$top' => '1001']);
+        if ($schema['template_entity']) {
+            $queries['label_templates'] = ODataReadTaskHandler::path($schema['template_entity'], ['$select' => 'Ref_Key,Description,DeletionMark,ТипШтрихкода,Назначение,ДляЧего,ДляЧего_Type', '$filter' => 'DeletionMark eq false', '$top' => '1001']);
+        }
 
         return app(OneCAgentTasks::class)->enqueue(ODataReadTaskHandler::TYPE, null, 'Этикетки · полные данные '.$doc['Ref_Key'], auth()->user(), ['product_labels' => true, 'label_entity' => $entity, 'label_document_key' => $doc['Ref_Key'], 'label_field_map' => app(LabelOneCFields::class)->mapping(), 'metadata_task_id' => $metadata->id, 'label_barcode_schema' => $schema['barcode_schema'], 'queries' => $queries]);
+    }
+
+    /** Explicit manager choice of an existing 1C print template; never write a 1C setting. */
+    public function withTemplate(OneCAgentTask $source, string $key): OneCAgentTask
+    {
+        app(LabelPreview::class)->authorize();
+        abort_unless($source->created_by === auth()->id() && data_get($source->payload, 'product_labels') === true, 403);
+        $templates = $this->templates($source);
+        if (! collect($templates)->contains('Ref_Key', $key) || ! isset($source->payload['label_document_key'])) {
+            throw new \DomainException('Выбранный шаблон не подтверждён ответом 1С.');
+        }
+        $p = $source->payload;
+        $queries = $p['queries'];
+        $queries['label_templates'] = ODataReadTaskHandler::path('Catalog_ШаблоныЭтикетокИЦенников', ['$filter' => "Ref_Key eq guid'".$key."'", '$select' => 'Ref_Key,Description,DeletionMark,ТипШтрихкода,Назначение,ДляЧего,ДляЧего_Type', '$top' => '2']);
+
+        return app(OneCAgentTasks::class)->enqueue(ODataReadTaskHandler::TYPE, null, 'Этикетки · шаблон '.$key.' · '.$source->id, auth()->user(), array_merge(array_intersect_key($p, array_flip(['product_labels', 'label_entity', 'label_document_key', 'label_field_map', 'metadata_task_id', 'label_barcode_schema'])), ['queries' => $queries, 'label_template_key' => $key]));
+    }
+
+    public function templates(OneCAgentTask $task): array
+    {
+        if (! isset($task->payload['queries']['label_templates'])) {
+            return [];
+        }
+
+        $items = array_column($this->completeRows(ODataReadTaskHandler::part($task, 'label_items')), 'Ref_Key');
+
+        return array_values(array_filter($this->completeRows(ODataReadTaskHandler::part($task, 'label_templates')), fn ($t) => ($t['DeletionMark'] ?? true) === false && Str::isUuid($t['Ref_Key'] ?? '') && in_array($t['ТипШтрихкода'] ?? null, ['EAN13', 'EAN8'], true) && ($t['Назначение'] ?? null) === 'ЭтикеткаДляТоваров' && ($t['ДляЧего_Type'] ?? null) === 'StandardODATA.Catalog_Номенклатура' && (($t['ДляЧего'] ?? null) === OneCReferences::ZERO || (count(array_unique($items)) === 1 && in_array($t['ДляЧего'] ?? null, $items, true)))));
     }
 
     private function completeRows(array $part): array
@@ -190,6 +220,13 @@ final class LabelOneCRead
         $barcodePart = ODataReadTaskHandler::part($task, 'label_barcodes');
         $this->completeRows($barcodePart);
         $barcodes = app(LabelOneCBarcodes::class)->normalize($barcodePart['json'], $task->payload['label_barcode_schema'] ?? ['unit_field' => 'Упаковка_Key', 'type_field' => 'ТипШтрихкода']);
+        $template = null;
+        if ($key = data_get($task->payload, 'label_template_key')) {
+            $template = collect($this->templates($task))->firstWhere('Ref_Key', $key);
+            if (! $template) {
+                throw new \DomainException('Выбранный шаблон 1С удалён, недоступен или имеет неподдерживаемый тип.');
+            }
+        }
         $lines = [];
         foreach ($doc['Товары'] ?? [] as $i => $row) {
             if (($row['Отменено'] ?? false) === true) {
@@ -199,13 +236,25 @@ final class LabelOneCRead
             $ck = $row['Характеристика_Key'] ?? null;
             $pk = $row['Упаковка_Key'] ?? null;
             $item = $items->get($ik);
-            $pack = $packages->get($pk);
             $char = $chars->get($ck);
-            if (! $item || ! $pack || ! $ck || ($ck !== OneCReferences::ZERO && ! $char) || ($item['DeletionMark'] ?? true) !== false || ($pack['DeletionMark'] ?? true) !== false) {
-                throw new \DomainException('Нет полного подтверждения товара, характеристики и упаковки.');
+            if (! $item || ! $ck || ($ck !== OneCReferences::ZERO && ! $char) || ($item['DeletionMark'] ?? true) !== false) {
+                throw new \DomainException('Нет полного подтверждения товара и характеристики.');
             }
-            if (! str_starts_with($item['Артикул'] ?? '', 'TS.') || ! in_array(mb_strtolower(trim($pack['Description'] ?? '', ' .')), ['шт', 'штука', 'штуки'], true) || (! is_numeric($pack['Числитель'] ?? null) || ! is_numeric($pack['Знаменатель'] ?? null) || (float) $pack['Знаменатель'] <= 0 || (float) $pack['Числитель'] / (float) $pack['Знаменатель'] !== 1.0)) {
-                throw new \DomainException('Не подтверждены категория Теплов и Сухов, упаковка по 1 штуке и коэффициент 1.');
+            if ($pk === OneCReferences::ZERO) {
+                $pack = $item['ЕдиницаИзмерения'] ?? null;
+                if (($item['ИспользоватьУпаковки'] ?? null) !== false || ! is_array($pack) || ($pack['Ref_Key'] ?? null) !== ($item['ЕдиницаИзмерения_Key'] ?? null) || ! Str::isUuid($pack['Ref_Key'] ?? '') || $pack['Ref_Key'] === OneCReferences::ZERO || ! is_numeric($row['КоличествоУпаковок'] ?? null) || (float) $row['КоличествоУпаковок'] !== (float) ($row['Количество'] ?? -1)) {
+                    throw new \DomainException('Пустая упаковка: не подтверждены основная единица, отключённые упаковки и количество 1:1.');
+                }
+                // A base unit is not a conversion package; its numerator/denominator may both be zero in 1C.
+                // Keep the ZERO package key for exact barcode identity, do not replace it by the base unit GUID.
+            } else {
+                $pack = $packages->get($pk);
+                if (! $pack || ! is_numeric($pack['Числитель'] ?? null) || ! is_numeric($pack['Знаменатель'] ?? null) || (float) $pack['Знаменатель'] <= 0 || (float) $pack['Числитель'] / (float) $pack['Знаменатель'] !== 1.0) {
+                    throw new \DomainException('Не подтверждены упаковка по 1 штуке и коэффициент 1.');
+                }
+            }
+            if (! str_starts_with($item['Артикул'] ?? '', 'TS.') || ($pack['DeletionMark'] ?? true) !== false || ! in_array(mb_strtolower(trim($pack['Description'] ?? '', ' .')), ['шт', 'штука', 'штуки'], true)) {
+                throw new \DomainException('Не подтверждены категория Теплов и Сухов и штучная единица.');
             }
             $matches = array_values(array_filter($barcodes, fn ($b) => ($b['Номенклатура_Key'] ?? null) === $ik && ($b['Характеристика_Key'] ?? null) === $ck && ($b['Упаковка_Key'] ?? null) === $pk));
             $barcode = null;
@@ -214,7 +263,12 @@ final class LabelOneCRead
                 $type = match ($b['ТипШтрихкода'] ?? null) {
                     'EAN13','EAN-13' => 'EAN13','EAN8','EAN-8' => 'EAN8',default => null
                 };
-                $barcode = ['code' => (string) ($b['Штрихкод'] ?? ''), 'type' => $type, 'item_key' => $ik, 'characteristic_key' => $ck, 'package_key' => $pk, 'origin' => 'onec_exact', 'evidence' => 'OneCBridge #'.$task->id.' · '.($task->finished_at ?? now())->toIso8601String()];
+                $templateType = $template['ТипШтрихкода'] ?? null;
+                if ($templateType && filled($b['ТипШтрихкода'] ?? null) && $type !== $templateType) {
+                    throw new \DomainException('Тип регистра штрихкодов противоречит выбранному шаблону 1С.');
+                }
+                $type ??= $templateType;
+                $barcode = ['code' => (string) ($b['Штрихкод'] ?? ''), 'type' => $type, 'item_key' => $ik, 'characteristic_key' => $ck, 'package_key' => $pk, 'origin' => 'onec_exact', 'evidence' => 'OneCBridge #'.$task->id.' · '.($task->finished_at ?? now())->toIso8601String().($template ? ' · тип из шаблона 1С '.$template['Ref_Key'] : '')];
             }
             $markFields = app(LabelOneCFields::class)->read($item, $task->payload['label_field_map'] ?? []);
             foreach (['manufacturer' => ['Производитель', 'Производитель_Key'], 'country' => ['СтранаПроисхождения', 'СтранаПроисхождения_Key']] as $field => [$expanded, $reference]) {

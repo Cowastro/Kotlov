@@ -66,6 +66,7 @@
 @endif
 @if(data_get($task->payload,'parts.label_orders.code')===200)
 @if(data_get($task->payload,'label_document_key'))
+@if($labelTemplates && !data_get($task->payload,'label_template_key'))<form method="post" action="{{route('product-labels.template',$task)}}">@csrf<label>Тип кода из штатного шаблона 1С<select name="template_key" required><option value="">Выберите шаблон явно</option>@foreach($labelTemplates as $template)<option value="{{$template['Ref_Key']}}">{{$template['Description']}} · {{$template['ТипШтрихкода']}}</option>@endforeach</select></label><p>Это выбор кодировки для этого предпросмотра, без изменения шаблона или карточек 1С. Состав и выбранный шаблон будут перечитаны.</p><button>Прочитать с выбранным шаблоном</button></form>@endif
 <form method="post" action="{{route('product-labels.consume',$task)}}">@csrf<button>Подготовить из полного ответа 1С</button></form>
 @else
 @if($readOrders && $labelMetadata)
@@ -109,11 +110,12 @@
 @foreach(\App\Services\ProductLabels\LabelMarking::FIELDS as $key=>$caption)<p><strong>{{$caption}}:</strong> {{$l['marking_resolved']['fields'][$key] ?: 'не заполнено'}} <small>{{$l['marking_resolved']['sources'][$key]}}</small></p>
 @endforeach</details>
 @if($l['errors'])
-@foreach($l['errors'] as $e)<p class="labels-alert">{{$e}}</p>
-@endforeach
+<details class="labels-alert"><summary>Что мешает печати: {{count($l['errors'])}}</summary><ul>@foreach($l['errors'] as $e)<li>{{$e}}</li>@endforeach</ul></details>
 @if(empty($l['barcode']['code']))<details><summary>Предложить создание штрихкода</summary><p>Сначала проверьте реестр штрихкодов 1С для этих трёх ID. Если кода действительно нет, зарегистрируйте новый внутренний код у ответственного в 1С и выгрузите его с точной связью. Это отдельное действие, не EAN из артикула. Код базового товара использовать нельзя. KOTLOV не записывает выдуманный EAN и не меняет 1С из печати.</p><p>Заявка на внутренний код: {{$l['item_key']}} / {{$l['characteristic_key']}} / {{$l['package_key']}}.</p></details>
 @endif
-@else
+@endif
+@if(isset($l['layout'],$l['text']))
+@if($l['errors'])<p><strong>Предпросмотр неполный — печать заблокирована.</strong></p>@endif
 @php($b=$l['layout'])
 @php($w=$preview['format']==='40x42'?40:70)
 @php($h=$preview['format']==='40x42'?42:100)
@@ -124,9 +126,17 @@
 @if($bit==='1')<i style="position:absolute;left:{{($w-$b['width'])/2+($b['left']+$i)*$b['x']}}mm;top:{{$h-3.5-5*$b['x']-$b['height']}}mm;width:{{$b['x']}}mm;height:{{$b['height']}}mm;background:black"></i>
 @endif
 @endforeach<div class="digits">{{$b['code']}}</div></div></div><p>{{$b['type']}} · модуль {{$b['dots']}} точек · ширина с полями {{round($b['width'],2)}} мм. Источник: {{$l['barcode']['evidence']}}</p>
+@elseif(isset($l['preview_text']))
+@php($w=$preview['format']==='40x42'?40:70)
+@php($h=$preview['format']==='40x42'?42:100)
+<p><strong>Неполный предпросмотр. Размещение штрихкода не подтверждено, печать заблокирована.</strong></p>
+<div class="labels-scroll"><div class="label-preview" style="width:{{$w}}mm;height:{{$h}}mm">
+@foreach($l['preview_text'] as $j=>$t)<div style="position:absolute;left:1.5mm;top:{{1.5+$j*($w===40?5.5:8)*1.25*25.4/72}}mm;font-size:{{$w===40?5.5:8}}pt;line-height:1;white-space:nowrap;font-weight:{{$j===0?'bold':'normal'}}">{{$t}}</div>@endforeach
+<div style="position:absolute;bottom:4mm;left:1.5mm;right:1.5mm;height:{{$w===40?8:23}}mm;border:1px dashed #aaa;display:grid;place-items:center;font-size:{{$w===40?5:8}}pt">Штрихкод не размещён — см. причину выше</div><div class="digits">{{$l['barcode']['code'] ?? ''}}</div>
+</div></div>
 @endif</div>
 @endforeach
-<label><input type="checkbox" name="reviewed" value="1" required> Сверил строки, количество, источник/дату, коды и обязательные сведения. Выбранные строки печатаются полностью; проблемные не пропускаются.</label><button @disabled(count($preview['errors'])>0)>Перечитать 1С и подготовить PDF выбранного комплекта</button><p>По умолчанию выбраны все строки. Чтобы печатать только часть, снимите выбор явно. Повторный клик выдаёт тот же комплект.</p>
+<label><input type="checkbox" name="reviewed" value="1" required> Сверил строки, количество, источник/дату, коды и обязательные сведения. Выбранные строки печатаются полностью; проблемные не пропускаются.</label><button @disabled(count($preview['errors'])>0 || collect($preview['rows'])->every(fn($row)=>!empty($row['errors'])))>Перечитать 1С и подготовить PDF выбранного комплекта</button><p>По умолчанию выбраны все строки. Чтобы печатать только часть, снимите выбор явно. Повторный клик выдаёт тот же комплект.</p>
 @if($batches->isNotEmpty())<label>Явная повторная печать<select name="reprint_of"><option value="">Первичная печать</option>
 @foreach($batches as $batch)<option value="{{$batch->id}}">Повтор комплекта №{{$batch->id}} · {{$batch->created_at->timezone('Europe/Minsk')->format('d.m H:i')}}</option>
 @endforeach</select></label>
