@@ -32,4 +32,21 @@ final class LabelPartiesTest extends TestCase
         $this->expectException(DomainException::class);
         $service->supplement($p, $line, $item, 'O', fn ($key) => array_merge($rows($key), $rows($key)));
     }
+
+    public function test_shipments_select_independent_bindings_and_reject_duplicates(): void
+    {
+        $service = new LabelParties;
+        $first = ['line' => '1', 'item' => 'A', 'document' => 'D', 'factory' => 'F', 'seller' => 'S', 'org' => 'O', 'inn' => '01', 'unp' => '02', 'source' => 'https://example.test', 'code' => '123'];
+        $second = ['line' => '2', 'item' => 'B', 'code' => '456'] + $first;
+        $third = ['line' => '3', 'item' => 'C', 'code' => '789'] + $first;
+        $profile = $first + ['additional_lines' => [$third, $second]];
+        self::assertSame($first, $service->forLine($profile, ['line_key' => '1', 'item_key' => 'A']));
+        self::assertSame($second, $service->forLine($profile, ['line_key' => '2', 'item_key' => 'B']));
+        self::assertSame($third, $service->forLine($profile, ['line_key' => '3', 'item_key' => 'C']));
+        self::assertNull($service->forLine($profile, ['line_key' => '2', 'item_key' => 'C']));
+        self::assertNull($service->forLine($first, ['line_key' => '3', 'item_key' => 'C']));
+        $profile['additional_lines'][] = $second;
+        $this->expectException(DomainException::class);
+        $service->forLine($profile, ['line_key' => '2', 'item_key' => 'B']);
+    }
 }
