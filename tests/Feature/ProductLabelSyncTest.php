@@ -111,6 +111,23 @@ class ProductLabelSyncTest extends TestCase
         Queue::assertNothingPushed();
     }
 
+    public function test_native_write_failure_keeps_raw_response_without_confirming_or_refreshing(): void
+    {
+        $doc = $this->doc(true);
+        $task = $this->propose($doc);
+        $bridge = app(OneCAgentTasks::class);
+        $bridge->claimNext([LabelItemUpdateTaskHandler::TYPE], 23);
+        $raw = json_encode(['odata.error' => ['message' => ['value' => 'Нативная проверка 1С отклонила запись']]], JSON_UNESCAPED_UNICODE);
+        app(ODataReadTaskHandler::class)->storePart($task, 'label_write_error', 500, $raw);
+        $failed = $bridge->finish($task->fresh(), ['ok' => false, 'error' => 'HTTP 500: Нативная проверка 1С отклонила запись']);
+        $this->assertSame(OneCAgentTask::FAILED, $failed->status);
+        $this->assertSame($raw, ODataReadTaskHandler::part($failed, 'label_write_error')['raw']);
+        $this->assertArrayNotHasKey('refresh_task_id', $failed->payload);
+        $this->assertSame('', $doc->fresh()->snapshot['lines'][0]['marking']['fields']['importer_address']);
+        $this->assertDatabaseCount('orders', 0);
+        Mail::assertNothingSent();
+    }
+
     public function test_wrong_readback_never_uses_pending_values(): void
     {
         $d = $this->doc(true);

@@ -155,7 +155,7 @@ final class LabelSync
         }
 
         return app(OneCAgentTasks::class)->enqueue(LabelItemUpdateTaskHandler::TYPE, null, $title, $actor, ['approved_by' => $actor->id, 'approved_at' => now()->toIso8601String(), 'document_id' => $doc->id, 'source_task_id' => $source->id, 'item_key' => $itemKey, 'data_version' => $item['DataVersion'], 'changes' => $changes, 'proofs' => array_intersect_key($proofs, $values),
-            'queries' => ['label_item_readback' => ODataReadTaskHandler::path('Catalog_Номенклатура', ['$filter' => "Ref_Key eq guid'".$itemKey."'", '$top' => '2'])]]);
+            'queries' => ['label_write_error' => '', 'label_item_readback' => ODataReadTaskHandler::path('Catalog_Номенклатура', ['$filter' => "Ref_Key eq guid'".$itemKey."'", '$top' => '2'])]]);
     }
 
     public function verify(ProductLabelBatch $batch, ProductLabelDocument $doc): void

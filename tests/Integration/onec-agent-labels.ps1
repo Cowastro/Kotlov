@@ -16,7 +16,7 @@ function Invoke-Curl($url,$method,$headers,$user,$body,$extra,$outFile,$headFile
  }
  if($method -ne 'PATCH' -or $decoded -notmatch 'Catalog_Номенклатура'){throw 'Unexpected fixture request'}
  $script:patches++;$script:lastHeaders=$headers;$patch=(New-SupplyJson).DeserializeObject([IO.File]::ReadAllText($body,$Utf8));$script:lastBody=$patch
- if($script:deny){return $script:deny}
+ if($script:deny){[IO.File]::WriteAllText($outFile,$script:errorBody,$Utf8);return $script:deny}
  if($headers -notcontains ('If-Match: '+$script:item['DataVersion'])){return '412'}
  foreach($k in $patch.Keys){$script:item[$k]=$patch[$k]};$script:item['DataVersion']='AAAAAAAC'
  if($script:lost){$script:lost=$false;throw 'Transport outcome unknown after fixture apply'}
@@ -30,6 +30,7 @@ function Reset-Fixture {
  $script:item=@{Ref_Key=$key;DataVersion='AAAAAAAB';IsFolder=$false;DeletionMark=$false;Description='DEMO pipe';'Артикул'='TS.FIXTURE';'Цена'=100;'Остаток'=17;'Производитель_Key'='00000000-0000-0000-0000-000000000000';'ДополнительныеРеквизиты'=@(@{'Свойство_Key'=$property;'Значение_Type'='Edm.String';'Значение'='';'ТекстоваяСтрока'='';'LineNumber'=1})}
  $script:refs=@{};$script:refs[$ref]=@{Ref_Key=$ref;DeletionMark=$false;Description='DEMO maker'}
 }
+$DoneDir=Join-Path $env:TEMP ('labels-diag-'+[guid]::NewGuid());[void][IO.Directory]::CreateDirectory($DoneDir);$script:errorBody='{"odata.error":{"message":{"value":"1C validation: required manufacturer"}}}';
 if($StateFile -and $TaskFile -and $ResultFile){
  # This mode is only a local fixture transport, never an actual 1C connection.
  $state=(New-SupplyJson).DeserializeObject([IO.File]::ReadAllText($StateFile,$Utf8));$script:item=$state['item'];$script:refs=$state['refs'];if(-not $script:refs){$script:refs=@{}}
@@ -37,6 +38,7 @@ if($StateFile -and $TaskFile -and $ResultFile){
  catch{$result=@{ok=$false;error=[string]$_;parts=@{}}}
  $state['item']=$script:item;[IO.File]::WriteAllText($StateFile,(New-SupplyJson).Serialize($state),$Utf8);[IO.File]::WriteAllText($ResultFile,(New-SupplyJson).Serialize($result),$Utf8);exit 0
 }
+
 $script:checks=0
 function Check($condition,$name){$script:checks++;if(-not $condition){throw $name}}
 function Fails($action,$match){$script:checks++;try{&$action}catch{if([string]$_ -like ('*'+$match+'*')){return};throw};throw ('Expected failure: '+$match)}
@@ -52,4 +54,5 @@ Reset-Fixture;$native=@{kind='reference';field='manufacturer';target='Произ
 Reset-Fixture;$script:refs[$ref]['DeletionMark']=$true;Fails {Do-LabelItemUpdate '1' (Plan $key 'AAAAAAAB' @($native))} 'Не подтверждена';Check ($script:patches -eq 0) 'deleted reference never assigned'
 Reset-Fixture;$script:item['ДополнительныеРеквизиты'][0]['Ref_Key']=$key;$script:item['ДополнительныеРеквизиты']+=@{'Свойство_Key'='ffffffff-0000-0000-0000-000000000099';'Значение_Type'='Edm.String';'Значение'='unrelated';'ТекстоваяСтрока'='';LineNumber=2};[void](Do-LabelItemUpdate '1' $lines);Check ($script:lastBody['ДополнительныеРеквизиты'].Count -eq 2 -and $script:item['ДополнительныеРеквизиты'][1]['Значение'] -eq 'unrelated') 'unrelated rows preserved';Check (-not $script:lastBody['ДополнительныеРеквизиты'][0].ContainsKey('Ref_Key')) 'readonly owner key is not patched'
 Reset-Fixture;$script:item['ДополнительныеРеквизиты'][0]['Ref_Key']=$ref;Fails {Do-LabelItemUpdate '1' $lines} 'другой';Check ($script:patches -eq 0) 'foreign row owner rejected'
+Reset-Fixture;$script:deny='500';Fails {Do-LabelItemUpdate '901' $lines} 'required manufacturer';Check ($script:patches -eq 1 -and $script:readbacks -eq 0) 'failed write never retried or confirmed';$saved=Join-Path $DoneDir 'label-write-error-901.json';Check ([IO.File]::ReadAllText($saved,$Utf8) -eq $script:errorBody) 'raw first 1C response retained';[IO.File]::WriteAllText($Out,'{"later":"response overwritten"}',$Utf8);[void](Save-LabelWriteFailure '901' '500');Check ([IO.File]::ReadAllText($saved,$Utf8) -eq $script:errorBody) 'later response cannot overwrite first failure'
 Write-Output ('PASS: '+$script:checks+' isolated label-agent checks; no network or production 1C')

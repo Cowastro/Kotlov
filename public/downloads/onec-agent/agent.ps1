@@ -1,4 +1,4 @@
-﻿# KOTLOV agent for the 1C server (PowerShell 2.0, curl.exe next to it). Version 22: explicit standalone label card repair; original missing-only contract preserved.
+﻿# KOTLOV agent for the 1C server (PowerShell 2.0, curl.exe next to it). Version 23: preserve the first native label write failure before reporting; no automatic retry.
 # Takes tasks from kotlov.by one at a time, does them in 1C through the local OData publication and reports back.
 # Task kinds: price_batch — an UNPOSTED «Установка цен номенклатуры»; onec_order — an UNPOSTED «Заказ клиента»;
 # onec_item — a new «Номенклатура» (only when 1C has no item with that article); onec_supplier_order — an UNPOSTED «Заказ поставщику»;
@@ -8,7 +8,7 @@
 param([switch]$Check, [string]$NativeProbe, [switch]$Listen)
 
 $ErrorActionPreference = 'Stop'
-$AgentVersion = '22'
+$AgentVersion = '23'
 $Root = Split-Path -Parent $MyInvocation.MyCommand.Path
 $Curl = Join-Path $Root 'curl\bin\curl.exe'
 $ConfigPath = Join-Path $Root 'agent.config'
@@ -253,7 +253,7 @@ function Do-LabelItemUpdate([string]$id, [string[]]$lines) {
         [IO.File]::WriteAllText($Body, $json, $Utf8)
         $url = $OData + [Uri]::EscapeDataString('Catalog_Номенклатура') + "(guid'" + $key + "')?" + '$format=json'
         $code = Invoke-Curl $url 'PATCH' @('Content-Type: application/json; charset=utf-8','Accept: application/json',('If-Match: ' + $expected)) $ODataUser $Body @() $Out
-        if ($code -ne '200' -and $code -ne '204') { throw ('Реквизиты не записаны: HTTP ' + $code + '. Перечитайте 1С; автоматической повторной записи нет') }
+        if ($code -ne '200' -and $code -ne '204') { throw (Save-LabelWriteFailure $id $code) }
     }
     $readback = Read-LabelItem $key
     if ((Check-LabelChanges $readback $changes $false) -ne 0) { throw 'Обратное чтение не подтвердило запись реквизитов' }
@@ -267,6 +267,20 @@ function Do-LabelItemUpdate([string]$id, [string[]]$lines) {
 # no order, posting, barcode-register, price, stock or DataLoadMode writes.
 function Label-ObjectUrl([string]$entity, [string]$key) {
     return ($OData + [Uri]::EscapeDataString($entity) + "(guid'" + (Supply-Guid $key) + "')?" + '$format=json')
+}
+function Save-LabelWriteFailure([string]$id, [string]$code) {
+    if ($id -notmatch '^\d+$') { throw 'Invalid label diagnostic task' }
+    # Capture BEFORE reporting/uploading, which reuses $Out. Never replace the first failure or retry PATCH.
+    $message = Label-WriteError 'Реквизиты не записаны:' $code
+    $saved = Join-Path $DoneDir ('label-write-error-' + $id + '.json')
+    if (-not (Test-Path $saved)) {
+        [IO.File]::WriteAllText($saved, (Read-Answer $Out), $Utf8)
+    }
+    try {
+        $upload = Join-Path $DoneDir ('label-write-error-' + $id + '-upload.txt')
+        [void](Invoke-Curl ($Site + '/1c/agent/tasks/' + $id + '/part?name=label_write_error&code=' + $code) 'POST' ($SiteHeaders + @('Content-Type: application/octet-stream')) $null $saved @() $upload)
+    } catch { } # Diagnostic delivery cannot hide the original 1C failure.
+    return ($message + '; diagnostic=label-write-error-' + $id + '.json; automatic retry disabled')
 }
 function Label-WriteError([string]$prefix, [string]$code) {
     $detail=''
