@@ -16,6 +16,7 @@ function Invoke-Curl($url,$method,$headers,$user,$body,$extra,$outFile,$headFile
  }
  if($method -ne 'PATCH' -or $decoded -notmatch 'Catalog_Номенклатура'){throw 'Unexpected fixture request'}
  $script:patches++;$script:lastHeaders=$headers;$patch=(New-SupplyJson).DeserializeObject([IO.File]::ReadAllText($body,$Utf8));$script:lastBody=$patch
+ if($script:deny -and $script:applyBeforeFailure){$script:item['Производитель_Key']=$patch['Производитель_Key'];$script:item['DataVersion']='AAAAAAAC'}
  if($script:deny){[IO.File]::WriteAllText($outFile,$script:errorBody,$Utf8);return $script:deny}
  if($headers -notcontains ('If-Match: '+$script:item['DataVersion'])){return '412'}
  foreach($k in $patch.Keys){$script:item[$k]=$patch[$k]};$script:item['DataVersion']='AAAAAAAC'
@@ -59,4 +60,15 @@ Reset-Fixture;$previous='dddddddd-0000-0000-0000-000000000001';$script:item['П�
 Reset-Fixture;$script:item['Производитель_Key']=$ref; $badCas=@{};foreach($k in $casChange.Keys){$badCas[$k]=$casChange[$k]};$badCas['value']='eeeeeeee-0000-0000-0000-000000000002';$script:refs[$badCas['value']]=@{Ref_Key=$badCas['value'];DeletionMark=$false};$badLines=Plan $key 'AAAAAAAB' @($badCas);$badLines[0]='label_contract|2';Fails {Do-LabelItemUpdate '903' $badLines} 'CAS conflict';Check ($script:patches -eq 0) 'other current maker blocks CAS'
 Reset-Fixture;Fails {Do-LabelItemUpdate '904' (Plan $key 'AAAAAAAB' @($casChange))} 'not allowed';Check ($script:patches -eq 0) 'legacy missing-only contract cannot replace'
 Reset-Fixture;$other=Plan $key 'AAAAAAAB' @($c);$other[0]='label_contract|2';Fails {Do-LabelItemUpdate '905' $other} 'cannot write other fields';Check ($script:patches -eq 0) 'manufacturer contract cannot write extra properties'
+Reset-Fixture;$script:item['Производитель_Key']=$previous;$script:deny='500'
+Fails {Do-LabelItemUpdate '907' $casLines} 'Изготовитель и версия карточки не изменились'
+Check ($script:patches -eq 1 -and $script:readbacks -eq 0 -and ($script:lastHeaders -join '|') -notmatch 'DataLoadMode') 'one ordinary OData write, no retry or false success'
+Check ([IO.File]::ReadAllText((Join-Path $DoneDir 'label-write-error-907.json'),$Utf8) -eq $script:errorBody) 'original failure retained across GET'
+$script:applyBeforeFailure=$true
+Fails {Do-LabelItemUpdate '908' $casLines} 'найден целевой изготовитель'
+Check ($script:patches -eq 2 -and $script:readbacks -eq 0) 'ambiguous outcome never resubmitted or reported as success'
+$script:applyBeforeFailure=$false
+Reset-Fixture;$script:item['Производитель_Key']=$previous;$script:item['DataVersion']='aaaaaaab'
+Fails {Do-LabelItemUpdate '909' $casLines} 'DataVersion'
+Check ($script:patches -eq 0) 'case-sensitive version mismatch stops before request'
 Write-Output ('PASS: '+$script:checks+' isolated label-agent checks; no network or production 1C')

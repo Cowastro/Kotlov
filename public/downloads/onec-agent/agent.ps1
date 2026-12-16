@@ -1,4 +1,4 @@
-﻿# KOTLOV agent for the 1C server (PowerShell 2.0, curl.exe next to it). Version 24: explicit manufacturer CAS in native nomenclature; retained validation diagnostics.
+﻿# KOTLOV agent for the 1C server (PowerShell 2.0, curl.exe next to it). Version 25: OData manufacturer readback on server errors.
 # Takes tasks from kotlov.by one at a time, does them in 1C through the local OData publication and reports back.
 # Task kinds: price_batch — an UNPOSTED «Установка цен номенклатуры»; onec_order — an UNPOSTED «Заказ клиента»;
 # onec_item — a new «Номенклатура» (only when 1C has no item with that article); onec_supplier_order — an UNPOSTED «Заказ поставщику»;
@@ -8,7 +8,7 @@
 param([switch]$Check, [string]$NativeProbe, [switch]$Listen)
 
 $ErrorActionPreference = 'Stop'
-$AgentVersion = '24'
+$AgentVersion = '25'
 $Root = Split-Path -Parent $MyInvocation.MyCommand.Path
 $Curl = Join-Path $Root 'curl\bin\curl.exe'
 $ConfigPath = Join-Path $Root 'agent.config'
@@ -240,7 +240,7 @@ function Do-LabelItemUpdate([string]$id, [string[]]$lines) {
     $item = Read-LabelItem $key
     $different = Check-LabelChanges $item $changes $false $cas
     if ($different -gt 0) {
-        if ($item['DataVersion'] -ne $expected) { throw 'Конфликт DataVersion: карточка изменилась, перечитайте 1С' }
+        if ($item['DataVersion'] -cne $expected) { throw 'Конфликт DataVersion: карточка изменилась, перечитайте 1С' }
         [void](Check-LabelChanges $item $changes $true $cas)
                 $patch = @{}
         foreach ($c in $changes) {
@@ -259,7 +259,26 @@ function Do-LabelItemUpdate([string]$id, [string[]]$lines) {
         [IO.File]::WriteAllText($Body, $json, $Utf8)
         $url = $OData + [Uri]::EscapeDataString('Catalog_Номенклатура') + "(guid'" + $key + "')?" + '$format=json'
         $code = Invoke-Curl $url 'PATCH' @('Content-Type: application/json; charset=utf-8','Accept: application/json',('If-Match: ' + $expected)) $ODataUser $Body @() $Out
-        if ($code -ne '200' -and $code -ne '204') { throw (Save-LabelWriteFailure $id $code) }
+        if ($code -ne '200' -and $code -ne '204') {
+            # Save the original response before another GET reuses the response file.
+            $failure = Save-LabelWriteFailure $id $code
+            if ($cas -and $code -match '^5[0-9][0-9]$') {
+                $state = 'Повторное чтение недоступно, результат неизвестен'
+                try {
+                    $actual = Read-LabelItem $key
+                    $maker = $actual['Производитель_Key']
+                    if ($maker -eq $changes[0]['value']) {
+                        $state = 'При перечитывании найден целевой изготовитель, источник изменения неизвестен'
+                    } elseif ($maker -eq $changes[0]['expected'] -and $actual['DataVersion'] -ceq $expected) {
+                        $state = 'Изготовитель и версия карточки не изменились'
+                    } else {
+                        $state = 'Карточка изменилась, проверьте реквизиты в 1С'
+                    }
+                } catch { }
+                throw ($state + '. ' + $failure)
+            }
+            throw $failure
+        }
     }
     $readback = Read-LabelItem $key
     if ((Check-LabelChanges $readback $changes $false $cas) -ne 0) { throw 'Обратное чтение не подтвердило запись реквизитов' }
