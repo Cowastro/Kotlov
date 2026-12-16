@@ -104,7 +104,7 @@ final class LabelOneCRead
         }
         $queries['label_barcodes'] = ODataReadTaskHandler::path($schema['barcode_entity'], ['$filter' => implode(' or ', $barcodeFilter), '$top' => '1001']);
 
-        return app(OneCAgentTasks::class)->enqueue(ODataReadTaskHandler::TYPE, null, 'Этикетки · полные данные '.$doc['Ref_Key'], auth()->user(), ['product_labels' => true, 'label_document_key' => $doc['Ref_Key'], 'label_field_map' => app(LabelOneCFields::class)->mapping(), 'metadata_task_id' => $metadata->id, 'queries' => $queries]);
+        return app(OneCAgentTasks::class)->enqueue(ODataReadTaskHandler::TYPE, null, 'Этикетки · полные данные '.$doc['Ref_Key'], auth()->user(), ['product_labels' => true, 'label_document_key' => $doc['Ref_Key'], 'label_field_map' => app(LabelOneCFields::class)->mapping(), 'metadata_task_id' => $metadata->id, 'label_barcode_schema' => $schema['barcode_schema'], 'queries' => $queries]);
     }
 
     private function completeRows(array $part): array
@@ -133,7 +133,9 @@ final class LabelOneCRead
         $items = collect($this->completeRows(ODataReadTaskHandler::part($task, 'label_items')))->keyBy('Ref_Key');
         $packages = collect($this->completeRows(ODataReadTaskHandler::part($task, 'label_packages')))->keyBy('Ref_Key');
         $chars = array_key_exists('label_characteristics', $task->payload['queries']) ? collect($this->completeRows(ODataReadTaskHandler::part($task, 'label_characteristics')))->keyBy('Ref_Key') : collect();
-        $barcodes = $this->completeRows(ODataReadTaskHandler::part($task, 'label_barcodes'));
+        $barcodePart = ODataReadTaskHandler::part($task, 'label_barcodes');
+        $this->completeRows($barcodePart);
+        $barcodes = app(LabelOneCBarcodes::class)->normalize($barcodePart['json'], $task->payload['label_barcode_schema'] ?? ['unit_field' => 'Упаковка_Key', 'type_field' => 'ТипШтрихкода']);
         $lines = [];
         foreach ($doc['Товары'] ?? [] as $i => $row) {
             if (($row['Отменено'] ?? false) === true) {
