@@ -3,6 +3,7 @@
 <summary>Реквизиты одной карточки 1С · без заказа</summary>
 <p>Сначала чтение. Затем подтвердите существующие роли изготовителя и импортёра, источники недостающих сведений и замену ошибочной ссылки. Цены, остатки, заказы и резервы не меняются.</p>
 <form method="post" action="{{route('product-labels.read-card')}}" class="labels-grid">@csrf
+@if($task && data_get($task->payload,'repair_task'))<input type="hidden" name="repair_task" value="{{$task->payload['repair_task']}}">@endif
 @foreach(\App\Services\ProductLabels\LabelCardRepair::ENTITIES as $name=>$entity)
 <label>{{$name}} · {{$entity}}<input name="keys[{{$name}}]" required value="{{$task && data_get($task->payload,'label_card') ? data_get($task->payload,'keys.'.$name) : ''}}" placeholder="GUID существующей записи 1С"></label>
 @endforeach

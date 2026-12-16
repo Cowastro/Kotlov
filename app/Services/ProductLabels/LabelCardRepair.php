@@ -99,7 +99,7 @@ final class LabelCardRepair
             }
         }
         foreach (['manufacturer_address' => 'maker_company', 'importer_address' => 'importer'] as $field => $part) {
-            if (! collect($s[$part]['КонтактнаяИнформация'] ?? [])->contains(fn ($c) => ($c['Представление'] ?? '') === $values[$field])) {
+            if (! collect($s[$part]['КонтактнаяИнформация'] ?? [])->contains(fn ($c) => ($c['Тип'] ?? '') === 'Адрес' && ($c['Представление'] ?? '') === $values[$field])) {
                 throw new DomainException('Адрес отсутствует в контактной информации 1С: '.$field);
             }
         }

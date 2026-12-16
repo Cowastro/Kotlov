@@ -52,8 +52,8 @@ class LabelCardRepairTest extends TestCase
             $this->rows[$name] = [['Ref_Key' => $key, 'DeletionMark' => false, 'IsFolder' => false, 'DataVersion' => 'AAAAAAAB', 'Description' => 'Fixture '.$name]];
         }
         $this->rows['item'][0] += ['Артикул' => 'FIXTURE-D150', 'ВидНоменклатуры' => ['НаборСвойств_Key' => $this->keys['property_set']], 'ИспользоватьУпаковки' => false, 'ИспользованиеХарактеристик' => 'НеИспользовать', 'ЕдиницаИзмерения_Key' => $this->keys['item'], 'ЕдиницаИзмерения' => ['Ref_Key' => $this->keys['item'], 'DeletionMark' => false, 'ТипИзмеряемойВеличины' => 'КоличествоШтук'], 'ДополнительныеРеквизиты' => [], 'Производитель_Key' => Repair::ZERO, 'СтранаПроисхождения_Key' => Repair::ZERO, 'ПроизводительИмпортерКонтрагент_Key' => Repair::ZERO];
-        $this->rows['maker_company'][0] += ['НаименованиеПолное' => $this->values['manufacturer'], 'ИНН' => $this->values['manufacturer_tax_id'], 'КонтактнаяИнформация' => [['Представление' => $this->values['manufacturer_address']]]];
-        $this->rows['importer'][0] += ['НаименованиеПолное' => 'Fixture importer LLC', 'ИНН' => $this->values['importer_tax_id'], 'КонтактнаяИнформация' => [['Представление' => $this->values['importer_address']]]];
+        $this->rows['maker_company'][0] += ['НаименованиеПолное' => $this->values['manufacturer'], 'ИНН' => $this->values['manufacturer_tax_id'], 'КонтактнаяИнформация' => [['Тип' => 'Адрес', 'Представление' => $this->values['manufacturer_address']]]];
+        $this->rows['importer'][0] += ['НаименованиеПолное' => 'Fixture importer LLC', 'ИНН' => $this->values['importer_tax_id'], 'КонтактнаяИнформация' => [['Тип' => 'Адрес', 'Представление' => $this->values['importer_address']]]];
         $this->rows['properties'] = [];
         $this->rows['barcodes'] = [['Номенклатура_Key' => $this->keys['item'], 'Характеристика_Key' => Repair::ZERO, 'Упаковка_Key' => Repair::ZERO, 'Штрихкод' => '4680205441370']];
     }
