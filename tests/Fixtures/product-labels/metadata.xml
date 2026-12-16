@@ -1,0 +1,6 @@
+<?xml version="1.0"?><edmx:Edmx xmlns:edmx="http://schemas.microsoft.com/ado/2007/06/edmx"><edmx:DataServices><Schema xmlns="http://schemas.microsoft.com/ado/2009/11/edm" Namespace="StandardODATA">
+<EntityType Name="Catalog_Номенклатура"><Property Name="Ref_Key"/><Property Name="Description"/><Property Name="Артикул"/></EntityType>
+<EntityType Name="Catalog_ХарактеристикиНоменклатуры"><Property Name="Ref_Key"/><Property Name="Description"/></EntityType>
+<EntityType Name="Catalog_УпаковкиЕдиницыИзмерения"><Property Name="Ref_Key"/><Property Name="Description"/></EntityType>
+<EntityType Name="BarcodeType"><Property Name="Номенклатура_Key"/><Property Name="Характеристика_Key"/><Property Name="Упаковка_Key"/><Property Name="Штрихкод"/><Property Name="ТипШтрихкода"/></EntityType>
+<EntityContainer><EntitySet Name="Catalog_Номенклатура" EntityType="StandardODATA.Catalog_Номенклатура"/><EntitySet Name="Catalog_ХарактеристикиНоменклатуры" EntityType="StandardODATA.Catalog_ХарактеристикиНоменклатуры"/><EntitySet Name="Catalog_УпаковкиЕдиницыИзмерения" EntityType="StandardODATA.Catalog_УпаковкиЕдиницыИзмерения"/><EntitySet Name="InformationRegister_ШтрихкодыНоменклатуры" EntityType="StandardODATA.BarcodeType"/></EntityContainer></Schema></edmx:DataServices></edmx:Edmx>

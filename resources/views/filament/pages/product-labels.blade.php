@@ -1,0 +1,85 @@
+<x-filament-panels::page>
+<style>.labels-box{padding:18px;border:1px solid #9995;border-radius:12px;margin-bottom:16px}.labels-box input,.labels-box select{color:#111;background:#fff;padding:8px;border:1px solid #aaa;border-radius:6px;max-width:100%}.labels-box button,.labels-link{display:inline-block;background:#df4145;color:#fff;padding:9px 14px;border:0;border-radius:8px;cursor:pointer;margin:4px}.labels-grid{display:flex;flex-wrap:wrap;gap:12px;align-items:end}.labels-alert{padding:12px;border-left:3px solid #df4145;margin:8px 0}.label-line{padding:14px 0;border-bottom:1px solid #9994}.label-id{font-size:11px;overflow-wrap:anywhere;opacity:.7}.labels-box label{display:block}.label-preview{background:white;color:black;border:1px dashed #aaa;position:relative;flex-shrink:0;box-sizing:border-box}.label-preview .txt{position:absolute;top:1.5mm;left:1.5mm;white-space:nowrap;line-height:1.14}.label-preview .digits{position:absolute;bottom:1mm;width:100%;text-align:center;font-size:7pt}.labels-scroll{overflow:auto}</style>
+<div class="labels-box"><strong>Данные этикетки — из номенклатуры 1С</strong><p>Изготовитель, страна, импортёр и прочие реквизиты не вводятся отдельной базой в KOTLOV. Если сведений нет, заполните подтверждённые данные в карточке 1С и повторите чтение/выгрузку. После обратного чтения обновите предпросмотр. Автоматической подстановки по названию нет.</p><details><summary>Что требуется для записи недостающего через мост</summary><p>Текущий onec_item создаёт новую номенклатуру, не обновляет её реквизиты. Он здесь не вызывается. Для полноценной обратной записи нужен отдельный узкий контракт обновления существующего ID: поля из фактической схемы, DataVersion/If-Match, заполнение только проверенных пустых значений, ответ и обязательное обратное чтение. До подтверждения этого контракта запись из KOTLOV недоступна; локально заполненные данные нельзя выдать как синхронизированные с 1С.</p></details></div>
+<p>Один PDF на комплект, одна этикетка на каждую штуку. Масштаб печати 100%, без «Вписать». Заказы, цены, остатки и статусы не изменяются. Выдача PDF не означает физическую печать.</p>
+@if($order)<div class="labels-box">Заказ CRM: <a href="{{ \App\Filament\Resources\Orders\OrderResource::getUrl('view',['record'=>$order->id]) }}">{{ $order->number }}</a> · 1С {{ $order->onec_order_number ?: ($order->onec_order_guid ?: 'не связан') }}.</div>
+@endif
+@if($errors->any())<div class="labels-alert" role="alert">
+@foreach($errors->all() as $message)<p>{{ $message }}</p>
+@endforeach</div>
+@endif
+@if($error)<div class="labels-alert">{{ $error }}</div>
+@endif
+<div class="labels-box"><h2>Найти заказ в сохранённом срезе 1С</h2><form method="get" class="labels-grid">
+@if($order)<input type="hidden" name="order" value="{{$order->id}}">
+@endif
+<label>Номер<input name="number" value="{{request('number')}}" placeholder="МПУТ-000806"></label><label>С даты<input type="date" name="from" value="{{request('from')}}"></label><label>По дату<input type="date" name="to" value="{{request('to')}}"></label><label>Организация<select name="organization"><option value="">Все доступные</option>
+@foreach($organizations as $o)<option value="{{$o->ref_key}}" @selected(request('organization')===$o->ref_key)>{{$o->description}}</option>
+@endforeach</select></label><button>Найти в срезе</button></form>
+<p>Отсутствие результата в срезе не доказывает отсутствие заказа в 1С.</p>
+@foreach($refs as $ref)<form method="post" action="{{route('product-labels.reference',$ref)}}">@csrf
+@if($order)<input type="hidden" name="order" value="{{$order->id}}">
+@endif<button>Открыть {{$ref->description}} · {{$ref->code}}</button><span>Срез {{$ref->synced_at?->timezone('Europe/Minsk')->format('d.m.Y H:i')}} Минск. Без подтверждённых кодов печать блокируется.</span></form>
+@endforeach
+<details><summary>Прочитать актуальный заказ через мост (без обновления статусов)</summary><form method="post" action="{{route('product-labels.read')}}" class="labels-grid">@csrf<label>Точный номер<input name="number" required value="{{request('number',$order?->onec_order_number)}}"></label><label>С<input type="date" name="from" required value="{{now()->format('Y-m-d')}}"></label><label>По<input type="date" name="to" required value="{{now()->format('Y-m-d')}}"></label><label>Организация<select name="organization" required>
+@foreach($organizations as $o)<option value="{{$o->ref_key}}">{{$o->description}}</option>
+@endforeach</select></label><button>Запросить чтение</button></form><p>Только GET Document_ЗаказКлиента. Запрос не создаёт заказ CRM. Доступность чтения подтверждается ответом моста, не этой кнопкой.</p>
+<form method="post" action="{{route('product-labels.metadata')}}">@csrf<button>Проверить поля обмена 1С</button></form></details></div>
+@if($task)<div class="labels-box"><h2>Чтение №{{$task->id}} · {{$task->statusLabel()}}</h2><p>Обновите страницу после ответа агента. Ошибка: {{$task->error ?: 'нет'}}. Доставка/ошибка — не подтверждение данных.</p>
+@if(data_get($task->payload,'parts.label_orders.code')===200)<a class="labels-link" href="{{route('product-labels.raw',$task)}}">Исходный ответ 1С</a>
+@endif
+@if(data_get($task->payload,'parts.label_orders.code')===200)
+@if(data_get($task->payload,'label_document_key'))
+<form method="post" action="{{route('product-labels.consume',$task)}}">@csrf<button>Подготовить из полного ответа 1С</button></form>
+@else
+<form method="post" action="{{route('product-labels.details',$task)}}">@csrf<label>ID документа из ответа 1С<input name="document_key" required></label><label>Номер успешного чтения метаданных<input name="metadata" type="number" required></label><button>Прочитать все данные строк и точные штрихкоды</button></form><p>Поля и реестр выбираются только из полученных метаданных этой 1С. Если их нет в REST, будет показан недостающий контракт. Унаследованные коды не используются.</p>
+@endif
+@endif
+</div>
+@endif
+<div class="labels-box"><h2>Выгрузка этикеток из 1С</h2><p>Если нужные поля ещё не опубликованы в OData: JSON по контракту v1 (пример приложен к PR). Поля строки: ID номенклатуры, характеристики, упаковки; количество штук; название, исполнение, артикул; точный штрихкод с источником; подтверждённая маркировка и документ. XLS «этик.xls» — образец одной этикетки, в нём нет ID заказа и строк, поэтому он не импортирует заказ.</p>
+<form method="post" enctype="multipart/form-data" action="{{route('product-labels.upload')}}">@csrf
+@if($order)<input type="hidden" name="order" value="{{$order->id}}">
+@endif<label>Файл выгрузки<input type="file" name="export" accept=".json,application/json" required></label><label><input type="checkbox" name="reviewed" value="1" required> Проверил источник выгрузки, точное исполнение, упаковку и документ обязательной маркировки</label><button>Загрузить для предпросмотра</button></form>
+@foreach($documents as $d)<a class="labels-link" href="{{\App\Filament\Pages\ProductLabels::getUrl(['document'=>$d->id,'order'=>$order?->id])}}">{{$d->snapshot['number']}} · выгрузка {{\Carbon\Carbon::parse($d->snapshot['exported_at'])->timezone('Europe/Minsk')->format('d.m.Y H:i')}} Минск</a>
+@endforeach</div>
+@if($preview)
+<div class="labels-box"><h2>Предпросмотр · {{$preview['document']['number']}}</h2><p>{{$preview['document']['source']}} · выгрузка {{\Carbon\Carbon::parse($preview['document']['exported_at'])->timezone('Europe/Minsk')->format('d.m.Y H:i')}} Минск</p><form method="get" class="labels-grid"><input type="hidden" name="document" value="{{$doc->id}}">
+@if($order)<input type="hidden" name="order" value="{{$order->id}}">
+@endif<label>Формат<select name="format"><option value="40x42" @selected($preview['format']==='40x42')>40 × 42 мм</option><option value="70x100" @selected($preview['format']==='70x100')>70 × 100 мм · расширенный</option></select></label><label>Принтер<select name="dpi">
+@foreach([203,300,600] as $dpi)<option @selected($dpi===$preview['dpi'])>{{$dpi}}</option>
+@endforeach</select></label><button>Обновить предпросмотр</button></form>
+@foreach($preview['errors'] as $message)<div class="labels-alert">{{$message}}</div>
+@endforeach
+<form method="post" action="{{route('product-labels.issue',$doc)}}" target="_blank">@csrf<input type="hidden" name="fingerprint" value="{{$preview['fingerprint']}}"><input type="hidden" name="format" value="{{$preview['format']}}"><input type="hidden" name="dpi" value="{{$preview['dpi']}}"><input type="hidden" name="nonce" value="{{(string)\Illuminate\Support\Str::uuid()}}">
+@if($order)<input type="hidden" name="order" value="{{$order->id}}">
+@endif
+@foreach($preview['rows'] as $l)<div class="label-line"><label><input type="checkbox" name="selected[]" value="{{$l['line_key']}}" checked> <strong>{{$l['name']}}</strong> · {{$l['variant']}} · {{$l['article']}} · {{$l['quantity']}} шт. = {{$l['quantity']}} этикеток</label><p class="label-id">Строка {{$l['line_key']}} · Номенклатура {{$l['item_key']}} · Характеристика {{$l['characteristic_key']}} · Упаковка {{$l['package_key']}}</p>
+<details><summary>Изготовитель, импортёр и сведения этикетки</summary>
+@foreach(\App\Services\ProductLabels\LabelMarking::FIELDS as $key=>$caption)<p><strong>{{$caption}}:</strong> {{$l['marking_resolved']['fields'][$key] ?: 'не заполнено'}} <small>{{$l['marking_resolved']['sources'][$key]}}</small></p>
+@endforeach</details>
+@if($l['errors'])
+@foreach($l['errors'] as $e)<p class="labels-alert">{{$e}}</p>
+@endforeach
+@if(empty($l['barcode']['code']))<details><summary>Предложить создание штрихкода</summary><p>Сначала проверьте реестр штрихкодов 1С для этих трёх ID. Если кода действительно нет, зарегистрируйте новый внутренний код у ответственного в 1С и выгрузите его с точной связью. Это отдельное действие, не EAN из артикула. Код базового товара использовать нельзя. KOTLOV не записывает выдуманный EAN и не меняет 1С из печати.</p><p>Заявка на внутренний код: {{$l['item_key']}} / {{$l['characteristic_key']}} / {{$l['package_key']}}.</p></details>
+@endif
+@else
+@php($b=$l['layout'])
+@php($w=$preview['format']==='40x42'?40:70)
+@php($h=$preview['format']==='40x42'?42:100)
+<div class="labels-scroll"><div class="label-preview" style="width:{{$w}}mm;height:{{$h}}mm">
+@foreach($l['text'] as $j=>$t)<div style="position:absolute;left:1.5mm;top:{{1.5+$j*($w===40?5.5:8)*1.25*25.4/72}}mm;font-size:{{$w===40?5.5:8}}pt;line-height:1;white-space:nowrap;font-weight:{{$j===0?'bold':'normal'}}">{{$t}}</div>
+@endforeach
+@foreach(str_split($b['bits']) as $i=>$bit)
+@if($bit==='1')<i style="position:absolute;left:{{($w-$b['width'])/2+($b['left']+$i)*$b['x']}}mm;top:{{$h-3.5-5*$b['x']-$b['height']}}mm;width:{{$b['x']}}mm;height:{{$b['height']}}mm;background:black"></i>
+@endif
+@endforeach<div class="digits">{{$b['code']}}</div></div></div><p>{{$b['type']}} · модуль {{$b['dots']}} точек · ширина с полями {{round($b['width'],2)}} мм. Источник: {{$l['barcode']['evidence']}}</p>
+@endif</div>
+@endforeach
+<label><input type="checkbox" name="reviewed" value="1" required> Сверил строки, количество, источник/дату, коды и обязательные сведения. Выбранные строки печатаются полностью; проблемные не пропускаются.</label><button @disabled(count($preview['errors'])>0)>Получить PDF выбранного комплекта</button><p>По умолчанию выбраны все строки. Чтобы печатать только часть, снимите выбор явно. Повторный клик выдаёт тот же комплект.</p>
+@if($batches->isNotEmpty())<label>Явная повторная печать<select name="reprint_of"><option value="">Первичная печать</option>
+@foreach($batches as $batch)<option value="{{$batch->id}}">Повтор комплекта №{{$batch->id}} · {{$batch->created_at->timezone('Europe/Minsk')->format('d.m H:i')}}</option>
+@endforeach</select></label>
+@endif</form></div>
+@endif
+</x-filament-panels::page>

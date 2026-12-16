@@ -1166,3 +1166,17 @@ Route::get('/{category}/{subcategory}/{product}', [ProductController::class, 'sh
     ->where('category', '[a-z0-9\-\_]+')
     ->where('subcategory', '[a-z0-9\-\_]+')
     ->where('product', '[a-z0-9\-\_,\(\)\.]+');
+
+// Product labels are private, explicit read/preview/print operations only.
+Route::middleware(['auth', 'throttle:30,1'])->prefix('admin/product-label-operations')->group(function () {
+    $c = \App\Http\Controllers\ProductLabelController::class;
+    Route::post('/upload', [$c, 'upload'])->name('product-labels.upload');
+    Route::post('/reference/{reference}', [$c, 'reference'])->name('product-labels.reference');
+    Route::post('/read', [$c, 'read'])->name('product-labels.read');
+    Route::post('/details/{task}', [$c, 'details'])->name('product-labels.details');
+    Route::post('/consume/{task}', [$c, 'consume'])->name('product-labels.consume');
+    Route::post('/metadata', [$c, 'metadata'])->name('product-labels.metadata');
+    Route::get('/raw/{task}', [$c, 'raw'])->name('product-labels.raw');
+    Route::post('/issue/{document}', [$c, 'issue'])->name('product-labels.issue');
+    Route::get('/pdf/{batch}', [$c, 'pdf'])->name('product-labels.pdf');
+});
