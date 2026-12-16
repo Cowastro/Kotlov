@@ -242,13 +242,15 @@
                                     </div>
                                 </div>
                             @endisset
+                            {{-- До конца акции ЭкоКамин — один новогодний слайд вместо слайдов Primo, акции, ПРАЙМ и Шамана. --}}
+                            @php($ecoNewYear = ($ecokaminPromoHits ?? collect())->count() >= 3 && \App\Support\Promotions\EcokaminPromotion::isRunning())
+                            @if($ecoNewYear)
+                            @include('partials.ecokamin-newyear-slide')
+                            @else
                             @include('partials.ecokamin-primo-slide')
-                            @if(($ecokaminPromoHits ?? collect())->count() >= 3 && now()->lt(\Carbon\CarbonImmutable::parse(\App\Console\Commands\ApplyEcokaminOctoberSaleCommand::ENDS_AT, 'Europe/Minsk')))
-                            <div class="swiper-slide">
-                                @include('partials.ecokamin-promo-slide')
-                            </div>
                             @endif
                             @forelse($bannersHero as $banner)
+                            @continue($ecoNewYear && in_array($banner->image, ['banners/ecokamin-prime-launch', 'banners/invicta-shaman-launch.svg'], true))
                             <div class="swiper-slide">
                                 @if($banner->image === 'banners/ecokamin-prime-launch')
                                 <div class="slider-wrap slideshow-wrap rounded-20 overflow-hidden prime-cover">
