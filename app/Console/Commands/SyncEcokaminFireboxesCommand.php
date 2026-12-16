@@ -19,7 +19,8 @@ class SyncEcokaminFireboxesCommand extends Command
         {--no-images : Do not download product images}
         {--enrich : Generate AI descriptions for products that have none (DeepSeek)}
         {--sleep=150 : Delay between product requests in milliseconds}
-        {--only-new : Create cards that do not exist yet and never touch existing ones (prices of running promotions stay)}';
+        {--only-new : Create cards that do not exist yet and never touch existing ones (prices of running promotions stay)}
+        {--prices-only : Update only price, old price and stock of existing cards; names, SEO, photos and texts stay, no card is created}';
 
     protected $description = 'Scrape ecokamin.ru fireboxes (кроме Invicta) and sync prices, cards, photos and attributes.';
 
@@ -131,6 +132,27 @@ class SyncEcokaminFireboxesCommand extends Command
                 $product = $this->findProduct($merged, $supplierId);
                 $isNew = ! $product;
                 $images = [];
+
+                if ((bool) $this->option('prices-only')) {
+                    if (! $product) {
+                        $stats['skipped_missing'] = ($stats['skipped_missing'] ?? 0) + 1;
+
+                        continue;
+                    }
+                    DB::table('products')->where('id', $product->id)->update([
+                        'price' => $merged['price_byn'] ?? 0,
+                        'price_old' => $merged['price_old_byn'] ?? null,
+                        'is_sale' => $merged['price_old_byn'] !== null,
+                        'in_stock' => ($merged['in_stock'] ?? true) && $merged['price'] !== null,
+                        'updated_at' => $now,
+                    ]);
+                    $this->upsertSupplierProduct($merged, (int) $product->id, (string) $product->sku, $supplierId, $syncId, $now);
+                    $stats['updated']++;
+                    $this->line(sprintf('audit.ecokamin_fireboxes.updated=%d:%s', $product->id,
+                        (string) DB::table('products')->where('id', $product->id)->value('slug')));
+
+                    continue;
+                }
 
                 if ($product && (bool) $this->option('only-new')) {
                     $stats['skipped_existing'] = ($stats['skipped_existing'] ?? 0) + 1;
