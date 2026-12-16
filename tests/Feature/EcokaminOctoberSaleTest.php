@@ -102,8 +102,8 @@ class EcokaminOctoberSaleTest extends TestCase
         $this->get('/akcii/ecokamin-skidki')->assertOk()->assertSee('img/promotions/ecokamin-2026-12/topki.webp', false)->assertSee($rio->name)->assertDontSee('Альфа 01/100');
         $this->get('/akcii')->assertOk()->assertSee('Акция ЭкоКамин');
         $this->get('/')->assertOk()
-            ->assertSee('ny-slide__card', false)
-            ->assertSee('Ценопад')
+            ->assertSee('ny-slide__product', false)
+            ->assertSee('Новогодний <em>ценопад</em>', false)
             ->assertDontSee('eco-promo-slide__product', false)
             ->assertSee('/akcii/ecokamin-skidki#topki', false)
             ->assertSee('/akcii/ecokamin-skidki#kaminy', false)
