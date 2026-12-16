@@ -33,6 +33,26 @@ final class EcokaminPromotion
     /** Firebox series of the promotion; everything else is a fireplace or a stove-fireplace. */
     public const FIREBOX_SERIES = ['дельта', 'альфа', 'вега', 'primo'];
 
+    /** Series chips of the promotion page filter: name fragment => label. Order matters (Деревенька before Бавария). */
+    public const FILTER_SERIES = [
+        'дельта' => 'Дельта', 'вега' => 'Вега', 'альфа' => 'Альфа', 'primo' => 'Primo',
+        'деревеньк' => 'Деревенька', 'бавария' => 'Бавария', 'прага' => 'Прага',
+        'мадрид' => 'Мадрид', 'мюнхен' => 'Мюнхен', 'родос' => 'Родос', 'рио' => 'Рио', 'крит' => 'Крит',
+        'эклипс' => 'Эклипс', 'аляска' => 'Аляска', 'три стекла' => 'Три стекла', 'панорама' => 'Панорама',
+    ];
+
+    public static function filterSeriesOf(Product $product): string
+    {
+        $name = mb_strtolower($product->name);
+        foreach (self::FILTER_SERIES as $fragment => $label) {
+            if (str_contains($name, $fragment)) {
+                return $label;
+            }
+        }
+
+        return 'Другие';
+    }
+
     public static function endsAt(): CarbonImmutable
     {
         return CarbonImmutable::parse(ApplyEcokaminOctoberSaleCommand::ENDS_AT, 'Europe/Minsk');
