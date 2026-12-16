@@ -120,12 +120,17 @@
 @php($w=$preview['format']==='40x42'?40:70)
 @php($h=$preview['format']==='40x42'?42:100)
 <div class="labels-scroll"><div class="label-preview" style="width:{{$w}}mm;height:{{$h}}mm">
+@if(isset($b['styles']))
+@include('pdf.compact-label')
+@else
 @foreach($l['text'] as $j=>$t)<div style="position:absolute;left:1.5mm;top:{{1.5+$j*($w===40?5.5:8)*1.25*25.4/72}}mm;font-size:{{$w===40?5.5:8}}pt;line-height:1;white-space:nowrap;font-weight:{{$j===0?'bold':'normal'}}">{{$t}}</div>
 @endforeach
 @foreach(str_split($b['bits']) as $i=>$bit)
 @if($bit==='1')<i style="position:absolute;left:{{($w-$b['width'])/2+($b['left']+$i)*$b['x']}}mm;top:{{$h-3.5-5*$b['x']-$b['height']}}mm;width:{{$b['x']}}mm;height:{{$b['height']}}mm;background:black"></i>
 @endif
-@endforeach<div class="digits">{{$b['code']}}</div></div></div><p>{{$b['type']}} · модуль {{$b['dots']}} точек · ширина с полями {{round($b['width'],2)}} мм. Источник: {{$l['barcode']['evidence']}}</p>
+@endforeach<div class="digits">{{$b['code']}}</div>
+@endif
+</div></div>@if(isset($b['styles']))<p>Внутренняя наклейка. Укороченный код 9,6 мм вне стандарта GS1. Проверьте сканером одну этикетку перед тиражом.</p>@endif<p>{{$b['type']}} · модуль {{$b['dots']}} точек · ширина с полями {{round($b['width'],2)}} мм. Источник: {{$l['barcode']['evidence']}}</p>
 @elseif(isset($l['preview_text']))
 @php($w=$preview['format']==='40x42'?40:70)
 @php($h=$preview['format']==='40x42'?42:100)
