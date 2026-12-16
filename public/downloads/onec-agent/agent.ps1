@@ -268,11 +268,21 @@ function Do-LabelItemUpdate([string]$id, [string[]]$lines) {
 function Label-ObjectUrl([string]$entity, [string]$key) {
     return ($OData + [Uri]::EscapeDataString($entity) + "(guid'" + (Supply-Guid $key) + "')?" + '$format=json')
 }
+function Label-WriteError([string]$prefix, [string]$code) {
+    $detail=''
+    try {
+        $answer=(New-SupplyJson).DeserializeObject((Read-Answer $Out))
+        $message=$answer['odata.error']['message']['value']
+        if($message -is [string]){$detail=$message -replace '[\r\n\t]+',' ';if($detail.Length -gt 1000){$detail=$detail.Substring(0,1000)}}
+    } catch { $detail='' }
+    if($detail){return ($prefix+' HTTP '+$code+': '+$detail+'; stop and reread')}
+    return ($prefix+' HTTP '+$code+'; stop and reread')
+}
 function Label-Patch([string]$entity, $obj, $patch) {
     if ([string]$obj['DataVersion'] -notmatch '^[A-Za-z0-9+/]+={0,2}$') { throw 'No DataVersion for label write' }
     [IO.File]::WriteAllText($Body, (New-SupplyJson).Serialize($patch), $Utf8)
     $code = Invoke-Curl (Label-ObjectUrl $entity $obj['Ref_Key']) 'PATCH' @('Content-Type: application/json; charset=utf-8','Accept: application/json',('If-Match: ' + $obj['DataVersion'])) $ODataUser $Body @() $Out
-    if ($code -ne '200' -and $code -ne '204') { throw ('Label write HTTP '+$code+'; reread before retry') }
+    if ($code -ne '200' -and $code -ne '204') { throw (Label-WriteError 'Label write' $code) }
 }
 function Label-CopyRows($rows, [string]$owner) {
     $result = @(); $numbers = @{}
@@ -345,10 +355,10 @@ function Do-LabelCardRepair([string]$id, [string[]]$lines) {
     if(($patch.Count -gt 0 -or $itemChanged) -and $item['DataVersion'] -ne $plan['data_version']){throw 'DataVersion conflict; reread nomenclature'}
     foreach($p in $plan['properties']) {
         if(-not $defs[$p['key']]) {
-            $definition=@{Ref_Key=$p['key'];Description=$p['name'];'Заголовок'=$p['name'];'Имя'=$p['name'];'НаборСвойств_Key'=$setKey;'Виден'=$true;'Доступен'=$true;'ЭтоДополнительноеСведение'=$false;ValueType=@{Types=@('String');StringQualifiers=@{AllowedLength='Variable';Length='500'}}}
+            $definition=@{Ref_Key=$p['key'];Description=$p['name'];'Заголовок'=$p['name'];'Имя'=$p['name'];'НаборСвойств_Key'=$setKey;'Виден'=$true;'Доступен'=$true;'ЭтоДополнительноеСведение'=$false;ValueType=@{Types=@('String');NumberQualifiers=@{AllowedSign='Any';Digits=0;FractionDigits=0};StringQualifiers=@{AllowedLength='Variable';Length='500'};DateQualifiers=@{DateFractions='DateTime'};BinaryDataQualifiers=@{AllowedLength='Variable';Length='0'}}}
             [IO.File]::WriteAllText($Body,(New-SupplyJson).Serialize($definition),$Utf8)
             $code=Invoke-Curl ($OData+[Uri]::EscapeDataString($propertyEntity)+'?$format=json') 'POST' @('Content-Type: application/json; charset=utf-8','Accept: application/json') $ODataUser $Body @() $Out
-            if($code -ne '200' -and $code -ne '201'){throw ('Property create HTTP '+$code+'; stop and reread')}
+            if($code -ne '200' -and $code -ne '201'){throw (Label-WriteError 'Property create' $code)}
             $created=Read-SupplyJson (Label-ObjectUrl $propertyEntity $p['key']);Label-CheckProperty $created $p $setKey
         }
     }
