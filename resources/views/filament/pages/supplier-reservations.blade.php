@@ -54,6 +54,7 @@
                     @if($row['note'])<p style="margin-top:10px;font-size:13px;white-space:pre-line">{{ $row['note'] }}</p>@endif
                 </details>
                 <div class="rd-card-foot"><div class="rd-actions">
+                    @if($row['can_close'])<x-filament::button wire:click="mountAction('closeReservation', { kind: '{{ $row['kind'] }}', id: {{ $row['id'] }} })" icon="heroicon-o-check" color="gray" size="sm">Закрыть</x-filament::button>@endif
                     @if($row['can_respond'])<x-filament::button wire:click="mountAction('recordResponse', { request: {{ $row['request_id'] }} })" size="sm">Ответ поставщика</x-filament::button>@endif
                     @if($row['order_url'])<x-filament::button tag="a" :href="$row['order_url']" color="gray" size="sm">Открыть заказ</x-filament::button>@endif
                     @if($row['mail_url'])<x-filament::button tag="a" :href="$row['mail_url']" color="gray" size="sm">{{ $row['state']==='draft' ? 'Открыть запрос' : 'Переписка и ответ' }}</x-filament::button>@endif

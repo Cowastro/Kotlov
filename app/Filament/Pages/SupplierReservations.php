@@ -78,6 +78,19 @@ class SupplierReservations extends Page
         $this->resetPage();
     }
 
+    public function closeReservationAction(): Action
+    {
+        return Action::make('closeReservation')->label('Закрыть')->color('gray')
+            ->requiresConfirmation()->modalHeading('Закрыть резерв?')->modalSubmitActionLabel('Закрыть резерв')
+            ->modalDescription('Запись перейдёт в архив, история и переписка сохранятся. Закрытие в CRM не снимает резерв у поставщика.')
+            ->action(function (array $arguments): void {
+                abort_unless(static::canAccess(), 403);
+                app(SupplierReservationDesk::class)->close((string) ($arguments['kind'] ?? ''), (int) ($arguments['id'] ?? 0), auth()->user());
+                $this->resetPage();
+                Notification::make()->success()->title('Резерв закрыт')->send();
+            });
+    }
+
     public function recordResponseAction(): Action
     {
         return Action::make('recordResponse')->label('Ответ поставщика')

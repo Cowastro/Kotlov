@@ -16,6 +16,7 @@ class SupplierOrderRequest extends Model
         'rejected' => 'Отклонена',
         'fulfilled' => 'Исполнена',
         'cancelled' => 'Отменена',
+        'closed' => 'Закрыта',
     ];
 
     /** Sent by a manager by e-mail or in a chat: the answer is recorded by hand («Ответ поставщика»). */
