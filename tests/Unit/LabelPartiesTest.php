@@ -65,6 +65,13 @@ final class LabelPartiesTest extends TestCase
                     'importer_contacts' => '123', 'purpose' => 'Тест', 'warranty' => '12 мес.']]];
         $layout = ['code' => $profile['code'], 'type' => 'EAN13'];
         $lines = (new LabelPdf)->compact($line, $layout, $profile);
+        self::assertCount(11, $lines);
+        $profile['compact']['spec'] = 'диаметр ППKM-Р (М) D 150, 430, 1.0 L 130/ 130/ H 250';
+        $line['marking']['document'] = '1С · Контрагенты, Организации 1С · '.substr(hash('sha256', json_encode($profile)), 0, 16);
+        unset($layout['styles']);
+        $lines = (new LabelPdf)->compact($line, $layout, $profile);
+        self::assertCount(12, $lines);
+        self::assertSame($profile['compact']['spec'], $lines[1].' '.$lines[2]);
         self::assertCount(count($lines), $layout['styles']);
         $text = implode(' ', $lines);
         foreach ([$address, $office, 'ИНН 0123456789', 'УНП 012345678'] as $required) {

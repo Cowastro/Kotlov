@@ -99,11 +99,26 @@ final class LabelPdf
         $metrics = $this->engine()->getFontMetrics();
         $tops = [1, 4.6, 6.65, 10.05, 12.27, 14.37, 16.47, 18.88, 21.12, 23.28, 25.66];
         $sizes = [7.3, 5, 6.5, 5.1, 4.9, 4.9, 5, 5.1, 5, 5, 5];
+        $boldRows = [0, 2, 3, 7];
+        $maxWidth = 37.4 * 72 / 25.4;
+        $normal = $metrics->getFont('DejaVu Sans', 'normal');
+        if ($metrics->getTextWidth($text[1], $normal, 4.1) > $maxWidth) {
+            // Keep the separator, company details and barcode fixed for long specifications.
+            $first = '';
+            $words = explode(' ', $text[1]);
+            while (count($words) > 1 && $metrics->getTextWidth(trim($first.' '.$words[0]), $normal, 4.5) <= $maxWidth) {
+                $first = trim($first.' '.array_shift($words));
+            }
+            array_splice($text, 1, 1, [$first, implode(' ', $words)]);
+            array_splice($tops, 0, 3, [.45, 3.05, 5, 6.95]);
+            array_splice($sizes, 0, 3, [6, 4.5, 4.5, 6]);
+            $boldRows = [0, 3, 4, 8];
+        }
         foreach ($text as $i => $value) {
-            $bold = in_array($i, [0, 2, 3, 7], true);
+            $bold = in_array($i, $boldRows, true);
             $font = $metrics->getFont('DejaVu Sans', $bold ? 'bold' : 'normal');
             $size = $sizes[$i];
-            while ($metrics->getTextWidth($value, $font, $size) > 37.4 * 72 / 25.4) {
+            while ($metrics->getTextWidth($value, $font, $size) > $maxWidth) {
                 $size = round($size - .1, 1);
                 if ($size < 4.1) {
                     throw new DomainException('Текст не помещается на малой этикетке. Выберите 70 × 100 мм.');
