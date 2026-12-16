@@ -101,7 +101,13 @@ final class FerritLabels
             }
         }
 
-        return $fields->changes($item, $values, array_intersect_key($map, LabelOneCFields::NATIVE));
+        foreach ($values as $key => $value) {
+            if (($item[LabelOneCFields::NATIVE[$key]['field']] ?? null) === $value) {
+                unset($values[$key]);
+            }
+        }
+
+        return $values ? $fields->changes($item, $values, array_intersect_key($map, LabelOneCFields::NATIVE)) : [];
     }
 
     public function prepare(OneCItem $record, array $p): array
