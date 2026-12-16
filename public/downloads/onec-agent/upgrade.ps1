@@ -24,18 +24,28 @@ function Upgrade-Context {
     if(-not $task.Enabled -and $task.State -eq 4){throw 'Disabled task has a manual process; nothing changed.'}
     return @{ root=$root; folder=$folder; task=$task; key=$key; enabled=$task.Enabled; xml=$task.Xml; nonce=[Guid]::NewGuid().ToString() }
 }
+function Upgrade-Exchange($ctx,[string]$config) {
+    $reply=@(& (Join-Path $ctx.root 'curl\bin\curl.exe') -K $config)
+    return @{exit_code=$LASTEXITCODE;lines=$reply}
+}
 function Upgrade-Http($ctx,[string]$action) {
-    $temp=[IO.Path]::GetTempFileName(); $out=[IO.Path]::GetTempFileName()
+    $temp=[IO.Path]::GetTempFileName()
     try {
         $url='https://kotlov.by/1c/agent/upgrade?action='+$action+'&nonce='+$ctx.nonce
-        $lines=@('silent','show-error','max-time = 30','request = "POST"',('url = "'+$url+'"'),('header = "Authorization: Bearer '+$ctx.key+'"'),('output = "'+$out.Replace('\','\\')+'"'),'write-out = "%{http_code}"')
+        # Reply is ASCII protocol on stdout, not a file in a possibly non-ANSI Windows TEMP path.
+        $lines=@('silent','show-error','max-time = 30','request = "POST"','data = ""',('url = "'+$url+'"'),('header = "Authorization: Bearer '+$ctx.key+'"'),'write-out = "\n%{http_code}"')
         [IO.File]::WriteAllLines($temp,$lines,(New-Object Text.UTF8Encoding($false)))
-        $code=& (Join-Path $ctx.root 'curl\bin\curl.exe') -K $temp
-        if($LASTEXITCODE -ne 0 -or [string]$code -ne '200'){throw 'Upgrade drain unavailable; nothing will be replaced.'}
-        $raw=[IO.File]::ReadAllText($out); $raw=$raw.Trim(); $parts=$raw.Split('|')
-        if($parts.Length -ne 4 -or $parts[1] -ne $ctx.nonce -or $parts[2] -notmatch '^\d+$' -or ($parts[0] -ne 'draining' -and $parts[0] -ne 'resumed')){throw 'Invalid drain response; stop without replacing the agent.'}
+        $result=Upgrade-Exchange $ctx $temp
+        if($result.exit_code -ne 0){throw ('Upgrade transport failed (curl '+$result.exit_code+'); nothing will be replaced.')}
+        $raw=(@($result.lines) -join "`n");$cut=$raw.LastIndexOf("`n")
+        if($cut -lt 0){throw 'Missing upgrade HTTP status; nothing will be replaced.'}
+        $code=$raw.Substring($cut+1);$code=$code.Trim()
+        if($code -ne '200'){throw ('Upgrade drain unavailable (HTTP '+$code+'); nothing will be replaced.')}
+        $raw=$raw.Substring(0,$cut);$raw=$raw.Trim();$parts=$raw.Split('|')
+        $expectedState='draining';if($action -eq 'resume'){$expectedState='resumed'}
+        if($parts.Length -ne 4 -or $parts[0] -ne $expectedState -or $parts[1] -ne $ctx.nonce -or $parts[2] -notmatch '^\d+$' -or $parts[3] -ne '180'){throw 'Invalid drain response; stop without replacing the agent.'}
         return @{state=$parts[0];sending=[int]$parts[2]}
-    } finally {Remove-Item -LiteralPath $temp,$out -Force -ErrorAction SilentlyContinue}
+    } finally {Remove-Item -LiteralPath $temp -Force -ErrorAction SilentlyContinue}
 }
 function Upgrade-Download($ctx,[string]$candidate) {
     & (Join-Path $ctx.root 'curl\bin\curl.exe') --fail --silent --show-error --location --max-time 60 --output $candidate 'https://kotlov.by/downloads/onec-agent/agent.ps1'

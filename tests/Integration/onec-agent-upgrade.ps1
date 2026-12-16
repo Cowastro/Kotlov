@@ -30,6 +30,34 @@ $script:legacyEngine=New-Object LegacyHashApi;$script:legacyEngine.FailCompute=$
 try{[void](Upgrade-Hash $fixture);throw 'expected hash failure'}catch{Check ($_.Exception.Message -like '*fixture hash failure*') 'original hash failure preserved'}
 Check $script:legacyEngine.Cleared 'legacy API released on hash failure'
 function Upgrade-HashEngine { return [Security.Cryptography.SHA256]::Create() }
+# Exercise real HTTP framing/config/cleanup; only the external curl process is replaced.
+$transportCtx=@{root=$testRoot;key='fixture-key-not-a-secret';nonce=[Guid]::NewGuid().ToString()}
+$script:exchangeReply=@{exit_code=0;lines=@(('draining|'+$transportCtx.nonce+'|0|180'),'','200')}
+$script:exchangeCalls=0;$script:lastConfig=''
+function Upgrade-Exchange($ctx,[string]$config) {
+ $script:exchangeCalls++;$script:lastConfig=$config;$content=[IO.File]::ReadAllText($config)
+ Check (-not $content.Contains('output =')) 'reply never depends on TEMP output file'
+ Check $content.Contains('data = ""') 'empty POST has explicit body framing'
+ Check $content.Contains('Authorization: Bearer fixture-key-not-a-secret') 'existing key stays in temporary config'
+ Check ($content -notmatch 'verbose|trace') 'credentials never sent to diagnostic stdout'
+ return $script:exchangeReply
+}
+$r=Upgrade-Http $transportCtx 'drain';Check ($r.sending -eq 0 -and $r.state -eq 'draining') 'stdout response parsed'
+Check (-not (Test-Path -LiteralPath $script:lastConfig)) 'credential config removed on success'
+$script:exchangeReply=@{exit_code=0;lines=@(('resumed|'+$transportCtx.nonce+'|0|180'),'200')}
+$r=Upgrade-Http $transportCtx 'resume';Check ($r.state -eq 'resumed') 'resume response parsed'
+foreach($case in @('foreign_nonce','wrong_state','http_error','missing_status','curl_error')) {
+ switch($case) {
+  'foreign_nonce' {$script:exchangeReply=@{exit_code=0;lines=@('draining|other|0|180','200')}}
+  'wrong_state' {$script:exchangeReply=@{exit_code=0;lines=@(('resumed|'+$transportCtx.nonce+'|0|180'),'200')}}
+  'http_error' {$script:exchangeReply=@{exit_code=0;lines=@('server failure details not to display','409')}}
+  'missing_status' {$script:exchangeReply=@{exit_code=0;lines=@('incomplete')}}
+  'curl_error' {$script:exchangeReply=@{exit_code=23;lines=@('incomplete','200')}}
+ }
+ $failed=$false;try{[void](Upgrade-Http $transportCtx 'drain')}catch{$failed=$true;Check (-not $_.Exception.Message.Contains('server failure details')) 'error body not disclosed'}
+ Check $failed ('transport rejects '+$case)
+ Check (-not (Test-Path -LiteralPath $script:lastConfig)) 'credential config removed after error'
+}
 function Reset-Fixture {
  $script:caseRoot=Join-Path $testRoot ([Guid]::NewGuid().ToString());[void](New-Item -ItemType Directory $script:caseRoot)
  [IO.File]::WriteAllText((Join-Path $script:caseRoot 'agent.ps1'),'OLD CODE')
