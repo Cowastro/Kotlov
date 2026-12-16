@@ -1,4 +1,4 @@
-﻿# KOTLOV agent for the 1C server (PowerShell 2.0, curl.exe next to it). Version 21: verified, missing-only label requisites update of existing nomenclature.
+﻿# KOTLOV agent for the 1C server (PowerShell 2.0, curl.exe next to it). Version 22: explicit standalone label card repair; original missing-only contract preserved.
 # Takes tasks from kotlov.by one at a time, does them in 1C through the local OData publication and reports back.
 # Task kinds: price_batch — an UNPOSTED «Установка цен номенклатуры»; onec_order — an UNPOSTED «Заказ клиента»;
 # onec_item — a new «Номенклатура» (only when 1C has no item with that article); onec_supplier_order — an UNPOSTED «Заказ поставщику»;
@@ -8,7 +8,7 @@
 param([switch]$Check, [string]$NativeProbe, [switch]$Listen)
 
 $ErrorActionPreference = 'Stop'
-$AgentVersion = '21'
+$AgentVersion = '22'
 $Root = Split-Path -Parent $MyInvocation.MyCommand.Path
 $Curl = Join-Path $Root 'curl\bin\curl.exe'
 $ConfigPath = Join-Path $Root 'agent.config'
@@ -261,6 +261,116 @@ function Do-LabelItemUpdate([string]$id, [string[]]$lines) {
     $path = [Uri]::EscapeDataString('Catalog_Номенклатура') + '?$format=json&$filter=' + [Uri]::EscapeDataString($filter) + '&$top=2'
     [void](Do-ODataRead $id @('get|label_item_readback|' + $path))
     return @(('item_key=' + $key), 'label_readback=1')
+}
+
+# Standalone label card contract 2. Only explicit CAS references and string label properties;
+# no order, posting, barcode-register, price, stock or DataLoadMode writes.
+function Label-ObjectUrl([string]$entity, [string]$key) {
+    return ($OData + [Uri]::EscapeDataString($entity) + "(guid'" + (Supply-Guid $key) + "')?" + '$format=json')
+}
+function Label-Patch([string]$entity, $obj, $patch) {
+    if ([string]$obj['DataVersion'] -notmatch '^[A-Za-z0-9+/]+={0,2}$') { throw 'No DataVersion for label write' }
+    [IO.File]::WriteAllText($Body, (New-SupplyJson).Serialize($patch), $Utf8)
+    $code = Invoke-Curl (Label-ObjectUrl $entity $obj['Ref_Key']) 'PATCH' @('Content-Type: application/json; charset=utf-8','Accept: application/json',('If-Match: ' + $obj['DataVersion'])) $ODataUser $Body @() $Out
+    if ($code -ne '200' -and $code -ne '204') { throw ('Label write HTTP '+$code+'; reread before retry') }
+}
+function Label-CopyRows($rows, [string]$owner) {
+    $result = @(); $numbers = @{}
+    foreach ($row in $rows) {
+        if ($row.ContainsKey('Ref_Key') -and $row['Ref_Key'] -ne $owner) { throw 'Foreign label table owner' }
+        $n = [int]$row['LineNumber']; if ($n -lt 1 -or $numbers.ContainsKey($n)) { throw 'Ambiguous label table row number' }; $numbers[$n]=$true
+        $copy = @{}; foreach($k in $row.Keys) { if ($k -ne 'Ref_Key' -and $k -notmatch '@navigationLinkUrl$') { $copy[$k] = $row[$k] } }; $result += $copy
+    }
+    return ,$result
+}
+function Label-CheckProperty($property, $p, [string]$setKey) {
+    if ($property['Ref_Key'] -ne $p['key'] -or $property['DeletionMark'] -ne $false -or $property['Имя'] -ne $p['name'] -or $property['НаборСвойств_Key'] -ne $setKey -or @($property['ValueType']['Types']).Count -ne 1 -or $property['ValueType']['Types'][0] -ne 'String' -or $property['ЭтоДополнительноеСведение'] -ne $false) { throw 'Property schema mismatch; no label values written' }
+}
+function Do-LabelCardRepair([string]$id, [string[]]$lines) {
+    if($id -notmatch '^\d+$' -or $lines.Count -ne 1 -or -not $lines[0].StartsWith('label_card_plan|')) { throw 'Invalid standalone label contract' }
+    $plan = (New-SupplyJson).DeserializeObject([Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($lines[0].Substring(16))))
+    foreach($k in $plan.Keys) { if(@('contract','item_key','article','data_version','set_key','references','properties','barcode') -notcontains $k) { throw 'Unexpected label plan field' } }
+    if ($plan['contract'] -ne 2 -or [string]$plan['data_version'] -notmatch '^[A-Za-z0-9+/]+={0,2}$' -or -not $plan['article']) { throw 'Incomplete label card contract' }
+    $key=Supply-Guid $plan['item_key']; $setKey=Supply-Guid $plan['set_key']; $item=Read-LabelItem $key
+    if($item['Артикул'] -ne $plan['article'] -or $item['ИспользоватьУпаковки'] -ne $false -or $item['ИспользованиеХарактеристик'] -ne 'НеИспользовать') { throw 'Wrong item or unverified variant/package' }
+    $barcodeFilter="Номенклатура_Key eq guid'"+$key+"'"
+    $barcodeList=Read-SupplyJson ($OData+[Uri]::EscapeDataString('InformationRegister_ШтрихкодыНоменклатуры')+'?$format=json&$filter='+[Uri]::EscapeDataString($barcodeFilter)+'&$top=1001')
+    $codes=@($barcodeList['value']); $zero='00000000-0000-0000-0000-000000000000'
+    if($barcodeList.ContainsKey('odata.nextLink') -or $barcodeList.ContainsKey('@odata.nextLink') -or $codes.Count -ne 1 -or $codes[0]['Номенклатура_Key'] -ne $key -or $codes[0]['Характеристика_Key'] -ne $zero -or $codes[0]['Упаковка_Key'] -ne $zero -or $codes[0]['Штрихкод'] -ne $plan['barcode']){throw 'Exact barcode changed or ambiguous; no label write'}
+    $kind=Read-SupplyJson (Label-ObjectUrl 'Catalog_ВидыНоменклатуры' $item['ВидНоменклатуры_Key'])
+    if($kind['DeletionMark'] -ne $false -or $kind['НаборСвойств_Key'] -ne $setKey) { throw 'Property set belongs to another kind' }
+    $set=Read-SupplyJson (Label-ObjectUrl 'Catalog_НаборыДополнительныхРеквизитовИСведений' $setKey)
+    if($set['DeletionMark'] -ne $false -or $set['IsFolder'] -ne $false) { throw 'Invalid property set' }
+    $refKinds=@{'Производитель_Key'='Catalog_Производители';'СтранаПроисхождения_Key'='Catalog_СтраныМира';'ПроизводительИмпортерКонтрагент_Key'='Catalog_Контрагенты'}
+    $seen=@{}; $patch=@{}
+    if(@($plan['references']).Count -ne 3) { throw 'Incomplete label reference plan' }
+    foreach($r in $plan['references']) {
+        foreach($k in $r.Keys) { if(@('field','entity','key','expected') -notcontains $k){throw 'Unexpected reference field'} }
+        $field=[string]$r['field']; if(-not $refKinds.ContainsKey($field) -or $r['entity'] -ne $refKinds[$field] -or $seen.ContainsKey($field)) { throw 'Invalid label reference' };$seen[$field]=$true
+        $ref=Supply-Guid $r['key'];$old=Supply-Guid $r['expected'];$linked=Read-SupplyJson (Label-ObjectUrl $r['entity'] $ref)
+        if($linked['Ref_Key'] -ne $ref -or $linked['DeletionMark'] -ne $false -or $linked['IsFolder'] -eq $true){throw 'Unconfirmed label reference'}
+        if($field -ne 'Производитель_Key' -and $old -ne '00000000-0000-0000-0000-000000000000' -and $old -ne $ref){throw 'Nonempty country/importer protected'}
+        if($item[$field] -eq $ref){continue}; if($item[$field] -ne $old){throw 'Reference CAS conflict'};$patch[$field]=$ref
+    }
+    $allowed=@('manufacturer','manufacturer_address','manufacturer_tax_id','importer_address','importer_tax_id','importer_contacts','purpose','warranty','barcode_type')
+    if(@($plan['properties']).Count -ne $allowed.Count){throw 'Incomplete label property plan'}
+    $seen=@{};$defs=@{};$itemRows=Label-CopyRows $item['ДополнительныеРеквизиты'] $key;$setRows=Label-CopyRows $set['ДополнительныеРеквизиты'] $setKey
+    $itemChanged=$false;$setChanged=$false;$propertyEntity='ChartOfCharacteristicTypes_ДополнительныеРеквизитыИСведения'
+    foreach($p in $plan['properties']) {
+        foreach($k in $p.Keys){if(@('field','name','key','value','proof') -notcontains $k){throw 'Unexpected property field'}}
+        $field=[string]$p['field'];$propKey=Supply-Guid $p['key']
+        if($allowed -notcontains $field -or $seen.ContainsKey($field) -or $seen.ContainsKey($propKey) -or $p['name'] -ne ('KOTLOVLabel_'+$field) -or $p['value'] -isnot [string] -or -not $p['value'].Trim() -or $p['value'].Length -gt 500 -or -not $p['proof']){throw 'Invalid confirmed label string'}
+        $seen[$field]=$true;$seen[$propKey]=$true
+        if($field -eq 'barcode_type' -and @('EAN13','EAN8') -notcontains $p['value']){throw 'Unconfirmed barcode encoding'}
+        $matches=@($itemRows | Where-Object {$_['Свойство_Key'] -eq $propKey})
+        if($matches.Count -gt 1){throw 'Duplicate nomenclature property'}
+        if($matches.Count -eq 1){
+            $row=$matches[0];if($row['Значение_Type'] -ne 'Edm.String' -or $row['Значение'] -isnot [string] -or ($row['ТекстоваяСтрока'] -and $row['ТекстоваяСтрока'] -ne $row['Значение'])){throw 'Non-string or ambiguous property'}
+            if($row['Значение'] -ne $p['value']){if($row['Значение'].Trim()){throw 'Nonempty property protected'};$row['Значение']=$p['value'];$itemChanged=$true}
+        }else{
+            $max=0;foreach($r in $itemRows){if([int]$r['LineNumber'] -gt $max){$max=[int]$r['LineNumber']}}
+            $itemRows+=@{LineNumber=($max+1);'Свойство_Key'=$propKey;'Значение_Type'='Edm.String';'Значение'=$p['value'];'ТекстоваяСтрока'=''};$itemChanged=$true
+        }
+        $filter="Имя eq '"+$p['name']+"' or Ref_Key eq guid'"+$propKey+"'"
+        $list=Read-SupplyJson ($OData+[Uri]::EscapeDataString($propertyEntity)+'?$format=json&$filter='+[Uri]::EscapeDataString($filter)+'&$top=3')
+        if($list.ContainsKey('odata.nextLink') -or $list.ContainsKey('@odata.nextLink') -or @($list['value']).Count -gt 1){throw 'Ambiguous property definition'}
+        if(@($list['value']).Count -eq 1){Label-CheckProperty $list['value'][0] $p $setKey;$defs[$propKey]=$true}else{$defs[$propKey]=$false}
+        $matches=@($setRows | Where-Object {$_['Свойство_Key'] -eq $propKey})
+        if($matches.Count -gt 1 -or ($matches.Count -eq 1 -and $matches[0]['ПометкаУдаления'] -ne $false)){throw 'Invalid property set membership'}
+        if($matches.Count -eq 0){$max=0;foreach($r in $setRows){if([int]$r['LineNumber'] -gt $max){$max=[int]$r['LineNumber']}};$setRows+=@{LineNumber=($max+1);'Свойство_Key'=$propKey;'ПометкаУдаления'=$false;'ИмяПредопределенногоНабора'=''};$setChanged=$true}
+    }
+    # Fail before any metadata writes when a different item revision is pending.
+    if(($patch.Count -gt 0 -or $itemChanged) -and $item['DataVersion'] -ne $plan['data_version']){throw 'DataVersion conflict; reread nomenclature'}
+    foreach($p in $plan['properties']) {
+        if(-not $defs[$p['key']]) {
+            $definition=@{Ref_Key=$p['key'];Description=$p['name'];'Заголовок'=$p['name'];'Имя'=$p['name'];'НаборСвойств_Key'=$setKey;'Виден'=$true;'Доступен'=$true;'ЭтоДополнительноеСведение'=$false;ValueType=@{Types=@('String');StringQualifiers=@{AllowedLength='Variable';Length='500'}}}
+            [IO.File]::WriteAllText($Body,(New-SupplyJson).Serialize($definition),$Utf8)
+            $code=Invoke-Curl ($OData+[Uri]::EscapeDataString($propertyEntity)+'?$format=json') 'POST' @('Content-Type: application/json; charset=utf-8','Accept: application/json') $ODataUser $Body @() $Out
+            if($code -ne '200' -and $code -ne '201'){throw ('Property create HTTP '+$code+'; stop and reread')}
+            $created=Read-SupplyJson (Label-ObjectUrl $propertyEntity $p['key']);Label-CheckProperty $created $p $setKey
+        }
+    }
+    # Standard 1C property handlers may themselves update the set. Reread and preserve those rows.
+    $set=Read-SupplyJson (Label-ObjectUrl 'Catalog_НаборыДополнительныхРеквизитовИСведений' $setKey)
+    if($set['DeletionMark'] -ne $false -or $set['IsFolder'] -ne $false){throw 'Property set changed during setup'}
+    $setRows=Label-CopyRows $set['ДополнительныеРеквизиты'] $setKey;$setChanged=$false
+    foreach($p in $plan['properties']){
+        $members=@($setRows|Where-Object {$_['Свойство_Key'] -eq $p['key']})
+        if($members.Count -gt 1 -or ($members.Count -eq 1 -and $members[0]['ПометкаУдаления'] -ne $false)){throw 'Property membership changed during setup'}
+        if($members.Count -eq 0){$max=0;foreach($r in $setRows){if([int]$r['LineNumber'] -gt $max){$max=[int]$r['LineNumber']}};$setRows+=@{LineNumber=($max+1);'Свойство_Key'=$p['key'];'ПометкаУдаления'=$false;'ИмяПредопределенногоНабора'=''};$setChanged=$true}
+    }
+    if($setChanged){Label-Patch 'Catalog_НаборыДополнительныхРеквизитовИСведений' $set @{'ДополнительныеРеквизиты'=$setRows}}
+    if($itemChanged){$patch['ДополнительныеРеквизиты']=$itemRows}
+    if($patch.Count -gt 0){
+        $fresh=Read-LabelItem $key;if($fresh['DataVersion'] -ne $item['DataVersion']){throw 'DataVersion changed after schema setup; item untouched'}
+        Label-Patch 'Catalog_Номенклатура' $fresh $patch
+    }
+    $back=Read-LabelItem $key
+    foreach($r in $plan['references']){if($back[$r['field']] -ne $r['key']){throw 'Label reference readback mismatch'}}
+    foreach($p in $plan['properties']){$m=@($back['ДополнительныеРеквизиты']|Where-Object {$_['Свойство_Key'] -eq $p['key']});if($m.Count -ne 1 -or $m[0]['Значение_Type'] -ne 'Edm.String' -or $m[0]['Значение'] -ne $p['value']){throw 'Label property readback mismatch'}}
+    $filter="Ref_Key eq guid'"+$key+"'";$path=[Uri]::EscapeDataString('Catalog_Номенклатура')+'?$format=json&$filter='+[Uri]::EscapeDataString($filter)+'&$top=2'
+    [void](Do-ODataRead $id @('get|label_item_readback|'+$path))
+    return @('label_card_readback=1',('item_key='+$key))
 }
 
 # ---- onec_order / onec_item: an UNPOSTED «Заказ клиента» or a new «Номенклатура». The site prepared the object,
@@ -825,6 +935,7 @@ for ($round = 0; $Listen -or $round -lt 20; $round++) {
             'onec_order' { $data = Do-Create $lines 'Document_ЗаказКлиента' }
             'onec_order_supply' { $data = Do-OrderSupply $id $lines }
             'onec_item' { $data = Do-Create $lines 'Catalog_Номенклатура' }
+            'onec_label_card_repair' { $data = Do-LabelCardRepair $id $lines }
             'onec_label_item_update' { $data = Do-LabelItemUpdate $id $lines }
             'onec_supplier_order' { $data = Do-Create $lines 'Document_ЗаказПоставщику' }
             default { throw ('Агент версии ' + $AgentVersion + ' не умеет задачи «' + $type + '»: обновите agent.ps1 с сайта') }

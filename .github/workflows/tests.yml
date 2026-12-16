@@ -84,4 +84,5 @@ jobs:
         shell: powershell
         run: |
           ./tests/Integration/onec-agent-labels.ps1
+          ./tests/Integration/onec-agent-label-card.ps1
           ./tests/Integration/onec-agent-upgrade.ps1
