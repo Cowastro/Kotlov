@@ -1,4 +1,4 @@
-﻿# KOTLOV agent for the 1C server (PowerShell 2.0, curl.exe next to it). Version 24: explicit manufacturer CAS in native nomenclature; retained validation diagnostics.
+﻿# KOTLOV agent for the 1C server (PowerShell 2.0, curl.exe next to it). Version 25: legacy OData label readback; explicit manufacturer CAS in native nomenclature; retained validation diagnostics.
 # Takes tasks from kotlov.by one at a time, does them in 1C through the local OData publication and reports back.
 # Task kinds: price_batch — an UNPOSTED «Установка цен номенклатуры»; onec_order — an UNPOSTED «Заказ клиента»;
 # onec_item — a new «Номенклатура» (only when 1C has no item with that article); onec_supplier_order — an UNPOSTED «Заказ поставщику»;
@@ -8,7 +8,7 @@
 param([switch]$Check, [string]$NativeProbe, [switch]$Listen)
 
 $ErrorActionPreference = 'Stop'
-$AgentVersion = '24'
+$AgentVersion = '25'
 $Root = Split-Path -Parent $MyInvocation.MyCommand.Path
 $Curl = Join-Path $Root 'curl\bin\curl.exe'
 $ConfigPath = Join-Path $Root 'agent.config'
@@ -141,6 +141,12 @@ function Do-PriceBatch([string[]]$lines) {
 }
 
 # ---- odata_read: GET the 1C lists the site asked for and upload each answer as it is (read only) ----
+# Legacy .NET can leave apostrophes unescaped. Keep the strict GET allowlist.
+function Get-LabelItemReadbackPath([string]$key) {
+    if ($key -notmatch '^[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}\z') { throw 'Invalid readback GUID' }
+    return ([Uri]::EscapeDataString('Catalog_Номенклатура') + '?$format=json&$filter=Ref_Key%20eq%20guid%27' + $key + '%27&$top=2')
+}
+
 function Do-ODataRead([string]$id, [string[]]$lines) {
     $n = 0
     foreach ($l in $lines) {
@@ -263,8 +269,7 @@ function Do-LabelItemUpdate([string]$id, [string[]]$lines) {
     }
     $readback = Read-LabelItem $key
     if ((Check-LabelChanges $readback $changes $false $cas) -ne 0) { throw 'Обратное чтение не подтвердило запись реквизитов' }
-    $filter = "Ref_Key eq guid'" + $key + "'"
-    $path = [Uri]::EscapeDataString('Catalog_Номенклатура') + '?$format=json&$filter=' + [Uri]::EscapeDataString($filter) + '&$top=2'
+    $path = Get-LabelItemReadbackPath $key
     [void](Do-ODataRead $id @('get|label_item_readback|' + $path))
     return @(('item_key=' + $key), 'label_readback=1')
 }
@@ -400,7 +405,7 @@ function Do-LabelCardRepair([string]$id, [string[]]$lines) {
     $back=Read-LabelItem $key
     foreach($r in $plan['references']){if($back[$r['field']] -ne $r['key']){throw 'Label reference readback mismatch'}}
     foreach($p in $plan['properties']){$m=@($back['ДополнительныеРеквизиты']|Where-Object {$_['Свойство_Key'] -eq $p['key']});if($m.Count -ne 1 -or $m[0]['Значение_Type'] -ne 'Edm.String' -or $m[0]['Значение'] -ne $p['value']){throw 'Label property readback mismatch'}}
-    $filter="Ref_Key eq guid'"+$key+"'";$path=[Uri]::EscapeDataString('Catalog_Номенклатура')+'?$format=json&$filter='+[Uri]::EscapeDataString($filter)+'&$top=2'
+    $path = Get-LabelItemReadbackPath $key
     [void](Do-ODataRead $id @('get|label_item_readback|'+$path))
     return @('label_card_readback=1',('item_key='+$key))
 }
