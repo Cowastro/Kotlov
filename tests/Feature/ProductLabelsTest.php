@@ -133,6 +133,9 @@ class ProductLabelsTest extends TestCase
             }if ($case === 'invalid') {
                 $r['barcode']['code'] = '2000000000016';
             }
+            if ($case === 'reused_code') {
+                $r['barcode']['code'] = $data['lines'][0]['barcode']['code'];
+            }
             $data['exported_at'] = now()->addSeconds(-10 + array_search($case, ['inherited', 'wrong_characteristic', 'wrong_package', 'missing', 'invalid', 'reused_code']))->toIso8601String();
             $d = $this->doc($data);
             $p = app(LabelPreview::class)->inspect($d, null, '70x100', 203);
