@@ -287,6 +287,8 @@ function Label-CheckProperty($property, $p, [string]$setKey) {
     if ($property['Ref_Key'] -ne $p['key'] -or $property['DeletionMark'] -ne $false -or $property['Имя'] -ne $p['name'] -or $property['НаборСвойств_Key'] -ne $setKey -or @($property['ValueType']['Types']).Count -ne 1 -or $property['ValueType']['Types'][0] -ne 'String' -or $property['ЭтоДополнительноеСведение'] -ne $false) { throw 'Property schema mismatch; no label values written' }
 }
 function Do-LabelCardRepair([string]$id, [string[]]$lines) {
+    # The normal listener passes the full task envelope, not just handler lines.
+    if($lines.Count -eq 3 -and $lines[0] -eq ('task|'+$id+'|onec_label_card_repair') -and $lines[2] -eq 'end') { $lines=@($lines[1]) }
     if($id -notmatch '^\d+$' -or $lines.Count -ne 1 -or -not $lines[0].StartsWith('label_card_plan|')) { throw 'Invalid standalone label contract' }
     $plan = (New-SupplyJson).DeserializeObject([Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($lines[0].Substring(16))))
     foreach($k in $plan.Keys) { if(@('contract','item_key','article','data_version','set_key','references','properties','barcode') -notcontains $k) { throw 'Unexpected label plan field' } }

@@ -1,5 +1,5 @@
 ﻿# Updates only the existing scheduled agent. Settings, credentials, task definition and completed receipts stay intact.
-param([string]$ExpectedSha256 = 'c4f4cbfa0dfe13f984afd2351e74138ba504f5fe791d0e74967cdf18fc8918d6', [string]$ExpectedVersion = '22')
+param([string]$ExpectedSha256 = '403a2294fc39eedbb9a0afd2f764fc34f9dd800b333e14fc604e648bf8f9fc54', [string]$ExpectedVersion = '22')
 $ErrorActionPreference = 'Stop'
 
 function Upgrade-HashEngine { return [Security.Cryptography.SHA256]::Create() }
