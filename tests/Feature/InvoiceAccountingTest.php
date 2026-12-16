@@ -232,11 +232,13 @@ class InvoiceAccountingTest extends TestCase
         $profile = $this->profile();
         $task = app(OneCInvoiceExport::class)->enqueue($invoice, $profile->id, $user);
         $tasks = app(OneCAgentTasks::class);
+        // MySQL JSON normalizes object order and numeric representation on the first write.
+        $frozenBody = $task->fresh()->payload['body'];
         $claimed = $tasks->claimNext(['onec_order'], 21);
         $tasks->finish($claimed, ['ok' => false, 'error' => 'Ошибка тестового соединения']);
         $this->assertFalse(app(InvoiceAccounting::class)->editable($invoice));
         $tasks->retry($task->fresh());
-        $this->assertSame($task->payload['body'], $task->fresh()->payload['body']);
+        $this->assertSame($frozenBody, $task->fresh()->payload['body']);
         $this->expectException(DomainException::class);
         app(OneCInvoiceExport::class)->enqueue($invoice, $profile->id, $user);
     }
