@@ -1184,6 +1184,7 @@ Route::middleware(['auth', 'throttle:30,1'])->prefix('admin/product-label-operat
     Route::get('/card-pdf/{task}', [$c, 'cardPdf'])->name('product-labels.card-pdf');
     Route::post('/read-barcodes', [$c, 'readBarcodes'])->name('product-labels.read-barcodes');
     Route::post('/details/{task}', [$c, 'details'])->name('product-labels.details');
+    Route::post('/template/{task}', [$c, 'template'])->name('product-labels.template');
     Route::post('/consume/{task}', [$c, 'consume'])->name('product-labels.consume');
     Route::post('/metadata', [$c, 'metadata'])->name('product-labels.metadata');
     Route::get('/raw/{task}', [$c, 'raw'])->name('product-labels.raw');

@@ -60,11 +60,11 @@ final class LabelOneCSchema
 
         $expands = [];
         foreach ($xp->query('//*[local-name()="EntityType" and @Name="Catalog_Номенклатура"]/*[local-name()="NavigationProperty"]') as $nav) {
-            if (in_array($nav->getAttribute('Name'), ['Производитель', 'СтранаПроисхождения', 'ПроизводительИмпортерКонтрагент'], true)) {
+            if (in_array($nav->getAttribute('Name'), ['Производитель', 'СтранаПроисхождения', 'ПроизводительИмпортерКонтрагент', 'ЕдиницаИзмерения'], true)) {
                 $expands[] = $nav->getAttribute('Name');
             }
         }
 
-        return ['barcode_entity' => $barcodeSchema['entity'], 'barcode_schema' => $barcodeSchema, 'entities' => $entities, 'nomenclature_expands' => $expands];
+        return ['template_entity' => count(array_intersect(['Ref_Key', 'Description', 'DeletionMark', 'ТипШтрихкода'], $entities['Catalog_ШаблоныЭтикетокИЦенников'] ?? [])) === 4 ? 'Catalog_ШаблоныЭтикетокИЦенников' : null, 'barcode_entity' => $barcodeSchema['entity'], 'barcode_schema' => $barcodeSchema, 'entities' => $entities, 'nomenclature_expands' => $expands];
     }
 }

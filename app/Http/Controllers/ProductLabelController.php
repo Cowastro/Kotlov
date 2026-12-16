@@ -153,6 +153,18 @@ class ProductLabelController extends Controller
         }
     }
 
+    public function template(Request $r, OneCAgentTask $task)
+    {
+        $v = $r->validate(['template_key' => 'required|uuid']);
+        try {
+            $next = app(LabelOneCRead::class)->withTemplate($task, $v['template_key']);
+
+            return redirect(ProductLabels::getUrl(['task' => $next->id]));
+        } catch (DomainException $e) {
+            return back()->withErrors(['labels' => $e->getMessage()]);
+        }
+    }
+
     public function consume(OneCAgentTask $task)
     {
         try {

@@ -122,6 +122,13 @@ final class LabelPreview
             } catch (DomainException $e) {
                 $row['errors'][] = $e->getMessage();
             }
+            if (! isset($row['text'])) {
+                try {
+                    $row['preview_text'] = app(LabelPdf::class)->textLines($l, $format, ['height' => $format === '40x42' ? 8 : 23, 'x' => 0]);
+                } catch (DomainException $e) {
+                    // A diagnostic preview must not clip text or overlap its reserved barcode area either.
+                }
+            }
             $row['errors'] = array_values(array_unique($row['errors']));
             $rows[] = $row;
         }
