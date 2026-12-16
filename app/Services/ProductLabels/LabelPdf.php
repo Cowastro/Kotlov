@@ -86,14 +86,21 @@ final class LabelPdf
                 throw new DomainException('Изменились реквизиты. Сверьте короткое обозначение для малой этикетки.');
             }
         }
-        $text = [$c['title'], $c['spec'], $line['article'], $c['factory'], $c['address'],
-            'ИНН '.$f['manufacturer_tax_id'].' · '.($f['warranty'] === '12 мес. (продавец)' ? 'Гар. продавца 12 мес.' : 'Гарантия '.$f['warranty']), $c['seller'], $c['office'],
+        // Use the verified addresses verbatim, splitting the factory address at a word boundary.
+        $address = $f['manufacturer_address'];
+        $break = mb_strpos($address, ' ', intdiv(mb_strlen($address), 2));
+        if ($break === false) {
+            throw new DomainException('Адрес не помещается на малой этикетке. Выберите 70 × 100 мм.');
+        }
+        $text = [$c['title'], $c['spec'], $line['article'], $c['factory'],
+            mb_substr($address, 0, $break), mb_substr($address, $break + 1),
+            'ИНН '.$f['manufacturer_tax_id'].' · '.($f['warranty'] === '12 мес. (продавец)' ? 'Гар. продавца 12 мес.' : 'Гарантия '.$f['warranty']), $c['seller'], $f['importer_address'],
             'УНП '.$f['importer_tax_id'].' · '.$f['importer_contacts'], $f['purpose']];
         $metrics = $this->engine()->getFontMetrics();
-        $tops = [1, 4.6, 6.65, 10.45, 12.85, 15, 17.8, 20.2, 22.35, 25.15];
-        $sizes = [7.3, 5, 6.5, 5.3, 4.8, 5.2, 5.3, 5.3, 5.3, 5.3];
+        $tops = [1, 4.6, 6.65, 10.05, 12.27, 14.37, 16.47, 18.88, 21.12, 23.28, 25.66];
+        $sizes = [7.3, 5, 6.5, 5.1, 4.9, 4.9, 5, 5.1, 5, 5, 5];
         foreach ($text as $i => $value) {
-            $bold = in_array($i, [0, 2, 3, 6], true);
+            $bold = in_array($i, [0, 2, 3, 7], true);
             $font = $metrics->getFont('DejaVu Sans', $bold ? 'bold' : 'normal');
             $size = $sizes[$i];
             while ($metrics->getTextWidth($value, $font, $size) > 37.4 * 72 / 25.4) {
