@@ -81,6 +81,7 @@ class OneCAgentTasks
             $this->giveUpStale();
             $task = OneCAgentTask::query()
                 ->when($types !== null, fn ($q) => $q->whereIn('type', $types))
+                ->when(($agentVersion ?? 0) < LabelItemUpdateTaskHandler::MIN_VERSION, fn ($q) => $q->where('type', '!=', LabelItemUpdateTaskHandler::TYPE))
                 ->when($agentVersion !== null && $agentVersion < 11, fn ($q) => $q->where(fn ($q) => $q
                     ->where('type', '!=', OrderTaskHandler::TYPE)->orWhereNull('payload->live_supply')->orWhere('payload->live_supply', false)))
                 ->when($agentVersion !== null && $agentVersion < 19, fn ($q) => $q->where(fn ($q) => $q
@@ -97,7 +98,7 @@ class OneCAgentTasks
             $task->forceFill(['status' => OneCAgentTask::SENDING, 'picked_at' => now(), 'attempts' => $task->attempts + 1])->save();
             $this->handler($task->type)->claimed($task);
 
-            return $task;
+            return $task->status === OneCAgentTask::SENDING ? $task : null;
         });
 
         return $task;
@@ -118,7 +119,7 @@ class OneCAgentTasks
             try {
                 $summary = $this->handler($task->type)->finished($task, ['ok' => $ok, 'error' => $error, 'data' => $data]);
             } catch (DomainException $exception) {
-                if (! data_get($task->payload, 'create_group') && $task->type !== OrderSupplyTaskHandler::TYPE) {
+                if (! data_get($task->payload, 'create_group') && $task->type !== OrderSupplyTaskHandler::TYPE && $task->type !== LabelItemUpdateTaskHandler::TYPE && ! data_get($task->payload, 'label_sync')) {
                     throw $exception;
                 }
                 $ok = false;

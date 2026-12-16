@@ -1,0 +1,108 @@
+{
+  "version": 1,
+  "document_key": "dddddddd-0000-0000-0000-000000000001",
+  "number": "ДЕМО-ЭТИКЕТКИ",
+  "date": "2026-12-16T10:00:00+03:00",
+  "exported_at": "2026-12-16T10:05:00+03:00",
+  "organization_key": "eeeeeeee-0000-0000-0000-000000000001",
+  "organization": "Тестовая организация",
+  "source": "Изолированная приёмка, не рабочий заказ",
+  "lines": [
+    {
+      "line_key": "1",
+      "item_key": "bbbbbbbb-0000-0000-0000-000000000001",
+      "characteristic_key": "cccccccc-0000-0000-0000-000000000001",
+      "package_key": "aaaaaaaa-0000-0000-0000-000000000001",
+      "unit": "шт",
+      "quantity": 3,
+      "name": "Труба L1000 ТМ-Р 430-0.5 D150",
+      "variant": "D150",
+      "article": "TS.FRT.TRB.0150.83374",
+      "category": "teplov-suhov",
+      "barcode": {
+        "code": "4680205441370",
+        "type": "EAN13",
+        "item_key": "bbbbbbbb-0000-0000-0000-000000000001",
+        "characteristic_key": "cccccccc-0000-0000-0000-000000000001",
+        "package_key": "aaaaaaaa-0000-0000-0000-000000000001",
+        "origin": "onec_exact",
+        "evidence": "СИНТЕТИЧЕСКАЯ сверка 1С; не рабочий код"
+      },
+      "marking": {
+        "confirmed": true,
+        "document": "СИНТЕТИЧЕСКИЙ паспорт приёмки; не товарная маркировка",
+        "lines": [],
+        "fields": {
+          "manufacturer": "Тестовый изготовитель",
+          "manufacturer_address": "Тестовый адрес 1",
+          "country": "Россия",
+          "importer": "СанБизнесГруп",
+          "importer_address": "Тестовый адрес 2",
+          "importer_contacts": "example.test (пример)",
+          "purpose": "Элемент дымохода для технических установок",
+          "standard": "Тестовый паспорт",
+          "instructions": "По тестовому паспорту",
+          "service_life": "По тестовому паспорту",
+          "warranty": "12 месяцев",
+          "storage": "По тестовому паспорту",
+          "disposal": "По тестовому паспорту",
+          "notice": "ДЕМО. РЕКВИЗИТЫ УСЛОВНЫЕ. НЕ ДЛЯ ТОВАРА.",
+          "manufacturer_tax_id": "DEMO-INN",
+          "importer_tax_id": "DEMO-UNP"
+        },
+        "origin": "onec_nomenclature",
+        "item_key": "bbbbbbbb-0000-0000-0000-000000000001",
+        "characteristic_key": "cccccccc-0000-0000-0000-000000000001",
+        "package_key": "aaaaaaaa-0000-0000-0000-000000000001"
+      }
+    },
+    {
+      "line_key": "2",
+      "item_key": "bbbbbbbb-0000-0000-0000-000000000002",
+      "characteristic_key": "cccccccc-0000-0000-0000-000000000002",
+      "package_key": "aaaaaaaa-0000-0000-0000-000000000001",
+      "unit": "шт",
+      "quantity": 2,
+      "name": "Труба L1000 ТМ-Р 430-0.5 D115",
+      "variant": "D115",
+      "article": "TS.SYNTHETIC.D115",
+      "category": "teplov-suhov",
+      "barcode": {
+        "code": "2000000000015",
+        "type": "EAN13",
+        "item_key": "bbbbbbbb-0000-0000-0000-000000000002",
+        "characteristic_key": "cccccccc-0000-0000-0000-000000000002",
+        "package_key": "aaaaaaaa-0000-0000-0000-000000000001",
+        "origin": "onec_exact",
+        "evidence": "СИНТЕТИЧЕСКАЯ сверка 1С; не рабочий код"
+      },
+      "marking": {
+        "confirmed": true,
+        "document": "СИНТЕТИЧЕСКИЙ паспорт приёмки; не товарная маркировка",
+        "lines": [],
+        "fields": {
+          "manufacturer": "Тестовый изготовитель",
+          "manufacturer_address": "Тестовый адрес 1",
+          "country": "Россия",
+          "importer": "СанБизнесГруп",
+          "importer_address": "Тестовый адрес 2",
+          "importer_contacts": "example.test (пример)",
+          "purpose": "Элемент дымохода для технических установок",
+          "standard": "Тестовый паспорт",
+          "instructions": "По тестовому паспорту",
+          "service_life": "По тестовому паспорту",
+          "warranty": "12 месяцев",
+          "storage": "По тестовому паспорту",
+          "disposal": "По тестовому паспорту",
+          "notice": "ДЕМО. РЕКВИЗИТЫ УСЛОВНЫЕ. НЕ ДЛЯ ТОВАРА.",
+          "manufacturer_tax_id": "DEMO-INN",
+          "importer_tax_id": "DEMO-UNP"
+        },
+        "origin": "onec_nomenclature",
+        "item_key": "bbbbbbbb-0000-0000-0000-000000000002",
+        "characteristic_key": "cccccccc-0000-0000-0000-000000000002",
+        "package_key": "aaaaaaaa-0000-0000-0000-000000000001"
+      }
+    }
+  ]
+}

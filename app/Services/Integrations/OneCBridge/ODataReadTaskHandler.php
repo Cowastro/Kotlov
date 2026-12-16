@@ -4,6 +4,7 @@ namespace App\Services\Integrations\OneCBridge;
 
 use App\Filament\Resources\OneCAgentTasks\OneCAgentTaskResource;
 use App\Models\OneCAgentTask;
+use App\Services\ProductLabels\LabelSync;
 use DomainException;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
@@ -51,7 +52,7 @@ class ODataReadTaskHandler implements OneCAgentTaskHandler
         DB::transaction(function () use ($task, $name, $code, $body): void {
             $task = OneCAgentTask::query()->lockForUpdate()->findOrFail($task->id);
             $nativeProbe = $task->type === OrderSupplyTaskHandler::TYPE && data_get($task->payload, 'diagnose_posting') && $name === 'native_probe';
-            if ((! in_array($task->type, [self::TYPE, DocumentStatusTaskHandler::TYPE], true) && ! $nativeProbe) || $task->status !== OneCAgentTask::SENDING) {
+            if ((! in_array($task->type, [self::TYPE, DocumentStatusTaskHandler::TYPE, LabelItemUpdateTaskHandler::TYPE], true) && ! $nativeProbe) || $task->status !== OneCAgentTask::SENDING) {
                 throw new DomainException('Задача не ждёт данных агента.');
             }
             if (! array_key_exists($name, (array) data_get($task->payload, 'queries', []))) {
@@ -89,6 +90,9 @@ class ODataReadTaskHandler implements OneCAgentTaskHandler
         $task->refresh();
         $asked = count((array) data_get($task->payload, 'queries', []));
         $read = collect((array) data_get($task->payload, 'parts', []))->filter(fn (array $p): bool => $p['code'] === 200)->count();
+        if (data_get($task->payload, 'label_sync')) {
+            return app(LabelSync::class)->afterRead($task, $result['ok']);
+        }
         if (! $result['ok']) {
             return null;
         }

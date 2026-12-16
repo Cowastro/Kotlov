@@ -291,6 +291,9 @@ class ViewOrder extends ViewRecord
     protected function getHeaderActions(): array
     {
         return [
+            Action::make('productLabels')->label('Печать товарных этикеток')->icon('heroicon-o-printer')
+                ->authorize(fn (): bool => OrderResource::canView($this->record))
+                ->url(fn (): string => \App\Filament\Pages\ProductLabels::getUrl(['order' => $this->record->id])),
             $this->confirmFulfillmentAction(),
             $this->createFinshopApplicationAction(),
             Action::make('manageFinshopApplication')

@@ -65,6 +65,8 @@ class ListOrders extends ListRecords
         return [
             QuickOrderAction::make(),
             ImportOneCOrderAction::make(),
+            \Filament\Actions\Action::make('productLabels')->label('Этикетки из 1С')->icon('heroicon-o-printer')
+                ->url(\App\Filament\Pages\ProductLabels::getUrl()),
             CreateAction::make(),
         ];
     }

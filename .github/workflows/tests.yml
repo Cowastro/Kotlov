@@ -74,3 +74,12 @@ jobs:
 
       - name: Test cart navigation saves
         run: node --test tests/JavaScript/admin-background-polling.test.mjs tests/JavaScript/admin-capacity-feedback.test.mjs tests/JavaScript/cart-workspace.test.cjs tests/JavaScript/supplier-order-rules.test.cjs tests/JavaScript/selection-client-pricing.test.cjs tests/JavaScript/pump-check-memory.test.cjs
+
+  label-agent:
+    name: 1C label agent (isolated fixtures)
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v6
+      - name: Test actual agent functions without network
+        shell: powershell
+        run: ./tests/Integration/onec-agent-labels.ps1

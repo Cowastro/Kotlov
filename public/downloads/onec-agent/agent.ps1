@@ -1,4 +1,4 @@
-﻿# KOTLOV agent for the 1C server (PowerShell 2.0, curl.exe next to it). Version 19: unwrap legacy PowerShell arguments before native COM dispatch.
+﻿# KOTLOV agent for the 1C server (PowerShell 2.0, curl.exe next to it). Version 21: verified, missing-only label requisites update of existing nomenclature.
 # Takes tasks from kotlov.by one at a time, does them in 1C through the local OData publication and reports back.
 # Task kinds: price_batch — an UNPOSTED «Установка цен номенклатуры»; onec_order — an UNPOSTED «Заказ клиента»;
 # onec_item — a new «Номенклатура» (only when 1C has no item with that article); onec_supplier_order — an UNPOSTED «Заказ поставщику»;
@@ -8,7 +8,7 @@
 param([switch]$Check, [string]$NativeProbe, [switch]$Listen)
 
 $ErrorActionPreference = 'Stop'
-$AgentVersion = '20'
+$AgentVersion = '21'
 $Root = Split-Path -Parent $MyInvocation.MyCommand.Path
 $Curl = Join-Path $Root 'curl\bin\curl.exe'
 $ConfigPath = Join-Path $Root 'agent.config'
@@ -169,6 +169,98 @@ function Read-Created([string]$answer, [string]$existed) {
     if ($answer -match '"Code"\s*:\s*"([^"]*)"') { $code = $matches[1] }
     if ($answer -match '"Ref_Key"\s*:\s*"([0-9a-fA-F-]{36})"') { $key = $matches[1] }
     return @(('document_number=' + $number), ('document_code=' + $code), ('document_key=' + $key), ('existed=' + $existed))
+}
+
+# ---- label-only update of EXISTING nomenclature; no create, posting, price/stock fields or DataLoadMode ----
+function Read-LabelItem([string]$key) {
+    $key = Supply-Guid $key
+    $url = $OData + [Uri]::EscapeDataString('Catalog_Номенклатура') + "(guid'" + $key + "')?" + '$format=json'
+    $item = Read-SupplyJson $url
+    if ($item['Ref_Key'] -ne $key -or $item['DeletionMark'] -ne $false -or $item['IsFolder'] -ne $false) { throw 'Не подтверждена существующая номенклатура 1С' }
+    return $item
+}
+
+function Check-LabelChanges($item, $changes, [bool]$apply) {
+    $allowed = @('manufacturer_tax_id','importer_tax_id','manufacturer','manufacturer_address','country','importer','importer_address','importer_contacts','purpose','standard','instructions','service_life','warranty','manufactured_at','storage','disposal','conformity','notice')
+    $seen = @{}; $different = 0
+    if (@($changes).Count -lt 1 -or @($changes).Count -gt 18) { throw 'Некорректный комплект изменений реквизитов' }
+    foreach ($c in $changes) {
+        foreach ($k in $c.Keys) { if (@('property_key','column','field','value','kind','target','entity') -notcontains $k) { throw 'Лишнее поле в контракте реквизитов' } }
+        if ($c['kind'] -eq 'reference') {
+            $refs = @{ manufacturer = @('Производитель_Key','Catalog_Производители'); country = @('СтранаПроисхождения_Key','Catalog_СтраныМира'); importer = @('ПроизводительИмпортерКонтрагент_Key','Catalog_Контрагенты') }
+            $ref = $refs[[string]$c['field']]
+            if (-not $ref -or $c['target'] -ne $ref[0] -or $c['entity'] -ne $ref[1] -or -not $item.ContainsKey($ref[0])) { throw 'Недопустимая ссылка реквизитов' }
+            $value = Supply-Guid ([string]$c['value']); $target = [string]$ref[0]
+            if ($seen.ContainsKey($target)) { throw 'Дублируется поле ссылки' }; $seen[$target] = $true
+            $linked = Read-SupplyJson ($OData + [Uri]::EscapeDataString([string]$ref[1]) + "(guid'" + $value + "')?" + '$format=json')
+            if ($linked['Ref_Key'] -ne $value -or $linked['DeletionMark'] -ne $false) { throw 'Не подтверждена существующая запись справочника' }
+            if ($item[$target] -eq $value) { continue }
+            if ($item[$target] -and $item[$target] -ne '00000000-0000-0000-0000-000000000000') { throw 'Ссылка уже заполнена другим значением: перезапись запрещена' }
+            $different++
+            if ($apply) { $item[$target] = $value }
+            continue
+        }
+        if ($c['kind'] -and $c['kind'] -ne 'additional') { throw 'Неизвестный тип изменения реквизита' }
+        if ($allowed -notcontains [string]$c['field'] -or @('Значение','ТекстоваяСтрока') -notcontains [string]$c['column']) { throw 'Недопустимое поле реквизитов этикетки' }
+        if ($c['value'] -isnot [string] -or -not $c['value'].Trim() -or $c['value'].Length -gt 500) { throw 'Нужно подтверждённое непустое строковое значение' }
+        $property = Supply-Guid ([string]$c['property_key'])
+        if ($seen.ContainsKey($property)) { throw 'Дублируется реквизит 1С' }; $seen[$property] = $true
+        $matches = @($item['ДополнительныеРеквизиты'] | Where-Object { $_['Свойство_Key'] -eq $property })
+        if ($matches.Count -ne 1 -or $matches[0]['Значение_Type'] -ne 'Edm.String' -or -not $matches[0].ContainsKey([string]$c['column'])) { throw 'Нет единственного существующего строкового реквизита 1С' }
+        $row = $matches[0]; $column = [string]$c['column']; $other = 'ТекстоваяСтрока'; if ($column -eq $other) { $other = 'Значение' }
+        if ($row[$column] -isnot [string]) { throw 'Неверный тип значения в 1С' }
+        if ($row[$other] -and $row[$other] -ne $row[$column]) { throw 'Неоднозначные значения колонок реквизита 1С' }
+        if ($row[$column] -eq $c['value']) { continue }
+        if ($row[$column].Trim()) { throw 'Реквизит уже заполнен другим значением: перезапись запрещена' }
+        $different++
+        if ($apply) { $row[$column] = [string]$c['value'] }
+    }
+    return $different
+}
+
+function Do-LabelItemUpdate([string]$id, [string[]]$lines) {
+    if ($id -notmatch '^\d+$') { throw 'Некорректная задача реквизитов' }
+    $contract = ''; $key = ''; $expected = ''; $changes = $null
+    foreach ($l in $lines) {
+        $p = $l.Split('|')
+        switch ($p[0]) {
+            'label_contract' { $contract = $p[1] }
+            'label_item' { $key = Supply-Guid $p[1] }
+            'label_version' { $expected = [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($p[1])) }
+            'label_changes' { $changes = (New-SupplyJson).DeserializeObject([Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($p[1]))) }
+        }
+    }
+    if ($contract -ne '1' -or -not $key -or $expected -notmatch '^[A-Za-z0-9+/]+={0,2}$' -or -not $changes) { throw 'Неполный контракт обновления номенклатуры' }
+    $item = Read-LabelItem $key
+    $different = Check-LabelChanges $item $changes $false
+    if ($different -gt 0) {
+        if ($item['DataVersion'] -ne $expected) { throw 'Конфликт DataVersion: карточка изменилась, перечитайте 1С' }
+        [void](Check-LabelChanges $item $changes $true)
+                $patch = @{}
+        foreach ($c in $changes) {
+            if ($c['kind'] -eq 'reference') { $patch[[string]$c['target']] = $item[[string]$c['target']] }
+            else {
+                $rows = @()
+                foreach ($r in $item['ДополнительныеРеквизиты']) {
+                    if ($r.ContainsKey('Ref_Key') -and $r['Ref_Key'] -ne $key) { throw 'Строка реквизита принадлежит другой номенклатуре' }
+                    $copy = @{}; foreach ($column in $r.Keys) { if ($column -ne 'Ref_Key') { $copy[$column] = $r[$column] } }
+                    $rows += $copy
+                }
+                $patch['ДополнительныеРеквизиты'] = $rows
+            }
+        }
+        $json = (New-SupplyJson).Serialize($patch)
+        [IO.File]::WriteAllText($Body, $json, $Utf8)
+        $url = $OData + [Uri]::EscapeDataString('Catalog_Номенклатура') + "(guid'" + $key + "')?" + '$format=json'
+        $code = Invoke-Curl $url 'PATCH' @('Content-Type: application/json; charset=utf-8','Accept: application/json',('If-Match: ' + $expected)) $ODataUser $Body @() $Out
+        if ($code -ne '200' -and $code -ne '204') { throw ('Реквизиты не записаны: HTTP ' + $code + '. Перечитайте 1С; автоматической повторной записи нет') }
+    }
+    $readback = Read-LabelItem $key
+    if ((Check-LabelChanges $readback $changes $false) -ne 0) { throw 'Обратное чтение не подтвердило запись реквизитов' }
+    $filter = "Ref_Key eq guid'" + $key + "'"
+    $path = [Uri]::EscapeDataString('Catalog_Номенклатура') + '?$format=json&$filter=' + [Uri]::EscapeDataString($filter) + '&$top=2'
+    [void](Do-ODataRead $id @('get|label_item_readback|' + $path))
+    return @(('item_key=' + $key), 'label_readback=1')
 }
 
 # ---- onec_order / onec_item: an UNPOSTED «Заказ клиента» or a new «Номенклатура». The site prepared the object,
@@ -733,6 +825,7 @@ for ($round = 0; $Listen -or $round -lt 20; $round++) {
             'onec_order' { $data = Do-Create $lines 'Document_ЗаказКлиента' }
             'onec_order_supply' { $data = Do-OrderSupply $id $lines }
             'onec_item' { $data = Do-Create $lines 'Catalog_Номенклатура' }
+            'onec_label_item_update' { $data = Do-LabelItemUpdate $id $lines }
             'onec_supplier_order' { $data = Do-Create $lines 'Document_ЗаказПоставщику' }
             default { throw ('Агент версии ' + $AgentVersion + ' не умеет задачи «' + $type + '»: обновите agent.ps1 с сайта') }
         }
