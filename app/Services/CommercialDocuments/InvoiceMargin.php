@@ -46,6 +46,9 @@ final class InvoiceMargin
                 $known++;
             }
             $rows[$item->id] = ['card' => $card, 'qty' => $qty, 'sale' => $sale, 'cost' => $amount,
+                'unit_price' => $line['Цена'] ?? $item->net_unit_price,
+                'vat' => $line['СуммаНДС'] ?? $item->vat_amount,
+                'gross' => $line['СуммаСНДС'] ?? null,
                 'margin' => $usable ? $revenue - $amount : null];
         }
 

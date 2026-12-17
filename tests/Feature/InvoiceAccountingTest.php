@@ -29,6 +29,7 @@ use App\Services\Integrations\OneCBridge\OneCInvoiceSync;
 use App\Services\Integrations\OneCBridge\OneCOrderExport;
 use App\Services\Integrations\OneCBridge\OneCOrderProfiles;
 use DomainException;
+use Filament\Actions\Testing\TestAction;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
@@ -240,6 +241,24 @@ class InvoiceAccountingTest extends TestCase
         $invoice->forceFill(['onec_invoice_guid' => (string) Str::uuid()])->saveQuietly();
         Livewire::test(ViewCommercialDocument::class, ['record' => $invoice->id])->assertActionHidden('edit');
         $this->get(CommercialDocumentResource::getUrl('edit', ['record' => $invoice]))->assertForbidden();
+        $before = $invoice->fresh()->only(['total', 'vat_total', 'net_total', 'onec_invoice_guid', 'calculation_method']);
+        Livewire::test(ListCommercialDocuments::class)->set('activeTab', 'invoices')
+            ->assertTableActionHidden('edit', $invoice)
+            ->assertTableActionHidden('delete', $invoice)
+            ->assertTableActionVisible('invoice_terms', $invoice)
+            ->callTableAction('invoice_terms', $invoice, ['payment_terms' => 'Предоплата', 'delivery_terms' => '5 дней', 'notes' => 'По договору', 'delivery_to_client' => true, 'total' => 1])
+            ->assertHasNoTableActionErrors();
+        $this->assertSame('Предоплата', $invoice->refresh()->payment_terms);
+        $this->assertSame($before, $invoice->only(array_keys($before)));
+        Livewire::test(ViewCommercialDocument::class, ['record' => $invoice->id])
+            ->assertSee('Изменить условия')->assertSee('Предоплата')
+            ->callAction(TestAction::make('invoice_terms')->schemaComponent('invoiceSummary', 'infolist'), [
+                'payment_terms' => 'Оплата по факту', 'delivery_terms' => 'Три дня', 'delivery_to_client' => false, 'notes' => 'Проверка условий',
+            ])->assertHasNoActionErrors();
+        $html = $this->pdfHtml($invoice->refresh());
+        $this->assertStringContainsString('Оплата по факту', $html);
+        $this->assertStringContainsString('Три дня', $html);
+        $this->assertDatabaseCount('onec_agent_tasks', 0);
     }
 
     public function test_editing_a_calculated_draft_resets_the_calculation_instead_of_forbidding_it(): void
@@ -440,7 +459,8 @@ class InvoiceAccountingTest extends TestCase
         $this->assertStringContainsString('оплачен', app(InvoiceAccounting::class)->exportStatus($invoice->refresh()));
         $this->assertSame('sent', $invoice->status);
         Livewire::test(ViewCommercialDocument::class, ['record' => $invoice->id])
-            ->assertActionHidden('invoice_attach')->assertActionHidden('invoice_export')->assertSee('Расчётная маржа');
+            ->assertActionHidden('invoice_attach')->assertActionHidden('invoice_export')->assertSee('Расчётная маржа')
+            ->assertSee('Маржа от продажи')->assertSee('2 611,04 BYN');
     }
 
     private function pdfHtml(CommercialDocument $invoice): string

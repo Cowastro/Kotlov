@@ -60,6 +60,7 @@ use Filament\Tables\Filters\Filter;
 use Filament\Tables\Filters\SelectFilter;
 use Filament\Tables\Table;
 use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\HtmlString;
 use Illuminate\Support\Str;
 
@@ -90,6 +91,41 @@ class CommercialDocumentResource extends Resource
         // (EditCommercialDocument::beforeSave). Only a 1C export freezes the invoice.
         return parent::canEdit($record) && $record->status === 'draft'
             && ! $record->onec_invoice_guid && ! app(InvoiceAccounting::class)->hasExport($record);
+    }
+
+    private static function canEditTerms(CommercialDocument $record): bool
+    {
+        return $record->type === 'invoice' && filled($record->onec_invoice_guid)
+            && in_array($record->status, ['draft', 'sent'], true)
+            && parent::canEdit($record);
+    }
+
+    private static function termsAction(): Action
+    {
+        return Action::make('invoice_terms')->label('Изменить условия')->icon('heroicon-o-pencil-square')
+            ->visible(fn (CommercialDocument $record): bool => self::canEditTerms($record))
+            ->modalHeading(fn (CommercialDocument $record): string => 'Условия счёта '.$record->number)
+            ->modalDescription('Изменения попадут в CRM и новый PDF. Заказ в 1С, товары и суммы сохранятся. Клиенту ничего не отправится.')
+            ->modalSubmitActionLabel('Сохранить условия')
+            ->fillForm(fn (CommercialDocument $record): array => $record->only(['delivery_to_client', 'payment_terms', 'delivery_terms', 'notes']))
+            ->schema([
+                Toggle::make('delivery_to_client')->label('Доставка до клиента'),
+                Select::make('payment_preset')->label('Типовая оплата')->options(self::paymentTermsPresets())
+                    ->live()->dehydrated(false)->afterStateUpdated(fn ($state, Set $set) => filled($state) ? $set('payment_terms', $state) : null),
+                Textarea::make('payment_terms')->label('Условия оплаты')->rows(2)->required()->maxLength(255),
+                Textarea::make('delivery_terms')->label('Срок и условия поставки')->rows(2)->required()->maxLength(255),
+                Textarea::make('notes')->label('Примечание для клиента')->rows(3)->maxLength(10000),
+            ])
+            ->action(function (CommercialDocument $record, array $data): void {
+                DB::transaction(function () use ($record, $data) {
+                    $invoice = CommercialDocument::lockForUpdate()->findOrFail($record->id);
+                    abort_unless(self::canEditTerms($invoice), 403);
+                    $invoice->fill(collect($data)->only(['delivery_to_client', 'payment_terms', 'delivery_terms', 'notes'])->all());
+                    $invoice->saveQuietly();
+                });
+                $record->refresh();
+                Notification::make()->success()->title('Условия счёта сохранены')->send();
+            });
     }
 
     public static function canDelete($record): bool
@@ -919,7 +955,8 @@ class CommercialDocumentResource extends Resource
                             ])
                             ->columnSpanFull(),
                     ]),
-                Section::make('Итого')
+                Section::make('Итого')->key('invoiceSummary')
+                    ->headerActions([self::termsAction()])
                     ->icon('heroicon-o-calculator')
                     ->columns(2)
                     ->columnSpan(['default' => 1, 'xl' => 4])
@@ -1090,8 +1127,10 @@ class CommercialDocumentResource extends Resource
                 EditAction::make()
                     ->iconButton()
                     ->tooltip('Редактировать документ')
-                    ->visible(fn (CommercialDocument $record): bool => $record->status === 'draft'),
+                    ->visible(fn (CommercialDocument $record): bool => self::canEdit($record)),
+                self::termsAction()->iconButton()->tooltip('Изменить условия счёта'),
                 DeleteAction::make()
+                    ->visible(fn (CommercialDocument $record): bool => self::canDelete($record))
                     ->iconButton()
                     ->tooltip('Удалить черновик')
                     ->modalHeading(fn (CommercialDocument $record): string => 'Удалить '.$record->number.'?')
