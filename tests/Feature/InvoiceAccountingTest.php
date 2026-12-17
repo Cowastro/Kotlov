@@ -470,6 +470,31 @@ class InvoiceAccountingTest extends TestCase
             ->assertSee('Маржа от продажи')->assertSee('2 611,04 BYN');
     }
 
+    public function test_manual_payment_is_distinct_from_the_1c_payment_in_list_and_card(): void
+    {
+        $this->actingAs(User::factory()->create(['role' => 'admin', 'is_active' => true]));
+        $invoice = $this->invoice();
+        $state = ['posted' => true, 'deleted' => false, 'matches' => true,
+            'order_state' => ['Состояние' => 'Закрыт', 'СуммаДолга' => 0, 'ПроцентОплаты' => 0]];
+        $invoice->forceFill(['status' => 'paid', 'onec_invoice_number' => '00УТ-002301',
+            'onec_invoice_guid' => (string) Str::uuid(), 'onec_invoice_state' => $state])->saveQuietly();
+
+        foreach ([Livewire::test(ViewCommercialDocument::class, ['record' => $invoice->id]),
+            Livewire::test(ListCommercialDocuments::class)->set('activeTab', 'invoices')] as $screen) {
+            $screen->assertSee('Оплачен вручную')->assertSee('Оплата по данным 1С: 0%')
+                ->assertDontSee('оплата не подтверждена');
+        }
+        foreach ([25 => 'оплачено 25% по данным 1С', 100 => 'оплачен по данным 1С'] as $percent => $label) {
+            $state['order_state']['ПроцентОплаты'] = $percent;
+            $invoice->onec_invoice_state = $state;
+            $this->assertStringContainsString($label, app(InvoiceAccounting::class)->exportStatus($invoice));
+        }
+        unset($state['order_state']['ПроцентОплаты']);
+        $invoice->onec_invoice_state = $state;
+        $this->assertStringContainsString('Нет данных об оплате из 1С', app(InvoiceAccounting::class)->exportStatus($invoice));
+        $this->assertDatabaseCount('onec_agent_tasks', 0);
+    }
+
     private function pdfHtml(CommercialDocument $invoice): string
     {
         return view('pdf.commercial-document', ['document' => $invoice, 'seller' => config('legal.commercial_documents'),
