@@ -2,6 +2,7 @@
 
 namespace Tests\Unit;
 
+use App\Services\ProductLabels\LabelMarking;
 use App\Services\ProductLabels\LabelParties;
 use App\Services\ProductLabels\LabelPdf;
 use DomainException;
@@ -62,10 +63,19 @@ final class LabelPartiesTest extends TestCase
             'marking' => ['document' => '1С · Контрагенты, Организации 1С · '.substr(hash('sha256', json_encode($profile)), 0, 16),
                 'fields' => ['manufacturer' => 'F', 'importer' => 'S', 'country' => 'C', 'manufacturer_address' => $address,
                     'importer_address' => $office, 'manufacturer_tax_id' => '0123456789', 'importer_tax_id' => '012345678',
-                    'importer_contacts' => '123', 'purpose' => 'Тест', 'warranty' => '12 мес.']]];
+                    'importer_contacts' => '123', 'purpose' => 'Тест', 'warranty' => '12 мес. (продавец)']]];
         $layout = ['code' => $profile['code'], 'type' => 'EAN13'];
         $lines = (new LabelPdf)->compact($line, $layout, $profile);
         self::assertCount(11, $lines);
+        self::assertStringContainsString('Гарантия 12 мес.', implode(' ', $lines));
+        self::assertStringNotContainsString('продав', implode(' ', $lines));
+        $line['characteristic_key'] = $line['package_key'] = 'Z';
+        foreach (['12 мес. (продавец)' => '12 мес.', '24 мес. (продавец)' => '24 мес.', '3 года' => '3 года'] as $raw => $term) {
+            $line['marking']['fields']['warranty'] = $raw;
+            $resolved = (new LabelMarking)->resolve($line);
+            self::assertContains('Гарантия: '.$term, $resolved['print']);
+            self::assertSame($raw, $resolved['fields']['warranty']);
+        }
         $profile['compact']['spec'] = 'диаметр ППKM-Р (М) D 150, 430, 1.0 L 130/ 130/ H 250';
         $line['marking']['document'] = '1С · Контрагенты, Организации 1С · '.substr(hash('sha256', json_encode($profile)), 0, 16);
         unset($layout['styles']);
