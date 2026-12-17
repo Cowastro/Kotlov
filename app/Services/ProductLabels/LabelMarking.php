@@ -14,6 +14,11 @@ final class LabelMarking
 
     public const REQUIRED = ['manufacturer', 'manufacturer_address', 'country', 'importer', 'importer_address', 'importer_contacts', 'purpose', 'manufacturer_tax_id', 'importer_tax_id', 'warranty'];
 
+    public static function warrantyForPrint(string $value): string
+    {
+        return preg_replace('/\s+\(продавец\)$/iu', '', trim($value));
+    }
+
     public function resolve(array $line): array
     {
         $m = $line['marking'] ?? [];
@@ -56,7 +61,7 @@ final class LabelMarking
         }
         foreach (['purpose' => 'Назначение', 'warranty' => 'Гарантия'] as $k => $label) {
             if ($fields[$k] !== '') {
-                $print[] = $label.': '.$fields[$k];
+                $print[] = $label.': '.($k === 'warranty' ? self::warrantyForPrint($fields[$k]) : $fields[$k]);
             }
         }
         // Other confirmed nomenclature fields remain available in the review/source,
