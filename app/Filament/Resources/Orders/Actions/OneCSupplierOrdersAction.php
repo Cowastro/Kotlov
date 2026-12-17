@@ -16,6 +16,7 @@ use Filament\Forms\Components\Toggle;
 use Filament\Notifications\Notification;
 use Filament\Schemas\Components\Section;
 use Filament\Schemas\Components\Utilities\Get;
+use Filament\Schemas\Components\Utilities\Set;
 use Filament\Support\Enums\Width;
 use Illuminate\Support\HtmlString;
 
@@ -36,7 +37,7 @@ class OneCSupplierOrdersAction
                 && app(OneCSupplierOrderExport::class)->groups($record) !== [])
             ->modalHeading('Заказы поставщикам в 1С')
             ->modalDescription(new HtmlString('По одному непроведённому «Заказу поставщику» на каждого поставщика: позиции этого заказа с маршрутом «Закупить у поставщика». '
-                .'Поставщика и договор сайт находит в 1С по УНП, цены — входные цены позиций. Остальное — из схемы, сделанной по образцу заказа поставщику из 1С.'))
+                .'Контрагент подбирается по связи CRM, УНП или проведённым закупкам. Проверьте договор и входные цены. Остальное — из схемы, сделанной по образцу заказа поставщику из 1С.'))
             ->modalWidth(Width::FiveExtraLarge)
             ->modalSubmitActionLabel('Отправить в 1С')
             ->modalSubmitAction(fn (Order $record, Action $action, array $arguments) => self::pending($record, $arguments) > 0 ? $action : false)
@@ -109,7 +110,7 @@ class OneCSupplierOrdersAction
             $key = 's'.$supplierId;
             $data['send'][$key] = ! OneCSupplierOrderExport::sent($group['record']);
             $data['counterparty'][$key] = $group['counterparty']?->ref_key;
-            $data['contract'][$key] = array_key_first(app(OneCOrderExport::class)->contracts($group['counterparty']?->ref_key, $org ?: null));
+            $data['contract'][$key] = $export->singleContract($group['counterparty']?->ref_key, $org);
         }
 
         return $data;
@@ -121,7 +122,13 @@ class OneCSupplierOrdersAction
         $refs = app(OneCReferences::class);
         $profiles = $export->profiles();
         $fields = [
-            Select::make('profile_id')->label('Схема заказа поставщику')->options($profiles)->required()
+            Select::make('profile_id')->label('Схема заказа поставщику')->options($profiles)->required()->live()
+                ->afterStateUpdated(function (Get $get, Set $set, $state) use ($export): void {
+                    $org = OneCOrderProfile::find($state)?->header['Организация_Key'] ?? null;
+                    foreach ((array) $get('counterparty') as $key => $party) {
+                        $set('contract.'.$key, $export->singleContract($party, $org));
+                    }
+                })
                 ->helperText(new HtmlString($profiles === [] ? '<span style="color:#b91c1c">Схемы нет: создайте её в <a href="'.e(OneCOrderProfileResource::getUrl('index'))
                     .'" style="text-decoration:underline">Схемы заказов 1С</a> по образцу заказа поставщику (тип «Заказ поставщику»).</span>' : 'Организация, склад, НДС, оплата — из схемы.')),
             Toggle::make('prices_with_vat')->label('Входные цены позиций — с НДС')
@@ -143,20 +150,23 @@ class OneCSupplierOrdersAction
                 .'<th style="padding:3px 8px;text-align:right">Кол-во</th><th style="padding:3px 8px;text-align:right">Вход</th></tr>'.$rows.'</table>'.$state))];
             if (! $sent) {
                 if (self::pending($order, $arguments) > 1) {
-                    $children[] = Toggle::make('send.'.$key)->label('Отправить заказ этому поставщику');
+                    $children[] = Toggle::make('send.'.$key)->label('Отправить заказ этому поставщику')->default(true);
                 }
                 $children[] = Select::make('counterparty.'.$key)->label('Поставщик в 1С (контрагент)')->searchable()
                     ->getSearchResultsUsing(fn (string $search): array => $refs->search('counterparty', $search))
                     ->getOptionLabelUsing(fn ($value): ?string => $refs->label('counterparty', $value))->live()
+                    ->afterStateUpdated(function (Get $get, Set $set, $state) use ($key, $export): void {
+                        $org = OneCOrderProfile::find($get('profile_id'))?->header['Организация_Key'] ?? null;
+                        $set('contract.'.$key, $export->singleContract($state, $org));
+                    })
                     ->helperText(fn (Get $get): string => filled($get('counterparty.'.$key))
                         ? 'Контрагент 1С выбран.'
                         : 'Выберите существующего контрагента 1С. Для автоматического подбора свяжите поставщика с карточкой CRM, в которой указан УНП.');
                 $children[] = Select::make('contract.'.$key)->label('Договор')
-                    ->options(function (Get $get, ?string $state) use ($key, $refs): array {
+                    ->options(function (Get $get) use ($key): array {
                         $org = strtolower((string) (OneCOrderProfile::query()->find($get('profile_id'))?->header['Организация_Key'] ?? ''));
 
-                        return app(OneCOrderExport::class)->contracts($get('counterparty.'.$key), $org ?: null)
-                            + ($state ? [$state => (string) $refs->label('contract', $state)] : []);
+                        return app(OneCOrderExport::class)->contracts($get('counterparty.'.$key), $org ?: null);
                     });
             }
             $fields[] = Section::make($group['supplier']->name.' · '.number_format($group['total'], 2, ',', ' ').' BYN')->compact()->schema($children);

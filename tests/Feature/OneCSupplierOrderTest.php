@@ -114,6 +114,8 @@ class OneCSupplierOrderTest extends TestCase
         $this->assertSame('Заказано у поставщика', $display->label($item));
         $this->assertSame('info', $display->color($item));
         $this->assertFalse($order->availabilityConfirmedForAllItems());
+        $this->assertNotContains($item->id, $order->managementSummary()['problem_item_ids']['availability_unknown']);
+        $this->assertNotContains($item->id, $order->managementSummary()['problem_item_ids']['no_stock']);
         Livewire::test(ViewOrder::class, ['record' => $order->getRouteKey()])
             ->assertSee('Заказано у поставщика')
             ->assertSee('Заказ поставщику в 1С')
@@ -133,6 +135,7 @@ class OneCSupplierOrderTest extends TestCase
         $this->assertSame('Поставщик-тест: не заказан', $steps['Заказы поставщикам в 1С']['detail']);
         Livewire::test(ViewOrder::class, ['record' => $order->getRouteKey()])
             ->assertSee('Состояние в 1С')
+            ->assertSee('Проверьте поставщиков и договоры')
             ->assertSeeHtml('data-order-next-action="onecSupplierOrders"')
             ->assertDontSee('Этапы по 1С');
         $this->assertStringNotContainsString('Создать заказ в 1С', $journey->render($order)->toHtml());
@@ -194,7 +197,19 @@ class OneCSupplierOrderTest extends TestCase
             ->assertDontSeeHtml('data-order-next-action="onecSupplierOrders"')
             ->assertSee('Поставщик-тест · Заказ отправлен в 1С · 00УТ-000700 · ожидает проведения');
 
+        $supplier->update(['crm_counterparty_id' => null]);
+        $export = app(OneCSupplierOrderExport::class);
+        $this->assertNull($export->groups($order->fresh())[$supplier->id]['counterparty']);
         $record->update(['onec_posted' => true]);
+        $this->assertSame(self::COUNTERPARTY, $export->groups($order->fresh())[$supplier->id]['counterparty']?->ref_key);
+        $this->assertSame(self::CONTRACT, $export->singleContract(self::COUNTERPARTY, self::ORG));
+        $this->assertNull($export->singleContract(self::COUNTERPARTY, self::ITEM));
+        $another = OneCReference::where('kind', 'contract')->where('ref_key', self::CONTRACT)->firstOrFail()->replicate();
+        $another->ref_key = self::ITEM;
+        $another->save();
+        $this->assertNull($export->singleContract(self::COUNTERPARTY, self::ORG));
+        $another->delete();
+        $supplier->update(['crm_counterparty_id' => $crm->id]);
         $this->assertStringContainsString('ждём проверки состава документа', $workflow->blocker($order->fresh()));
         Livewire::test(ViewOrder::class, ['record' => $order->getRouteKey()])
             ->assertDontSeeHtml('data-order-next-action="onecSupplierOrders"')

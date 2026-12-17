@@ -558,7 +558,7 @@ class OrderInfolist
                                         ->state(fn (OrderItem $record): string => app(OrderItemAvailabilityDisplay::class)->label($record))
                                         ->helperText(function (OrderItem $record, $livewire): HtmlString {
                                             $display = app(OrderItemAvailabilityDisplay::class);
-                                            if ($display->ordered($record)) {
+                                            if ($record->isOrderedFromSupplier()) {
                                                 $order = $livewire->getRecord();
                                                 $supplierId = (int) $record->fulfillment_supplier_id;
 

@@ -108,7 +108,7 @@
                     {{ $shortage ? 'Проверить исполнение' : ($knownSupplier ? 'Уточнить наличие' : 'Назначить поставщика') }}
                 </x-filament::button>
             @elseif (isset($catalogStep))
-                <p>Наличие подтверждено. {{ $catalogStep['waiting'] ? 'Карточка создаётся в 1С. Дождитесь завершения.' : 'Следующий шаг — привязать товар к 1С или создать карточку.' }}</p>
+                <p>{{ $order->availabilityConfirmedForAllItems() ? 'Наличие подтверждено.' : 'Товар заказан у поставщика.' }} {{ $catalogStep['waiting'] ? 'Карточка создаётся в 1С. Дождитесь завершения.' : 'Следующий шаг — привязать товар к 1С или создать карточку.' }}</p>
                 <p><strong>{{ $catalogStep['item']->product_name }}</strong></p>
                 <x-filament::button type="button" size="sm" icon="heroicon-o-plus-circle"
                     data-order-next-action="openNextCatalogStep" wire:click="openNextCatalogStep">
@@ -133,6 +133,8 @@
                 @else
                     <p>{{ $order->finshopApplication ? 'Ожидаем результат Finshop.' : 'Привяжите существующую заявку на рассрочку.' }}</p>
                 @endif
+            @elseif (($nextAction ?? null)?->getName() === 'onecSupplierOrders')
+                <p>Проверьте поставщиков и договоры, затем отправьте заказы поставщикам в 1С.</p>
             @elseif (! $readyForExecution)
                 <p>{{ $order->workflowNextStep() }}</p>
             @endif

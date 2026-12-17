@@ -3,7 +3,6 @@
 namespace App\Services\Orders;
 
 use App\Models\OrderItem;
-use App\Services\Integrations\OneCBridge\OneCSupplierOrderExport;
 use App\Services\Suppliers\SupplierPriceFileStatus;
 use Illuminate\Support\Carbon;
 
@@ -15,17 +14,9 @@ class OrderItemAvailabilityDisplay
         return $item->currentAvailabilityForDisplay() ?: app(OrderItemSupplyContextResolver::class)->resolveCurrent($item);
     }
 
-    public function ordered(OrderItem $item): bool
-    {
-        return $item->fulfillment_confirmed_at !== null
-            && $item->fulfillment_supplier_id
-            && in_array($item->fulfillment_route, OneCSupplierOrderExport::ROUTES, true)
-            && $item->fulfillment_availability_status === 'ordered';
-    }
-
     public function label(OrderItem $item): string
     {
-        if ($this->ordered($item)) {
+        if ($item->isOrderedFromSupplier()) {
             return OrderItem::FULFILLMENT_AVAILABILITY_STATUSES['ordered'];
         }
 
@@ -41,7 +32,7 @@ class OrderItemAvailabilityDisplay
 
     public function details(OrderItem $item): string
     {
-        if ($this->ordered($item)) {
+        if ($item->isOrderedFromSupplier()) {
             return collect([
                 $item->fulfillment_expected_date ? 'Ожидаем '.$item->fulfillment_expected_date->format('d.m.Y') : 'Ожидаем поступление',
                 $item->fulfillment_confirmed_at->timezone('Europe/Minsk')->format('d.m.Y H:i'),
@@ -132,7 +123,7 @@ class OrderItemAvailabilityDisplay
 
     public function color(OrderItem $item): string
     {
-        if ($this->ordered($item)) {
+        if ($item->isOrderedFromSupplier()) {
             return 'info';
         }
 
@@ -146,7 +137,7 @@ class OrderItemAvailabilityDisplay
 
     public function history(OrderItem $item): ?string
     {
-        if ($this->ordered($item)) {
+        if ($item->isOrderedFromSupplier()) {
             $stock = $this->current($item);
 
             return isset($stock['stock_quantity']) ? 'По данным склада: '.$stock['stock_quantity'].' шт.' : null;
