@@ -998,6 +998,7 @@ class CommercialDocumentResource extends Resource
                     ->color(fn (string $state): string => $state === 'invoice' ? 'success' : 'info'),
                 TextColumn::make('issued_at')->label('Дата')->date('d.m.Y')->sortable(),
                 TextColumn::make('client_display')->label('Клиент')->state(fn (CommercialDocument $record): string => $record->client_company ?: ($record->client_name ?: 'Не указан'))
+                    ->searchable(['client_company', 'client_legal_name', 'client_name', 'client_unp'])
                     ->description(fn (CommercialDocument $record): ?string => collect([$record->client_phone, $record->client_email])->filter()->implode(' · ') ?: null),
                 TextColumn::make('items_count')->label('Поз.')->counts('items')->alignCenter(),
                 TextColumn::make('total')->label('Сумма')->money(fn (CommercialDocument $record): string => $record->currency)->sortable()->weight('bold'),

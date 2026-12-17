@@ -1172,17 +1172,20 @@ Route::get('/{category}/{subcategory}/{product}', [ProductController::class, 'sh
 Route::middleware(['auth', 'throttle:30,1'])->prefix('admin/product-label-operations')->group(function () {
     $c = \App\Http\Controllers\ProductLabelController::class;
     Route::post('/field-map', [$c, 'fieldMap'])->name('product-labels.field-map');
+    Route::post('/complete/{document}', [$c, 'completeLine'])->name('product-labels.complete');
     Route::post('/update/{document}', [$c, 'updateItem'])->name('product-labels.update');
     Route::post('/refresh/{document}', [$c, 'refreshDocument'])->name('product-labels.refresh');
     Route::post('/reverify/{batch}', [$c, 'reverify'])->name('product-labels.reverify');
     Route::post('/upload', [$c, 'upload'])->name('product-labels.upload');
     Route::post('/reference/{reference}', [$c, 'reference'])->name('product-labels.reference');
+    Route::post('/lookup', [$c, 'lookup'])->name('product-labels.lookup');
     Route::post('/read', [$c, 'read'])->name('product-labels.read');
     Route::post('/read-card', [$c, 'readCard'])->name('product-labels.read-card');
     Route::post('/repair-card/{task}', [$c, 'repairCard'])->name('product-labels.repair-card');
     Route::get('/card-pdf/{task}', [$c, 'cardPdf'])->name('product-labels.card-pdf');
     Route::post('/read-barcodes', [$c, 'readBarcodes'])->name('product-labels.read-barcodes');
     Route::post('/details/{task}', [$c, 'details'])->name('product-labels.details');
+    Route::post('/template/{task}', [$c, 'template'])->name('product-labels.template');
     Route::post('/consume/{task}', [$c, 'consume'])->name('product-labels.consume');
     Route::post('/metadata', [$c, 'metadata'])->name('product-labels.metadata');
     Route::get('/raw/{task}', [$c, 'raw'])->name('product-labels.raw');

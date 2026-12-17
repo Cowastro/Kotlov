@@ -15,6 +15,8 @@ class OneCItem extends Model
         'cost_net', 'cost_gross', 'cost_date', 'cost_doc', 'cost_kind', 'price_retail', 'price_wholesale', 'prices_synced_at', 'price_retail_at'];
 
     protected $casts = [
+        'native_requisites' => 'array',
+        'requisites_read_at' => 'datetime',
         'cost_net' => 'float',
         'cost_gross' => 'float',
         'cost_date' => 'date',
@@ -37,6 +39,7 @@ class OneCItem extends Model
     public static function grossCostLabel(?self $item): string
     {
         $gross = $item?->cost_gross;
+
         return 'Себестоимость 1С с НДС за шт.: '.($gross === null ? 'нет данных' : number_format($gross, 2, ',', ' ').' BYN');
     }
 

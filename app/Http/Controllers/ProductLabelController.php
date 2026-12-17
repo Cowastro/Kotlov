@@ -12,6 +12,7 @@ use App\Services\Integrations\OneCBridge\LabelCardRepairTaskHandler;
 use App\Services\Integrations\OneCBridge\ODataReadTaskHandler;
 use App\Services\ProductLabels\LabelCardRepair;
 use App\Services\ProductLabels\LabelDocument;
+use App\Services\ProductLabels\LabelLibrary;
 use App\Services\ProductLabels\LabelOneCBarcodes;
 use App\Services\ProductLabels\LabelOneCFields;
 use App\Services\ProductLabels\LabelOneCRead;
@@ -53,6 +54,17 @@ class ProductLabelController extends Controller
         }
 
         return redirect(ProductLabels::getUrl(['document' => $doc->id, 'order' => $r->input('order')]));
+    }
+
+    public function lookup(Request $r)
+    {
+        try {
+            $task = app(LabelOneCRead::class)->lookup($r->all());
+
+            return redirect(ProductLabels::getUrl(['order' => $r->integer('order') ?: null, 'task' => $task->id]));
+        } catch (DomainException $e) {
+            return back()->withErrors(['labels' => $e->getMessage()]);
+        }
     }
 
     public function read(Request $r)
@@ -97,6 +109,7 @@ class ProductLabelController extends Controller
         abort_unless($part['code'] === 200, 409);
         foreach ($part['json']['value'] ?? [] as $row) {
             app(LabelPreview::class)->authorizeDocumentKey((string) ($row['Ref_Key'] ?? ''));
+            app(LabelOneCRead::class)->authorizeRelatedOrders($row);
         }
 
         return response($part['raw'], 200, ['Content-Type' => 'application/json', 'Content-Disposition' => 'attachment; filename="onec-label-source.json"', 'Cache-Control' => 'no-store']);
@@ -135,18 +148,30 @@ class ProductLabelController extends Controller
         try {
             $next = app(LabelOneCRead::class)->details($task, OneCAgentTask::findOrFail($v['metadata']), $v['document_key']);
 
-            return redirect(ProductLabels::getUrl(['task' => $next->id]));
+            return redirect(ProductLabels::getUrl(['order' => $r->integer('order') ?: null, 'task' => $next->id]));
         } catch (DomainException $e) {
             return back()->withErrors(['labels' => $e->getMessage()]);
         }
     }
 
-    public function consume(OneCAgentTask $task)
+    public function template(Request $r, OneCAgentTask $task)
+    {
+        $v = $r->validate(['template_key' => 'required|uuid']);
+        try {
+            $next = app(LabelOneCRead::class)->withTemplate($task, $v['template_key']);
+
+            return redirect(ProductLabels::getUrl(['order' => $r->integer('order') ?: null, 'task' => $next->id]));
+        } catch (DomainException $e) {
+            return back()->withErrors(['labels' => $e->getMessage()]);
+        }
+    }
+
+    public function consume(OneCAgentTask $task, Request $r)
     {
         try {
             $doc = app(LabelDocument::class)->save(app(LabelOneCRead::class)->fromTask($task), $task);
 
-            return redirect(ProductLabels::getUrl(['document' => $doc->id]));
+            return redirect(ProductLabels::getUrl(['order' => $r->integer('order') ?: null, 'document' => $doc->id]));
         } catch (DomainException $e) {
             return back()->withErrors(['labels' => $e->getMessage()]);
         }
@@ -164,6 +189,30 @@ class ProductLabelController extends Controller
         }
     }
 
+    public function completeLine(Request $r, ProductLabelDocument $document)
+    {
+        $v = $r->validate([
+            'line' => 'required|string|max:60', 'template' => 'required|string|size:64',
+            'fingerprint' => 'required|string|size:64', 'nonce' => 'required|uuid',
+            'title' => 'required|string|max:65', 'spec' => 'required|string|max:90',
+            'purpose' => 'required|string|max:150', 'warranty' => 'required|string|max:80',
+            'source' => 'required|url:https|max:110', 'ferrit' => 'nullable|boolean', 'reviewed' => 'accepted',
+            'order' => 'nullable|integer', 'format' => 'required|in:40x42,70x100', 'dpi' => 'required|in:203,300,600',
+        ]);
+        try {
+            $order = empty($v['order']) ? null : Order::findOrFail($v['order']);
+            app(LabelPreview::class)->authorize($order);
+            if ($order && strtolower((string) $order->onec_order_guid) !== $document->document_key) {
+                throw new DomainException('Заказ не соответствует документу 1С.');
+            }
+            $task = app(LabelLibrary::class)->save($document, $v);
+
+            return redirect(ProductLabels::getUrl(['document' => $document->id, 'task' => $task->id, 'order' => $order?->id, 'format' => $v['format'], 'dpi' => $v['dpi']]));
+        } catch (DomainException $e) {
+            return back()->withInput()->withErrors(['labels' => $e->getMessage()]);
+        }
+    }
+
     public function updateItem(Request $r, ProductLabelDocument $document)
     {
         $v = $r->validate(['item_key' => 'required|uuid', 'fingerprint' => 'required|string|size:64', 'values' => 'required|array|max:18', 'values.*' => 'nullable|string|max:500', 'proofs' => 'required|array|max:18', 'proofs.*' => 'nullable|string|max:250', 'nonce' => 'required|uuid', 'reviewed' => 'accepted']);
@@ -176,12 +225,12 @@ class ProductLabelController extends Controller
         }
     }
 
-    public function refreshDocument(ProductLabelDocument $document)
+    public function refreshDocument(ProductLabelDocument $document, Request $r)
     {
         try {
             $task = app(LabelSync::class)->refresh($document);
 
-            return redirect(ProductLabels::getUrl(['document' => $document->id, 'task' => $task->id]));
+            return redirect(ProductLabels::getUrl(['format' => $r->input('format', '40x42'), 'dpi' => $r->integer('dpi', 300), 'order' => $r->integer('order') ?: null, 'document' => $document->id, 'task' => $task->id]));
         } catch (DomainException $e) {
             return back()->withErrors(['labels' => $e->getMessage()]);
         }
@@ -194,7 +243,7 @@ class ProductLabelController extends Controller
         try {
             app(LabelSync::class)->verify($batch, ProductLabelDocument::findOrFail($batch->document_id));
 
-            return redirect(ProductLabels::getUrl(['document' => $batch->document_id, 'batch' => $batch->id, 'format' => $batch->format, 'dpi' => $batch->dpi, 'order' => $batch->order_id]));
+            return redirect(ProductLabels::getUrl(['order' => $batch->order_id, 'document' => $batch->document_id, 'batch' => $batch->id, 'format' => $batch->format, 'dpi' => $batch->dpi, 'order' => $batch->order_id]));
         } catch (DomainException $e) {
             return back()->withErrors(['labels' => $e->getMessage()]);
         }

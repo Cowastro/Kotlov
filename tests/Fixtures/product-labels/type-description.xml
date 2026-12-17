@@ -1,0 +1,25 @@
+<?xml version='1.0' encoding='utf-8'?>
+<Schema xmlns:ns0="http://schemas.microsoft.com/ado/2009/11/edm"><ns0:ComplexType Name="TypeDescription">
+				<ns0:Property Name="Types" Type="Collection(Edm.String)" Nullable="false" />
+				<ns0:Property Name="NumberQualifiers" Type="StandardODATA.NumberQualifiers" Nullable="false" />
+				<ns0:Property Name="StringQualifiers" Type="StandardODATA.StringQualifiers" Nullable="false" />
+				<ns0:Property Name="DateQualifiers" Type="StandardODATA.DateQualifiers" Nullable="false" />
+				<ns0:Property Name="BinaryDataQualifiers" Type="StandardODATA.BinaryDataQualifiers" Nullable="false" />
+			</ns0:ComplexType>
+			<ns0:ComplexType Name="NumberQualifiers">
+				<ns0:Property Name="AllowedSign" Type="Edm.String" Nullable="false" />
+				<ns0:Property Name="Digits" Type="Edm.Int16" Nullable="false" />
+				<ns0:Property Name="FractionDigits" Type="Edm.Int16" Nullable="false" />
+			</ns0:ComplexType>
+			<ns0:ComplexType Name="StringQualifiers">
+				<ns0:Property Name="AllowedLength" Type="Edm.String" Nullable="false" />
+				<ns0:Property Name="Length" Type="Edm.Int64" Nullable="false" />
+			</ns0:ComplexType>
+			<ns0:ComplexType Name="DateQualifiers">
+				<ns0:Property Name="DateFractions" Type="Edm.String" Nullable="false" />
+			</ns0:ComplexType>
+			<ns0:ComplexType Name="BinaryDataQualifiers">
+				<ns0:Property Name="AllowedLength" Type="Edm.String" Nullable="false" />
+				<ns0:Property Name="Length" Type="Edm.Int64" Nullable="false" />
+			</ns0:ComplexType>
+			</Schema>

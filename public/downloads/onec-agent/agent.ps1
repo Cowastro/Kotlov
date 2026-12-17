@@ -1,4 +1,4 @@
-﻿# KOTLOV agent for the 1C server (PowerShell 2.0, curl.exe next to it). Version 22: explicit standalone label card repair; original missing-only contract preserved.
+﻿# KOTLOV agent for the 1C server (PowerShell 2.0, curl.exe next to it). Version 25: legacy OData label readback; explicit manufacturer CAS in native nomenclature; retained validation diagnostics.
 # Takes tasks from kotlov.by one at a time, does them in 1C through the local OData publication and reports back.
 # Task kinds: price_batch — an UNPOSTED «Установка цен номенклатуры»; onec_order — an UNPOSTED «Заказ клиента»;
 # onec_item — a new «Номенклатура» (only when 1C has no item with that article); onec_supplier_order — an UNPOSTED «Заказ поставщику»;
@@ -8,7 +8,7 @@
 param([switch]$Check, [string]$NativeProbe, [switch]$Listen)
 
 $ErrorActionPreference = 'Stop'
-$AgentVersion = '22'
+$AgentVersion = '25'
 $Root = Split-Path -Parent $MyInvocation.MyCommand.Path
 $Curl = Join-Path $Root 'curl\bin\curl.exe'
 $ConfigPath = Join-Path $Root 'agent.config'
@@ -141,6 +141,12 @@ function Do-PriceBatch([string[]]$lines) {
 }
 
 # ---- odata_read: GET the 1C lists the site asked for and upload each answer as it is (read only) ----
+# Legacy .NET can leave apostrophes unescaped. Keep the strict GET allowlist.
+function Get-LabelItemReadbackPath([string]$key) {
+    if ($key -notmatch '^[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}\z') { throw 'Invalid readback GUID' }
+    return ([Uri]::EscapeDataString('Catalog_Номенклатура') + '?$format=json&$filter=Ref_Key%20eq%20guid%27' + $key + '%27&$top=2')
+}
+
 function Do-ODataRead([string]$id, [string[]]$lines) {
     $n = 0
     foreach ($l in $lines) {
@@ -180,12 +186,13 @@ function Read-LabelItem([string]$key) {
     return $item
 }
 
-function Check-LabelChanges($item, $changes, [bool]$apply) {
+function Check-LabelChanges($item, $changes, [bool]$apply, [bool]$cas = $false) {
     $allowed = @('manufacturer_tax_id','importer_tax_id','manufacturer','manufacturer_address','country','importer','importer_address','importer_contacts','purpose','standard','instructions','service_life','warranty','manufactured_at','storage','disposal','conformity','notice')
     $seen = @{}; $different = 0
     if (@($changes).Count -lt 1 -or @($changes).Count -gt 18) { throw 'Некорректный комплект изменений реквизитов' }
     foreach ($c in $changes) {
-        foreach ($k in $c.Keys) { if (@('property_key','column','field','value','kind','target','entity') -notcontains $k) { throw 'Лишнее поле в контракте реквизитов' } }
+        foreach ($k in $c.Keys) { if (@('property_key','column','field','value','kind','target','entity','expected') -notcontains $k) { throw 'Лишнее поле в контракте реквизитов' } }
+        if ($c.ContainsKey('expected') -and -not $cas) { throw 'CAS is not allowed in missing-only contract' }
         if ($c['kind'] -eq 'reference') {
             $refs = @{ manufacturer = @('Производитель_Key','Catalog_Производители'); country = @('СтранаПроисхождения_Key','Catalog_СтраныМира'); importer = @('ПроизводительИмпортерКонтрагент_Key','Catalog_Контрагенты') }
             $ref = $refs[[string]$c['field']]
@@ -193,9 +200,12 @@ function Check-LabelChanges($item, $changes, [bool]$apply) {
             $value = Supply-Guid ([string]$c['value']); $target = [string]$ref[0]
             if ($seen.ContainsKey($target)) { throw 'Дублируется поле ссылки' }; $seen[$target] = $true
             $linked = Read-SupplyJson ($OData + [Uri]::EscapeDataString([string]$ref[1]) + "(guid'" + $value + "')?" + '$format=json')
-            if ($linked['Ref_Key'] -ne $value -or $linked['DeletionMark'] -ne $false) { throw 'Не подтверждена существующая запись справочника' }
+            if ($linked['Ref_Key'] -ne $value -or $linked['DeletionMark'] -ne $false -or $linked['IsFolder'] -eq $true) { throw 'Не подтверждена существующая запись справочника' }
+            if ($cas -and ($c['field'] -ne 'manufacturer' -or -not $c.ContainsKey('expected'))) { throw 'Only an explicit manufacturer CAS is allowed' }
+            if ($cas) { $old = Supply-Guid ([string]$c['expected']) }
             if ($item[$target] -eq $value) { continue }
-            if ($item[$target] -and $item[$target] -ne '00000000-0000-0000-0000-000000000000') { throw 'Ссылка уже заполнена другим значением: перезапись запрещена' }
+            if ($cas -and $item[$target] -ne $old) { throw 'Manufacturer CAS conflict; reread 1C' }
+            if (-not $cas -and $item[$target] -and $item[$target] -ne '00000000-0000-0000-0000-000000000000') { throw 'Ссылка уже заполнена другим значением: перезапись запрещена' }
             $different++
             if ($apply) { $item[$target] = $value }
             continue
@@ -230,12 +240,14 @@ function Do-LabelItemUpdate([string]$id, [string[]]$lines) {
             'label_changes' { $changes = (New-SupplyJson).DeserializeObject([Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($p[1]))) }
         }
     }
-    if ($contract -ne '1' -or -not $key -or $expected -notmatch '^[A-Za-z0-9+/]+={0,2}$' -or -not $changes) { throw 'Неполный контракт обновления номенклатуры' }
+    if (@('1','2') -notcontains $contract -or -not $key -or $expected -notmatch '^[A-Za-z0-9+/]+={0,2}$' -or -not $changes) { throw 'Неполный контракт обновления номенклатуры' }
+    $cas = ($contract -eq '2')
+    if ($cas) { foreach ($c in $changes) { if ($c['kind'] -ne 'reference' -or $c['field'] -ne 'manufacturer') { throw 'Native manufacturer contract cannot write other fields' } } }
     $item = Read-LabelItem $key
-    $different = Check-LabelChanges $item $changes $false
+    $different = Check-LabelChanges $item $changes $false $cas
     if ($different -gt 0) {
         if ($item['DataVersion'] -ne $expected) { throw 'Конфликт DataVersion: карточка изменилась, перечитайте 1С' }
-        [void](Check-LabelChanges $item $changes $true)
+        [void](Check-LabelChanges $item $changes $true $cas)
                 $patch = @{}
         foreach ($c in $changes) {
             if ($c['kind'] -eq 'reference') { $patch[[string]$c['target']] = $item[[string]$c['target']] }
@@ -253,12 +265,11 @@ function Do-LabelItemUpdate([string]$id, [string[]]$lines) {
         [IO.File]::WriteAllText($Body, $json, $Utf8)
         $url = $OData + [Uri]::EscapeDataString('Catalog_Номенклатура') + "(guid'" + $key + "')?" + '$format=json'
         $code = Invoke-Curl $url 'PATCH' @('Content-Type: application/json; charset=utf-8','Accept: application/json',('If-Match: ' + $expected)) $ODataUser $Body @() $Out
-        if ($code -ne '200' -and $code -ne '204') { throw ('Реквизиты не записаны: HTTP ' + $code + '. Перечитайте 1С; автоматической повторной записи нет') }
+        if ($code -ne '200' -and $code -ne '204') { throw (Save-LabelWriteFailure $id $code) }
     }
     $readback = Read-LabelItem $key
-    if ((Check-LabelChanges $readback $changes $false) -ne 0) { throw 'Обратное чтение не подтвердило запись реквизитов' }
-    $filter = "Ref_Key eq guid'" + $key + "'"
-    $path = [Uri]::EscapeDataString('Catalog_Номенклатура') + '?$format=json&$filter=' + [Uri]::EscapeDataString($filter) + '&$top=2'
+    if ((Check-LabelChanges $readback $changes $false $cas) -ne 0) { throw 'Обратное чтение не подтвердило запись реквизитов' }
+    $path = Get-LabelItemReadbackPath $key
     [void](Do-ODataRead $id @('get|label_item_readback|' + $path))
     return @(('item_key=' + $key), 'label_readback=1')
 }
@@ -268,11 +279,35 @@ function Do-LabelItemUpdate([string]$id, [string[]]$lines) {
 function Label-ObjectUrl([string]$entity, [string]$key) {
     return ($OData + [Uri]::EscapeDataString($entity) + "(guid'" + (Supply-Guid $key) + "')?" + '$format=json')
 }
+function Save-LabelWriteFailure([string]$id, [string]$code) {
+    if ($id -notmatch '^\d+$') { throw 'Invalid label diagnostic task' }
+    # Capture BEFORE reporting/uploading, which reuses $Out. Never replace the first failure or retry PATCH.
+    $message = Label-WriteError 'Реквизиты не записаны:' $code
+    $saved = Join-Path $DoneDir ('label-write-error-' + $id + '.json')
+    if (-not (Test-Path $saved)) {
+        [IO.File]::WriteAllText($saved, (Read-Answer $Out), $Utf8)
+    }
+    try {
+        $upload = Join-Path $DoneDir ('label-write-error-' + $id + '-upload.txt')
+        [void](Invoke-Curl ($Site + '/1c/agent/tasks/' + $id + '/part?name=label_write_error&code=' + $code) 'POST' ($SiteHeaders + @('Content-Type: application/octet-stream')) $null $saved @() $upload)
+    } catch { } # Diagnostic delivery cannot hide the original 1C failure.
+    return ($message + '; diagnostic=label-write-error-' + $id + '.json; automatic retry disabled')
+}
+function Label-WriteError([string]$prefix, [string]$code) {
+    $detail=''
+    try {
+        $answer=(New-SupplyJson).DeserializeObject((Read-Answer $Out))
+        $message=$answer['odata.error']['message']['value']
+        if($message -is [string]){$detail=$message -replace '[\r\n\t]+',' ';if($detail.Length -gt 1000){$detail=$detail.Substring(0,1000)}}
+    } catch { $detail='' }
+    if($detail){return ($prefix+' HTTP '+$code+': '+$detail+'; stop and reread')}
+    return ($prefix+' HTTP '+$code+'; stop and reread')
+}
 function Label-Patch([string]$entity, $obj, $patch) {
     if ([string]$obj['DataVersion'] -notmatch '^[A-Za-z0-9+/]+={0,2}$') { throw 'No DataVersion for label write' }
     [IO.File]::WriteAllText($Body, (New-SupplyJson).Serialize($patch), $Utf8)
     $code = Invoke-Curl (Label-ObjectUrl $entity $obj['Ref_Key']) 'PATCH' @('Content-Type: application/json; charset=utf-8','Accept: application/json',('If-Match: ' + $obj['DataVersion'])) $ODataUser $Body @() $Out
-    if ($code -ne '200' -and $code -ne '204') { throw ('Label write HTTP '+$code+'; reread before retry') }
+    if ($code -ne '200' -and $code -ne '204') { throw (Label-WriteError 'Label write' $code) }
 }
 function Label-CopyRows($rows, [string]$owner) {
     $result = @(); $numbers = @{}
@@ -287,6 +322,8 @@ function Label-CheckProperty($property, $p, [string]$setKey) {
     if ($property['Ref_Key'] -ne $p['key'] -or $property['DeletionMark'] -ne $false -or $property['Имя'] -ne $p['name'] -or $property['НаборСвойств_Key'] -ne $setKey -or @($property['ValueType']['Types']).Count -ne 1 -or $property['ValueType']['Types'][0] -ne 'String' -or $property['ЭтоДополнительноеСведение'] -ne $false) { throw 'Property schema mismatch; no label values written' }
 }
 function Do-LabelCardRepair([string]$id, [string[]]$lines) {
+    # The normal listener passes the full task envelope, not just handler lines.
+    if($lines.Count -eq 3 -and $lines[0] -eq ('task|'+$id+'|onec_label_card_repair') -and $lines[2] -eq 'end') { $lines=@($lines[1]) }
     if($id -notmatch '^\d+$' -or $lines.Count -ne 1 -or -not $lines[0].StartsWith('label_card_plan|')) { throw 'Invalid standalone label contract' }
     $plan = (New-SupplyJson).DeserializeObject([Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($lines[0].Substring(16))))
     foreach($k in $plan.Keys) { if(@('contract','item_key','article','data_version','set_key','references','properties','barcode') -notcontains $k) { throw 'Unexpected label plan field' } }
@@ -343,10 +380,10 @@ function Do-LabelCardRepair([string]$id, [string[]]$lines) {
     if(($patch.Count -gt 0 -or $itemChanged) -and $item['DataVersion'] -ne $plan['data_version']){throw 'DataVersion conflict; reread nomenclature'}
     foreach($p in $plan['properties']) {
         if(-not $defs[$p['key']]) {
-            $definition=@{Ref_Key=$p['key'];Description=$p['name'];'Заголовок'=$p['name'];'Имя'=$p['name'];'НаборСвойств_Key'=$setKey;'Виден'=$true;'Доступен'=$true;'ЭтоДополнительноеСведение'=$false;ValueType=@{Types=@('String');StringQualifiers=@{AllowedLength='Variable';Length='500'}}}
+            $definition=@{Ref_Key=$p['key'];Description=$p['name'];'Заголовок'=$p['name'];'Имя'=$p['name'];'НаборСвойств_Key'=$setKey;'Виден'=$true;'Доступен'=$true;'ЭтоДополнительноеСведение'=$false;ValueType=@{Types=@('String');NumberQualifiers=@{AllowedSign='Any';Digits=0;FractionDigits=0};StringQualifiers=@{AllowedLength='Variable';Length='500'};DateQualifiers=@{DateFractions='DateTime'};BinaryDataQualifiers=@{AllowedLength='Variable';Length='0'}}}
             [IO.File]::WriteAllText($Body,(New-SupplyJson).Serialize($definition),$Utf8)
             $code=Invoke-Curl ($OData+[Uri]::EscapeDataString($propertyEntity)+'?$format=json') 'POST' @('Content-Type: application/json; charset=utf-8','Accept: application/json') $ODataUser $Body @() $Out
-            if($code -ne '200' -and $code -ne '201'){throw ('Property create HTTP '+$code+'; stop and reread')}
+            if($code -ne '200' -and $code -ne '201'){throw (Label-WriteError 'Property create' $code)}
             $created=Read-SupplyJson (Label-ObjectUrl $propertyEntity $p['key']);Label-CheckProperty $created $p $setKey
         }
     }
@@ -368,7 +405,7 @@ function Do-LabelCardRepair([string]$id, [string[]]$lines) {
     $back=Read-LabelItem $key
     foreach($r in $plan['references']){if($back[$r['field']] -ne $r['key']){throw 'Label reference readback mismatch'}}
     foreach($p in $plan['properties']){$m=@($back['ДополнительныеРеквизиты']|Where-Object {$_['Свойство_Key'] -eq $p['key']});if($m.Count -ne 1 -or $m[0]['Значение_Type'] -ne 'Edm.String' -or $m[0]['Значение'] -ne $p['value']){throw 'Label property readback mismatch'}}
-    $filter="Ref_Key eq guid'"+$key+"'";$path=[Uri]::EscapeDataString('Catalog_Номенклатура')+'?$format=json&$filter='+[Uri]::EscapeDataString($filter)+'&$top=2'
+    $path = Get-LabelItemReadbackPath $key
     [void](Do-ODataRead $id @('get|label_item_readback|'+$path))
     return @('label_card_readback=1',('item_key='+$key))
 }
@@ -937,6 +974,7 @@ for ($round = 0; $Listen -or $round -lt 20; $round++) {
             'onec_item' { $data = Do-Create $lines 'Catalog_Номенклатура' }
             'onec_label_card_repair' { $data = Do-LabelCardRepair $id $lines }
             'onec_label_item_update' { $data = Do-LabelItemUpdate $id $lines }
+            'onec_item_requisites' { $data = Do-LabelItemUpdate $id $lines }
             'onec_supplier_order' { $data = Do-Create $lines 'Document_ЗаказПоставщику' }
             default { throw ('Агент версии ' + $AgentVersion + ' не умеет задачи «' + $type + '»: обновите agent.ps1 с сайта') }
         }

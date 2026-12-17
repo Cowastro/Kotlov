@@ -94,6 +94,7 @@ final class LabelPreview
                 $owners[$code][$line['item_key'].'|'.$line['characteristic_key'].'|'.$line['package_key']] = true;
             }
         }
+        $profile = $format === '40x42' ? app(LabelLibrary::class)->bindings($doc->document_key, $doc->snapshot['organization_key'], $doc->snapshot['lines']) : null;
         $rows = [];
         foreach ($d['lines'] as $l) {
             $row = $l;
@@ -118,9 +119,17 @@ final class LabelPreview
             }
             try {
                 $row['layout'] = app(LabelBarcode::class)->layout($b['code'] ?? '', $b['type'] ?? '', $dpi, $format);
-                $row['text'] = app(LabelPdf::class)->textLines($l, $format, $row['layout']);
+                $compact = $format === '40x42' && !$row['errors'] ? app(LabelPdf::class)->compact($row, $row['layout'], app(LabelParties::class)->forLine($profile, $row)) : null;
+                $row['text'] = $compact ?? app(LabelPdf::class)->textLines($l, $format, $row['layout']);
             } catch (DomainException $e) {
                 $row['errors'][] = $e->getMessage();
+            }
+            if (! isset($row['text'])) {
+                try {
+                    $row['preview_text'] = app(LabelPdf::class)->textLines($l, $format, ['height' => $format === '40x42' ? 8 : 23, 'x' => 0]);
+                } catch (DomainException $e) {
+                    // A diagnostic preview must not clip text or overlap its reserved barcode area either.
+                }
             }
             $row['errors'] = array_values(array_unique($row['errors']));
             $rows[] = $row;

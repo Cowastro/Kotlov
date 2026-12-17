@@ -65,6 +65,9 @@ class ListCommercialDocuments extends ListRecords
             'control' => Tab::make('Требует действия')->icon('heroicon-o-exclamation-triangle')
                 ->modifyQueryUsing($needsAction)
                 ->badge($needsAction(CommercialDocument::query())->count() ?: null)->badgeColor('warning'),
+            'invoices' => Tab::make('Счета')->icon('heroicon-o-document-text')
+                ->modifyQueryUsing(fn (Builder $query): Builder => $query->where('type', 'invoice'))
+                ->badge(CommercialDocument::query()->where('type', 'invoice')->count()),
             'active' => Tab::make('В работе')->icon('heroicon-o-clock')
                 ->modifyQueryUsing(fn (Builder $query): Builder => $query->currentRevision()->whereIn('status', ['draft', 'sent', 'needs_revision']))
                 ->badge(CommercialDocument::query()->currentRevision()->whereIn('status', ['draft', 'sent', 'needs_revision'])->count() ?: null),

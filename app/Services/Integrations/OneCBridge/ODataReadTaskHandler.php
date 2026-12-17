@@ -52,7 +52,7 @@ class ODataReadTaskHandler implements OneCAgentTaskHandler
         DB::transaction(function () use ($task, $name, $code, $body): void {
             $task = OneCAgentTask::query()->lockForUpdate()->findOrFail($task->id);
             $nativeProbe = $task->type === OrderSupplyTaskHandler::TYPE && data_get($task->payload, 'diagnose_posting') && $name === 'native_probe';
-            if ((! in_array($task->type, [self::TYPE, DocumentStatusTaskHandler::TYPE, LabelItemUpdateTaskHandler::TYPE, LabelCardRepairTaskHandler::TYPE], true) && ! $nativeProbe) || $task->status !== OneCAgentTask::SENDING) {
+            if ((! in_array($task->type, [self::TYPE, DocumentStatusTaskHandler::TYPE, LabelItemUpdateTaskHandler::TYPE, LabelCardRepairTaskHandler::TYPE, ItemRequisitesTaskHandler::TYPE], true) && ! $nativeProbe) || $task->status !== OneCAgentTask::SENDING) {
                 throw new DomainException('Задача не ждёт данных агента.');
             }
             if (! array_key_exists($name, (array) data_get($task->payload, 'queries', []))) {
@@ -95,6 +95,9 @@ class ODataReadTaskHandler implements OneCAgentTaskHandler
         }
         if (! $result['ok']) {
             return null;
+        }
+        if (data_get($task->payload, 'item_requisites')) {
+            return app(OneCItemRequisites::class)->imported($task);
         }
         if (data_get($task->payload, 'create_group')) {
             return app(OneCGroupCreator::class)->afterRead($task);

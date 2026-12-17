@@ -64,7 +64,7 @@ class PromotionController extends Controller
             return redirect()->route('promotions.index');
         }
 
-        $isBavaria = fn (Product $product): bool => EcokaminPromotion::seriesOf($product) === 'бавария';
+        $isBavaria = fn (Product $product): bool => EcokaminPromotion::seriesOf($product) === 'бавария' || str_contains(mb_strtolower($product->name), 'деревеньк');
         // Fireboxes grouped by series in the order of the manufacturer banners.
         $fireboxProducts = $products->filter(fn (Product $product): bool => EcokaminPromotion::isFirebox($product))
             ->sortBy(fn (Product $product): string => array_search(EcokaminPromotion::seriesOf($product, EcokaminPromotion::FIREBOX_SERIES), EcokaminPromotion::FIREBOX_SERIES, true).str_pad((string) (int) $product->price, 9, '0', STR_PAD_LEFT))

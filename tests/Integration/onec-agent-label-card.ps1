@@ -8,7 +8,7 @@ foreach($f in $ast.FindAll({param($n) $n -is [Management.Automation.Language.Fun
 $Utf8=New-Object Text.UTF8Encoding($false);$OData='http://fixture.invalid/';$ODataUser='fixture';$Out=Join-Path $env:TEMP ('card-out-'+[guid]::NewGuid()+'.json');$Body=Join-Path $env:TEMP ('card-body-'+[guid]::NewGuid()+'.json')
 $key='bbbbbbbb-0000-0000-0000-000000000001';$setKey='bbbbbbbb-0000-0000-0000-000000000002';$kindKey='bbbbbbbb-0000-0000-0000-000000000003';$zero='00000000-0000-0000-0000-000000000000';$maker='eeeeeeee-0000-0000-0000-000000000001';$country='eeeeeeee-0000-0000-0000-000000000002';$importer='eeeeeeee-0000-0000-0000-000000000003'
 function Reset-Fixture {
- $script:objects=@{};$script:writes=@();$script:lost='';$script:deny='';$script:duplicate=$false;$script:concurrent=$false;$script:reads=0
+ $script:objects=@{};$script:writes=@();$script:lost='';$script:deny='';$script:errorMessage='';$script:duplicate=$false;$script:concurrent=$false;$script:reads=0
  $script:item=@{Ref_Key=$key;DataVersion='AAAAAAAB';IsFolder=$false;DeletionMark=$false;'Артикул'='FIXTURE-D150';'ВидНоменклатуры_Key'=$kindKey;'ИспользоватьУпаковки'=$false;'ИспользованиеХарактеристик'='НеИспользовать';'Производитель_Key'=$zero;'СтранаПроисхождения_Key'=$zero;'ПроизводительИмпортерКонтрагент_Key'=$zero;'ДополнительныеРеквизиты'=@();'Цена'=100;'Остаток'=17}
  $script:objects[$key]=$script:item;$script:objects[$setKey]=@{Ref_Key=$setKey;DataVersion='AAAAAAAB';DeletionMark=$false;IsFolder=$false;'ДополнительныеРеквизиты'=@()};$script:objects[$kindKey]=@{Ref_Key=$kindKey;DeletionMark=$false;'НаборСвойств_Key'=$setKey}
  foreach($r in @($maker,$country,$importer)){$script:objects[$r]=@{Ref_Key=$r;DeletionMark=$false;IsFolder=$false}}
@@ -30,8 +30,14 @@ function Invoke-Curl($url,$method,$headers,$user,$body,$extra,$outFile,$headFile
   [IO.File]::WriteAllText($outFile,(New-SupplyJson).Serialize($result),$Utf8);return '200'
  }
  $b=(New-SupplyJson).DeserializeObject([IO.File]::ReadAllText($body,$Utf8));$script:writes+=@{url=$u;method=$method;body=$b;headers=$headers}
- if($script:deny){return $script:deny}
- if($method -eq 'POST' -and $u -match 'ChartOfCharacteristicTypes_'){$b['DeletionMark']=$false;$script:objects[$b['Ref_Key']]=$b;return '201'}
+ if($script:deny){[IO.File]::WriteAllText($outFile,(New-SupplyJson).Serialize(@{'odata.error'=@{message=@{value=$script:errorMessage}}}),$Utf8);return $script:deny}
+ if($method -eq 'POST' -and $u -match 'ChartOfCharacteristicTypes_'){
+  [xml]$schema=Get-Content -LiteralPath (Join-Path $repo 'tests/Fixtures/product-labels/type-description.xml') -Encoding UTF8
+  foreach($ct in $schema.SelectNodes('//*[local-name()="ComplexType"]')){
+   if($ct.Name -eq 'TypeDescription'){$obj=$b['ValueType']}else{$obj=$b['ValueType'][$ct.Name]}
+   foreach($field in $ct.SelectNodes('./*[local-name()="Property" and @Nullable="false"]')){if(-not $obj -or -not $obj.ContainsKey($field.Name)){throw ('Missing required 1C schema member: '+$ct.Name+'.'+$field.Name)}}
+  }
+  $b['DeletionMark']=$false;$script:objects[$b['Ref_Key']]=$b;return '201'}
  if($method -ne 'PATCH' -or $u -notmatch "\(guid'([^']+)'\)"){throw 'Unexpected write'}
  $id=$matches[1];$obj=$script:objects[$id];if($headers -notcontains ('If-Match: '+$obj['DataVersion'])){return '412'}
  foreach($k in $b.Keys){$obj[$k]=$b[$k]};$obj['DataVersion']='AAAAAAAC'
@@ -67,5 +73,9 @@ try {
  Reset-Fixture;$prop=$script:plan['properties'][0];$script:item['ДополнительныеРеквизиты']=@(@{LineNumber=1;'Свойство_Key'=$prop['key'];'Значение_Type'='Edm.String';'Значение'='already confirmed different';'ТекстоваяСтрока'=''});Fails {Do-LabelCardRepair '1' (Lines)} 'Nonempty property';Check ($script:writes.Count -eq 0) 'nonempty property never overwritten'
  Reset-Fixture;$other='ffffffff-0000-0000-0000-000000000099';$script:objects[$setKey]['ДополнительныеРеквизиты']=@(@{LineNumber=8;'Свойство_Key'=$other;'ПометкаУдаления'=$false;'ИмяПредопределенногоНабора'='original'});$script:item['ДополнительныеРеквизиты']=@(@{LineNumber=8;'Свойство_Key'=$other;'Значение_Type'='Edm.String';'Значение'='original value';'ТекстоваяСтрока'=''});[void](Do-LabelCardRepair '1' (Lines));Check ($script:item['ДополнительныеРеквизиты'][0]['Значение'] -eq 'original value' -and $script:item['ДополнительныеРеквизиты'][0]['LineNumber'] -eq 8) 'existing nomenclature rows and numbers preserved';Check ($script:objects[$setKey]['ДополнительныеРеквизиты'][0]['ИмяПредопределенногоНабора'] -eq 'original') 'existing set membership preserved'
  Reset-Fixture;$script:lost=$setKey;Fails {Do-LabelCardRepair '1' (Lines)} 'Outcome unknown';[void](Do-LabelCardRepair '1' (Lines));Check ($script:writes.Count -eq 11) 'lost set reply reconciles without duplicate schema or set patch'
+ Reset-Fixture;$envelopePlanLines=Lines;$framed=@('task|1|onec_label_card_repair')+$envelopePlanLines+@('end');[void](Do-LabelCardRepair '1' $framed);Check ($script:writes.Count -eq 11) 'actual listener envelope accepted';[void](Do-LabelCardRepair '1' $framed);Check ($script:writes.Count -eq 11) 'framed repeat idempotent'
+ Reset-Fixture;Fails {Do-LabelCardRepair '1' (@('task|2|onec_label_card_repair')+(Lines)+@('end'))} 'Invalid standalone';Check ($script:writes.Count -eq 0) 'foreign task envelope rejected'
+ Reset-Fixture;Fails {Do-LabelCardRepair '1' (@('task|1|onec_item')+(Lines)+@('end'))} 'Invalid standalone';Check ($script:writes.Count -eq 0) 'foreign type envelope rejected'
+ Reset-Fixture;$script:deny='500';$script:errorMessage='Fixture precise 1C rejection';Fails {Do-LabelCardRepair '1' (Lines)} 'Fixture precise 1C rejection';Check ($script:item['ДополнительныеРеквизиты'].Count -eq 0) 'structured 1C failure does not become success'
  Write-Output ('PASS: '+$script:checks+' standalone card checks; fixture only, no 1C/network')
 } finally {Remove-Item -LiteralPath $Out,$Body -Force -ErrorAction SilentlyContinue}
