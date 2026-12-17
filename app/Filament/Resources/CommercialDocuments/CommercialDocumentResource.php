@@ -93,7 +93,7 @@ class CommercialDocumentResource extends Resource
             && ! $record->onec_invoice_guid && ! app(InvoiceAccounting::class)->hasExport($record);
     }
 
-    private static function canEditTerms(CommercialDocument $record): bool
+    public static function canEditTerms(CommercialDocument $record): bool
     {
         return $record->type === 'invoice' && filled($record->onec_invoice_guid)
             && in_array($record->status, ['draft', 'sent'], true)
