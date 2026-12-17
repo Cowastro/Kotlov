@@ -20,6 +20,9 @@ class MarketPriceObservation extends Model
         'exact_sku' => 'Точный артикул',
         'exact_model' => 'Точная модель',
         'automatic' => 'Автоматическое предложение',
+        'source_url' => 'Страница-источник карточки',
+        'name_model' => 'Название и номер модели',
+        'name_ai' => 'Название, выбор AI',
     ];
 
     protected $fillable = [

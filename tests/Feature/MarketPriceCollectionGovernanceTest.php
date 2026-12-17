@@ -229,6 +229,9 @@ class MarketPriceCollectionGovernanceTest extends TestCase
 
     public function test_scheduled_command_is_a_no_op_without_due_authorized_sources(): void
     {
+        // The competitor sources seeded by migrations (hot.by, teplodvor.by) are switched off here.
+        MarketPriceSource::query()->update(['is_active' => false]);
+        Http::preventStrayRequests();
         $this->artisan('market:collect-prices')
             ->expectsOutput('Источников: 0 · успешно: 0 · с предупреждениями: 0 · ошибок/блокировок: 0')
             ->assertSuccessful();

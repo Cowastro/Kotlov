@@ -14,7 +14,7 @@ class MarketCollectionHttpClient
         private readonly MarketPublicHostGuard $hostGuard,
     ) {}
 
-    public function get(MarketPriceCollectionRun $run, string $url, bool $robotsTxt = false): ?Response
+    public function get(MarketPriceCollectionRun $run, string $url, bool $robotsTxt = false, bool $html = false): ?Response
     {
         if (! $this->manager->reserveRequest($run, $url, robotsTxt: $robotsTxt)) {
             return null;
@@ -27,7 +27,7 @@ class MarketCollectionHttpClient
         }
 
         try {
-            $response = Http::acceptJson()
+            $response = ($html ? Http::accept('text/html,application/xhtml+xml') : Http::acceptJson())
                 ->withUserAgent('KOTLOVMarketBot/1.0 (+https://kotlov.by)')
                 ->withOptions(['allow_redirects' => false])
                 ->connectTimeout(5)

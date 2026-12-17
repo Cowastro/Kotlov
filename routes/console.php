@@ -126,6 +126,14 @@ Schedule::command('market:collect-prices')
     ->runInBackground()
     ->appendOutputTo(storage_path('logs/market-price-collection.log'));
 
+// Утренняя сводка «Цены конкурентов» (hot.by, teplodvor.by): только уведомление, цены не меняются.
+Schedule::command('market:competitor-digest')
+    ->weekdays()
+    ->at('08:40')
+    ->timezone('Europe/Minsk')
+    ->withoutOverlapping(30)
+    ->appendOutputTo(storage_path('logs/market-competitor-digest.log'));
+
 // Автоматически поднимаем востребованные товары по свежим уникальным просмотрам,
 // оценкам и отзывам. Старые просмотры имеют небольшой вес и не фиксируют выдачу навсегда.
 Schedule::command('catalog:recalculate-popularity')
