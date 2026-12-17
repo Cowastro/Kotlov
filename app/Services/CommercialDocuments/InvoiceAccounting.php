@@ -65,6 +65,11 @@ final class InvoiceAccounting
                 $details .= ' · Ожидается обеспечение ('.$supply['waiting'].')';
             }
         }
+        $approval = match ($state['agreed'] ?? null) {
+            true => ' · согласован в 1С',
+            false => ' · согласование не подтверждено в 1С',
+            default => '',
+        };
         $percent = $register['ПроцентОплаты'] ?? null;
         $payment = match (true) {
             is_numeric($percent) && $percent >= 100 => 'оплачен по данным 1С',
@@ -77,9 +82,9 @@ final class InvoiceAccounting
         return match (true) {
             ! $state => 'сверка ожидается',
             $state['deleted'] => 'помечен на удаление',
-            ! $state['matches'] => 'расхождение с 1С',
-            $state['posted'] => 'проведён · суммы совпадают'.($stage ? ' · '.$stage : '').' · '.$payment.$details,
-            default => 'не проведён · суммы совпадают'.$details,
+            ! $state['matches'] => 'расхождение с 1С'.$approval,
+            $state['posted'] => 'проведён · суммы совпадают'.($stage ? ' · '.$stage : '').' · '.$payment.$approval.$details,
+            default => 'не проведён · суммы совпадают'.($stage ? ' · '.$stage : '').$approval.$details,
         };
     }
 
