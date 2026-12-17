@@ -1,4 +1,4 @@
-﻿# KOTLOV agent for the 1C server (PowerShell 2.0, curl.exe next to it). Version 25: legacy OData label readback; explicit manufacturer CAS in native nomenclature; retained validation diagnostics.
+﻿# KOTLOV agent for the 1C server (PowerShell 2.0, curl.exe next to it). Version 26: unposted purchase drafts; legacy OData label readback; explicit manufacturer CAS in native nomenclature; retained validation diagnostics.
 # Takes tasks from kotlov.by one at a time, does them in 1C through the local OData publication and reports back.
 # Task kinds: price_batch — an UNPOSTED «Установка цен номенклатуры»; onec_order — an UNPOSTED «Заказ клиента»;
 # onec_item — a new «Номенклатура» (only when 1C has no item with that article); onec_supplier_order — an UNPOSTED «Заказ поставщику»;
@@ -8,7 +8,7 @@
 param([switch]$Check, [string]$NativeProbe, [switch]$Listen)
 
 $ErrorActionPreference = 'Stop'
-$AgentVersion = '25'
+$AgentVersion = '26'
 $Root = Split-Path -Parent $MyInvocation.MyCommand.Path
 $Curl = Join-Path $Root 'curl\bin\curl.exe'
 $ConfigPath = Join-Path $Root 'agent.config'
@@ -413,6 +413,7 @@ function Do-LabelCardRepair([string]$id, [string[]]$lines) {
 # ---- onec_order / onec_item: an UNPOSTED «Заказ клиента» or a new «Номенклатура». The site prepared the object,
 # the agent first looks for it (the same order number, the same article) and creates it only when 1C has none ----
 function Do-Create([string[]]$lines, [string]$entity) {
+    $requestedEntity = $entity
     $find = ''; $b64 = ''; $load = $false; $supply = $false
     foreach ($l in $lines) {
         $i = $l.IndexOf('|')
@@ -425,7 +426,12 @@ function Do-Create([string[]]$lines, [string]$entity) {
         if ($k -eq 'supply' -and $v -eq 'live') { $supply = $true }
     }
     if (-not $b64) { throw 'В задаче нет объекта для 1С' }
-    if ($CreatableEntities -notcontains $entity) { throw ('Агент не создаёт «' + $entity + '»') }
+    if ($entity -ne $requestedEntity) { throw 'Тип документа не совпадает с заданием' }
+    if ($entity -eq 'Document_ПриобретениеТоваровУслуг') {
+        if (-not $find -or $load -or $supply) { throw 'Не задан поиск дубликата поступления' }
+        $purchase = (New-SupplyJson).DeserializeObject($Utf8.GetString([Convert]::FromBase64String($b64)))
+        if ($purchase['Posted'] -ne $false -or -not $purchase['НомерВходящегоДокумента']) { throw 'Разрешён только черновик с номером накладной' }
+    } elseif ($CreatableEntities -notcontains $entity) { throw ('Агент не создаёт «' + $entity + '»') }
 
     # Already in 1C (made by hand, or an answer to the site was lost): report it instead of a second one.
     if ($find) {
@@ -975,6 +981,7 @@ for ($round = 0; $Listen -or $round -lt 20; $round++) {
             'onec_label_card_repair' { $data = Do-LabelCardRepair $id $lines }
             'onec_label_item_update' { $data = Do-LabelItemUpdate $id $lines }
             'onec_item_requisites' { $data = Do-LabelItemUpdate $id $lines }
+            'purchase_draft' { $data = Do-Create $lines 'Document_ПриобретениеТоваровУслуг' }
             'onec_supplier_order' { $data = Do-Create $lines 'Document_ЗаказПоставщику' }
             default { throw ('Агент версии ' + $AgentVersion + ' не умеет задачи «' + $type + '»: обновите agent.ps1 с сайта') }
         }

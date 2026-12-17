@@ -3,6 +3,8 @@
 namespace App\Filament\Resources\CommercialDocuments\Pages;
 
 use App\Filament\Resources\CommercialDocuments\Actions\InvoiceAccountingActions;
+use App\Filament\Resources\CommercialDocuments\Actions\QuickPurchaseAction;
+use App\Filament\Resources\CommercialDocuments\Actions\ReceiptActions;
 use App\Filament\Resources\CommercialDocuments\Actions\RecordCommercialDocumentContactAction;
 use App\Filament\Resources\CommercialDocuments\CommercialDocumentResource;
 use App\Filament\Resources\CrmMailThreads\CrmMailThreadResource;
@@ -57,7 +59,7 @@ class ViewCommercialDocument extends ViewRecord
     protected function getHeaderActions(): array
     {
         return [
-            InvoiceAccountingActions::attach(),
+            ActionGroup::make([QuickPurchaseAction::make(true), QuickPurchaseAction::make(false)])->label('Закупки')->button()->color('gray')->visible(fn () => auth()->user()->isAdmin() && $this->record->type === 'invoice'), ReceiptActions::review(), InvoiceAccountingActions::attach(),
             InvoiceAccountingActions::refreshStatus(),
             InvoiceAccountingActions::calculate(),
             InvoiceAccountingActions::export(),

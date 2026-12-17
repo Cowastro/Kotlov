@@ -2,11 +2,12 @@
 
 namespace App\Filament\Resources\CommercialDocuments\Pages;
 
+use App\Filament\Pages\RequestSelection;
+use App\Filament\Resources\CommercialDocuments\Actions\QuickPurchaseAction;
 use App\Filament\Resources\CommercialDocuments\CommercialDocumentResource;
 use App\Filament\Widgets\CommercialDocumentsOverview;
 use App\Filament\Widgets\CommercialManagerPerformance;
 use App\Models\CommercialDocument;
-use App\Filament\Pages\RequestSelection;
 use Filament\Actions\Action;
 use Filament\Actions\CreateAction;
 use Filament\Resources\Pages\ListRecords;
@@ -26,7 +27,7 @@ class ListCommercialDocuments extends ListRecords
     protected function getHeaderActions(): array
     {
         return [
-            Action::make('fromRequest')
+            QuickPurchaseAction::make(true), QuickPurchaseAction::make(false), Action::make('fromRequest')
                 ->label('КП по заявке (ИИ)')
                 ->icon('heroicon-o-document-magnifying-glass')
                 ->color('warning')
