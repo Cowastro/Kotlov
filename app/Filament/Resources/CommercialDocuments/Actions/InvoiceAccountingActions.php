@@ -167,12 +167,14 @@ final class InvoiceAccountingActions
                 $profiles = OneCOrderProfile::where('document', OneCOrderProfile::INVOICE)->where('is_active', true)->pluck('id');
 
                 return ['profile_id' => $profiles->count() === 1 ? $profiles->first() : null,
-                    'choices' => app(OneCInvoiceExport::class)->suggestions($record)];
+                    'delivery' => app(OneCInvoiceExport::class)->delivery($record), 'choices' => app(OneCInvoiceExport::class)->suggestions($record)];
             })
             ->modalHeading('Создать заказ в 1С')
             ->modalDescription('Проверьте подбор по артикулам и полным названиям и суммы. При подтверждении выбранные карточки привяжутся к товарам сайта. Перед созданием агент проверит свободный остаток на складе. Если товара хватает на всю строку, выберет «Отгрузить», иначе — «К обеспечению». Заказ создаётся без проведения и резерва.')
             ->modalWidth('5xl')->modalSubmitActionLabel('Передать в 1С')
             ->schema([
+                Select::make('delivery')->label('Способ получения в 1С')->options(['Самовывоз' => 'Самовывоз', 'ДоКлиента' => 'Доставка до клиента'])->live()->required()->helperText('Подставляется из договора к счёту, при его отсутствии — из счёта.'),
+                TextInput::make('address')->label('Адрес доставки в 1С')->visible(fn (Get $get) => $get('delivery') === 'ДоКлиента')->live(onBlur: true)->maxLength(500)->required(),
                 Placeholder::make('missing_profile')->hiddenLabel()
                     ->visible(fn () => ! OneCOrderProfile::where('document', OneCOrderProfile::INVOICE)->where('is_active', true)->exists())
                     ->content(new HtmlString('Нет активной схемы для счетов. В разделе <a style="text-decoration:underline" href="'.e(OneCOrderProfileResource::getUrl('index')).'">Схемы заказов 1С</a> создайте «Счёт (заказ клиента)» по образцу и укажите УНП продавца.')),
@@ -209,7 +211,7 @@ final class InvoiceAccountingActions
                         return 'Выберите схему 1С для проверки.';
                     }
                     try {
-                        $preview = app(OneCInvoiceExport::class)->preview($record->fresh(), (int) $get('profile_id'), auth()->user(), $get('contract_key'), $get('choices') ?? []);
+                        $preview = app(OneCInvoiceExport::class)->preview($record->fresh(), (int) $get('profile_id'), auth()->user(), $get('contract_key'), $get('choices') ?? [], $get('delivery'), $get('address'));
 
                         return new HtmlString(view('filament.commercial-documents.invoice-export-preview', ['preview' => $preview])->render());
                     } catch (DomainException $exception) {
@@ -218,7 +220,7 @@ final class InvoiceAccountingActions
                 }),
             ])->action(function (CommercialDocument $record, array $data, $livewire, Action $action): void {
                 try {
-                    $task = app(OneCInvoiceExport::class)->enqueue($record, (int) $data['profile_id'], auth()->user(), $data['contract_key'] ?? null, $data['choices'] ?? []);
+                    $task = app(OneCInvoiceExport::class)->enqueue($record, (int) $data['profile_id'], auth()->user(), $data['contract_key'] ?? null, $data['choices'] ?? [], $data['delivery'] ?? null, $data['address'] ?? null);
                     $livewire->record->refresh();
                     Notification::make()->success()->title('Счёт в очереди 1С')->body('Задача №'.$task->id.'. Результат появится в «Мост 1С».')->send();
                 } catch (DomainException $exception) {

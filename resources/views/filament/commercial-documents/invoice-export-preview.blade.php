@@ -2,6 +2,7 @@
     <p>Покупатель 1С: {{ $preview['buyer'] }} · Цены без НДС</p>
     <p>Продавец: {{ $preview['organization'] ?: 'Проверьте схему' }} · Договор: {{ $preview['contract'] ?: 'Не указан' }}</p>
     <p>Менеджер в 1С · {{ $preview['manager'] ?? 'Не определён' }}</p>
+    <p>Получение · {{ $preview['body']['СпособДоставки'] }} {{ $preview['body']['АдресДоставки'] }} · Заказ «К обеспечению», без проведения</p>
     <table style="width:100%;border-collapse:collapse;font-size:12px">
         <thead><tr><th>Товар</th><th>Кол-во</th><th>Ед.</th><th>Цена без НДС</th><th>Без НДС</th><th>НДС</th><th>С НДС</th></tr></thead>
         <tbody>@foreach($preview['lines'] as $line)

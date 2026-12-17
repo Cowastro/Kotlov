@@ -46,6 +46,25 @@ final class InvoiceAccounting
 
         $register = $state['order_state'] ?? [];
         $stage = $register['Состояние'] ?? $state['status'] ?? '';
+        $stage = match ($stage) {
+            'ВПроцессеОтгрузки' => 'В процессе отгрузки',
+            'ОжидаетсяОбеспечение' => 'Ожидается обеспечение',
+            'КОбеспечению' => 'К обеспечению',
+            'НеСогласован' => 'Не согласован',
+            default => $stage,
+        };
+        $supply = $state['supply'] ?? [];
+        $details = match ($state['delivery'] ?? null) {
+            'Самовывоз' => ' · Самовывоз',
+            'ДоКлиента' => ' · Доставка до клиента',
+            default => '',
+        };
+        if (($supply['total'] ?? 0) > 0) {
+            $details .= ' · Отгрузить '.$supply['ready'].' из '.$supply['total'];
+            if ($supply['waiting']) {
+                $details .= ' · Ожидается обеспечение ('.$supply['waiting'].')';
+            }
+        }
         $percent = $register['ПроцентОплаты'] ?? null;
         $payment = match (true) {
             is_numeric($percent) && $percent >= 100 => 'оплачен по данным 1С',
@@ -59,8 +78,8 @@ final class InvoiceAccounting
             ! $state => 'сверка ожидается',
             $state['deleted'] => 'помечен на удаление',
             ! $state['matches'] => 'расхождение с 1С',
-            $state['posted'] => 'проведён · суммы совпадают'.($stage ? ' · '.$stage : '').' · '.$payment,
-            default => 'не проведён · суммы совпадают',
+            $state['posted'] => 'проведён · суммы совпадают'.($stage ? ' · '.$stage : '').' · '.$payment.$details,
+            default => 'не проведён · суммы совпадают'.$details,
         };
     }
 
