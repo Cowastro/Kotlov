@@ -242,10 +242,18 @@ final class LabelOneCRead
             if (! $item || ! $ck || ($ck !== OneCReferences::ZERO && ! $char) || ($item['DeletionMark'] ?? true) !== false) {
                 throw new \DomainException('Нет полного подтверждения товара и характеристики.');
             }
+            $matches = array_values(array_filter($barcodes, fn ($b) => ($b['Номенклатура_Key'] ?? null) === $ik && ($b['Характеристика_Key'] ?? null) === $ck && ($b['Упаковка_Key'] ?? null) === $pk));
             if ($pk === OneCReferences::ZERO) {
                 $pack = $item['ЕдиницаИзмерения'] ?? null;
-                if (($item['ИспользоватьУпаковки'] ?? null) !== false || ! is_array($pack) || ($pack['Ref_Key'] ?? null) !== ($item['ЕдиницаИзмерения_Key'] ?? null) || ! Str::isUuid($pack['Ref_Key'] ?? '') || $pack['Ref_Key'] === OneCReferences::ZERO || ! is_numeric($row['КоличествоУпаковок'] ?? null) || (float) $row['КоличествоУпаковок'] !== (float) ($row['Количество'] ?? -1)) {
-                    throw new \DomainException('Пустая упаковка: не подтверждены основная единица, отключённые упаковки и количество 1:1.');
+                // A separate package barcode must never stand in for the base piece.
+                $pieceWithPackages = ($item['ИспользоватьУпаковки'] ?? null) === true
+                    && $ck === OneCReferences::ZERO
+                    && ($item['ИспользованиеХарактеристик'] ?? null) === 'НеИспользовать'
+                    && ($pack['ТипИзмеряемойВеличины'] ?? null) === 'КоличествоШтук'
+                    && data_get($task->payload, 'label_barcode_schema.unit_field') === 'Упаковка_Key'
+                    && count($matches) === 1 && filled($matches[0]['Штрихкод'] ?? null);
+                if ((($item['ИспользоватьУпаковки'] ?? null) !== false && ! $pieceWithPackages) || ! is_array($pack) || ($pack['Ref_Key'] ?? null) !== ($item['ЕдиницаИзмерения_Key'] ?? null) || ! Str::isUuid($pack['Ref_Key'] ?? '') || $pack['Ref_Key'] === OneCReferences::ZERO || ! is_numeric($row['КоличествоУпаковок'] ?? null) || (float) $row['КоличествоУпаковок'] !== (float) ($row['Количество'] ?? -1)) {
+                    throw new \DomainException('Пустая упаковка: не подтверждены основная единица, штучный учёт и количество 1:1.');
                 }
                 // A base unit is not a conversion package; its numerator/denominator may both be zero in 1C.
                 // Keep the ZERO package key for exact barcode identity, do not replace it by the base unit GUID.
@@ -258,7 +266,6 @@ final class LabelOneCRead
             if (! str_starts_with($item['Артикул'] ?? '', 'TS.') || ($pack['DeletionMark'] ?? true) !== false || ! in_array(mb_strtolower(trim($pack['Description'] ?? '', ' .')), ['шт', 'штука', 'штуки'], true)) {
                 throw new \DomainException('Не подтверждены категория Теплов и Сухов и штучная единица.');
             }
-            $matches = array_values(array_filter($barcodes, fn ($b) => ($b['Номенклатура_Key'] ?? null) === $ik && ($b['Характеристика_Key'] ?? null) === $ck && ($b['Упаковка_Key'] ?? null) === $pk));
             $barcode = null;
             if (count($matches) === 1) {
                 $b = $matches[0];

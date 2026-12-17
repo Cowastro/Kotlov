@@ -170,7 +170,35 @@ class ProductLabelsTest extends TestCase
         app(LabelPreview::class)->issue($doc, null, $this->input($preview));
     }
 
-    public function test_empty_package_requires_disabled_packages_exact_unit_and_one_to_one_quantity(): void
+    public function test_piece_with_packages_uses_only_the_exact_base_barcode(): void
+    {
+        $source = $this->unpackagedSource();
+        $items = ODataReadTaskHandler::part($source, 'label_items')['json'];
+        $items['value'][0]['ИспользоватьУпаковки'] = true;
+        $items['value'][0]['ИспользованиеХарактеристик'] = 'НеИспользовать';
+        $items['value'][0]['ЕдиницаИзмерения']['ТипИзмеряемойВеличины'] = 'КоличествоШтук';
+        Storage::disk('local')->put(ODataReadTaskHandler::file($source, 'label_items'), json_encode($items));
+
+        $bars = ODataReadTaskHandler::part($source, 'label_barcodes')['json'];
+        $orders = ODataReadTaskHandler::part($source, 'label_orders')['json'];
+        $orders['value'][0]['Товары'][0]['Характеристика_Key'] = $bars['value'][0]['Характеристика_Key'] = '00000000-0000-0000-0000-000000000000';
+        Storage::disk('local')->put(ODataReadTaskHandler::file($source, 'label_orders'), json_encode($orders));
+        $pack = $bars['value'][0];
+        $pack['Упаковка_Key'] = (string) Str::uuid();
+        $pack['Штрихкод'] = '4680205431180';
+        array_unshift($bars['value'], $pack);
+        $file = ODataReadTaskHandler::file($source, 'label_barcodes');
+        Storage::disk('local')->put($file, json_encode($bars));
+        $data = app(LabelOneCRead::class)->fromTask($source);
+        $this->assertSame('4680205441370', $data['lines'][0]['barcode']['code']);
+
+        array_splice($bars['value'], 1, 1);
+        Storage::disk('local')->put($file, json_encode($bars));
+        $this->expectException(DomainException::class);
+        app(LabelOneCRead::class)->fromTask($source);
+    }
+
+    public function test_empty_package_requires_verified_piece_and_one_to_one_quantity(): void
     {
         $source = $this->unpackagedSource();
         $original = ODataReadTaskHandler::part($source, 'label_items')['json'];
