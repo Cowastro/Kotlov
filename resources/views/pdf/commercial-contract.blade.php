@@ -6,7 +6,7 @@
         @page { margin: 16mm 15mm 16mm; }
         body { font-family: "DejaVu Sans", sans-serif; font-size: 10px; line-height: 1.35; color: #111; }
         h1 { margin: 0 0 8px; text-align: center; font-size: 15px; }
-        h2 { margin: 12px 0 5px; text-align: center; font-size: 11px; }
+        h2 { page-break-after: avoid; margin: 12px 0 5px; text-align: center; font-size: 11px; }
         p { margin: 0 0 5px; text-align: justify; }
         .meta, .requisites, .items { width: 100%; border-collapse: collapse; }
         .meta td { width: 50%; padding: 0 0 9px; }
@@ -82,14 +82,14 @@
         </td>
         <td>
             {{ $buyer['name'] ?? '' }}<br>
-            УНП: {{ $buyer['unp'] ?? '' }}<br>
+            УНП: {{ $buyer['unp'] ?? '' }} @if(filled($buyer['okpo'] ?? null)), ОКПО: {{ $buyer['okpo'] }} @endif<br>
             Юридический адрес: {{ $buyer['legal_address'] ?? '' }}<br>
             IBAN: {{ $buyer['iban'] ?? '' }}<br>
             {{ $buyer['bank'] ?? '' }}<br>
             BIC: {{ $buyer['bic'] ?? '' }}<br>
             Тел.: {{ $buyer['phone'] ?? '' }}<br>
             Email: {{ $buyer['email'] ?? '' }}
-            <div class="signature">________________ {{ $buyer['representative'] ?? '' }}</div>
+            <div class="signature">@if(filled($buyer['signature_position'] ?? null)){{ $buyer['signature_position'] }}<br>@endif ________________ {{ ($buyer['signature'] ?? '') ?: ($buyer['representative'] ?? '') }}</div>
         </td>
     </tr>
 </table>
@@ -113,6 +113,9 @@
     <tr><th colspan="5" class="right">ИТОГО</th><th class="num">{{ number_format((float) $document->total, 2, ',', ' ') }} {{ $document->currency }}</th></tr>
     </tbody>
 </table>
+@if(filled($roundingNote ?? null))
+    <p>{{ $roundingNote }}</p>
+@endif
 <p>Настоящая спецификация является неотъемлемой частью договора.</p>
 <table class="requisites">
     <tr><th>ПОСТАВЩИК</th><th>ПОКУПАТЕЛЬ</th></tr>
@@ -124,7 +127,7 @@
         </td>
         <td>
             {{ $buyer['name'] ?? '' }}
-            <div class="signature">Подпись: ________________ {{ $buyer['representative'] ?? '' }}</div>
+            <div class="signature">@if(filled($buyer['signature_position'] ?? null)){{ $buyer['signature_position'] }}<br>@else Подпись:@endif ________________ {{ ($buyer['signature'] ?? '') ?: ($buyer['representative'] ?? '') }}</div>
             <div class="signature">М.П. (при наличии)</div>
         </td>
     </tr>
