@@ -23,11 +23,15 @@
         .items { width: 100%; border-collapse: collapse; margin-top: 8px; }
         .items th { background: #292929; color: #fff; padding: 7px 5px; font-size: 8px; }
         .items td { border: 1px solid #d4d4d4; padding: 7px 5px; }
+        .items.accounting td, .items.accounting th { padding: 4px 3px; font-size: 10px; line-height: 1.16; }
+        .items.accounting th { font-size: 8px; }
+        .items.accounting td { word-wrap: break-word; }
+        .items.accounting td.number { word-wrap: normal; }
         .items .number { text-align: right; white-space: nowrap; }
         .product-card { margin-top: 6px; width: 90px; text-align: center; page-break-inside: avoid; }
         .product-card img { width: 76px; height: 76px; }
         .product-card a { color: #525252; text-decoration: none; font-size: 7px; line-height: 1.2; }
-        .summary { width: 310px; margin-left: auto; border-collapse: collapse; margin-top: 10px; }
+        .summary { page-break-inside: avoid; width: 310px; margin-left: auto; border-collapse: collapse; margin-top: 10px; }
         .summary td { padding: 4px 6px; border-bottom: 1px solid #e5e5e5; }
         .summary td:last-child { text-align: right; font-weight: bold; }
         .summary .total td { font-size: 13px; color: #B63434; border-top: 2px solid #DC4646; border-bottom: 0; }
@@ -89,17 +93,29 @@
     </tr>
 </table>
 
-<table class="items">
+<table class="items{{ $accounting ? ' accounting' : '' }}">
     <thead>
     <tr>
+        @if($accounting)
+        <th style="width: 18px">№</th>
+        <th>Товар / услуга</th>
+        <th style="width: 73px">Артикул</th>
+        <th style="width: 23px">Ед.</th>
+        <th style="width: 38px">Кол-во</th>
+        <th style="width: 52px">Цена без НДС</th>
+        <th style="width: 56px">Сумма без НДС</th>
+        <th style="width: 27px">НДС, %</th>
+        <th style="width: 48px">НДС, BYN</th>
+        <th style="width: 60px">Сумма с НДС</th>
+        @else
         <th style="width: 26px">№</th>
         <th>Товар / услуга</th>
         <th style="width: 72px">Артикул</th>
         <th style="width: 40px">Ед.</th>
         <th style="width: 48px">Кол-во</th>
-        <th style="width: 78px">{{ $accounting ? 'Цена без НДС' : 'Цена, BYN' }}</th>
-        @if($accounting)<th>Сумма без НДС</th><th>НДС, %</th><th>НДС, BYN</th>@endif
+        <th style="width: 78px">Цена, BYN</th>
         <th style="width: 82px">Сумма, BYN</th>
+        @endif
     </tr>
     </thead>
     <tbody>

@@ -595,8 +595,110 @@
         showStep('results');
     }
 
+    var photoInput = one('[data-ai-photo-input]', modalElement);
+    var photoResult = one('[data-ai-photo-result]', modalElement);
+    var loadingText = one('[data-ai-selector-loading-text]', modalElement);
+    var defaultLoadingText = loadingText ? loadingText.textContent : '';
+
+    function renderPhotoResult(recognized) {
+        if (!photoResult) return;
+        photoResult.replaceChildren();
+        if (!recognized) { photoResult.hidden = true; return; }
+        var head = make('div', 'ai-selector__photo-found');
+        head.appendChild(make('small', '', 'Распознали по фото'));
+        head.appendChild(make('strong', '', recognized.label || ''));
+        photoResult.appendChild(head);
+        var same = recognized.same_model;
+        if (same) {
+            var card = make('div', 'ai-selector__same-model');
+            var image = document.createElement('img');
+            image.src = same.image;
+            image.alt = same.name;
+            image.loading = 'lazy';
+            card.appendChild(image);
+            var info = make('div');
+            info.appendChild(make('small', '', 'Такая же модель есть в каталоге'));
+            var title = make('a', '', same.name);
+            title.href = same.url;
+            info.appendChild(title);
+            info.appendChild(make('div', 'ai-selector-product__price', same.price_formatted));
+            card.appendChild(info);
+            if (same.can_add_to_cart) {
+                var cart = make('a', 'tf-btn btn-primary btn-add-to-cart', 'В корзину');
+                cart.href = '#shoppingCart';
+                cart.dataset.productId = String(same.id);
+                cart.addEventListener('click', function () { modal.hide(); });
+                card.appendChild(cart);
+            }
+            photoResult.appendChild(card);
+            photoResult.appendChild(make('p', 'ai-selector__hint', 'Или ответьте на вопросы ниже — подберём аналоги.'));
+        }
+        photoResult.hidden = false;
+    }
+
+    function startPhotoSelection(file) {
+        var step = one('[data-ai-selector-step="intent"]', modalElement);
+        var error = one('[data-ai-photo-error]', modalElement);
+        showError('', step);
+        if (error) { error.textContent = ''; error.hidden = true; }
+        if (!file) return;
+        if (file.size > 12 * 1024 * 1024) {
+            if (error) { error.textContent = 'Фото слишком большое — не больше 12 МБ.'; error.hidden = false; }
+            return;
+        }
+        showStep('intent');
+        var form = new FormData();
+        form.append('photo', file);
+        form.append('page_url', window.location.href);
+        if (loadingText) loadingText.textContent = 'Читаем табличку на фото…';
+        loading(true);
+        fetch(root.dataset.photoUrl, {
+            method: 'POST',
+            credentials: 'same-origin',
+            headers: { 'Accept': 'application/json', 'X-CSRF-TOKEN': csrf ? csrf.content : '' },
+            body: form
+        }).then(function (response) {
+            return response.json().catch(function () { return {}; }).then(function (data) {
+                if (!response.ok) {
+                    var firstError = data.errors && Object.values(data.errors)[0];
+                    throw new Error(Array.isArray(firstError) ? firstError[0] : 'Не удалось распознать фото. Попробуйте ещё раз.');
+                }
+                return data;
+            });
+        }).then(function (data) {
+            clearCatalogCategory();
+            state.intent = data.intent || 'Подбор по фото таблички';
+            intentInput.value = state.intent;
+            state.catalogCategoryId = null;
+            renderQuestions(data);
+            renderPhotoResult(data.recognized);
+        }).catch(function (problem) {
+            if (error) { error.textContent = problem.message; error.hidden = false; }
+        }).finally(function () {
+            loading(false);
+            if (loadingText) loadingText.textContent = defaultLoadingText;
+            if (photoInput) photoInput.value = '';
+        });
+    }
+
+    if (photoInput) photoInput.addEventListener('change', function () {
+        startPhotoSelection(photoInput.files && photoInput.files[0]);
+    });
+
+    all('[data-ai-photo-open]').forEach(function (button) {
+        button.addEventListener('click', function () {
+            closeAssistanceMenu();
+            if (teaser) teaser.hidden = true;
+            writeStorage('kotlov_ai_selector_intro_seen', String(Date.now()));
+            modal.show();
+            showStep('intent');
+            if (photoInput) photoInput.click();
+        });
+    });
+
     function startSelection() {
         var intent = (intentInput.value || '').trim();
+        renderPhotoResult(null);
         var step = one('[data-ai-selector-step="intent"]', modalElement);
         showError('', step);
         if (intent.length < 5) {

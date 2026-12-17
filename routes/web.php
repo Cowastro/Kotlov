@@ -99,6 +99,9 @@ Route::match(['get', 'post'], '/1c/exchange', OneCExchangeController::class)
 Route::post('/ai-selection/start', [PublicAiSelectionController::class, 'start'])
     ->middleware('throttle:8,1')
     ->name('ai-selection.start');
+Route::post('/ai-selection/photo', [PublicAiSelectionController::class, 'photo'])
+    ->middleware('throttle:4,1')
+    ->name('ai-selection.photo');
 Route::get('/ai-selection/categories', [PublicAiSelectionController::class, 'categories'])
     ->middleware('throttle:30,1')
     ->name('ai-selection.categories');

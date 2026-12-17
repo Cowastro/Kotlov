@@ -343,7 +343,7 @@ final class OneCInvoiceExport
                 '$select' => 'Ref_Key,Number', '$top' => '1']);
 
             return app(OneCAgentTasks::class)->enqueue(OrderTaskHandler::TYPE, $document, 'Счёт '.$document->number.' → 1С (заказ клиента)', $actor,
-                ['invoice' => true, 'invoice_item_ids' => $document->items->pluck('id')->all(), 'body' => $preview['body'], 'find' => $find, 'profile_id' => $profileId,
+                ['invoice' => true, 'live_supply' => true, 'invoice_item_ids' => $document->items->pluck('id')->all(), 'body' => $preview['body'], 'find' => $find, 'profile_id' => $profileId,
                     'invoice_totals' => collect($preview)->only(['net_total', 'vat_total', 'total'])->all()]);
         });
     }

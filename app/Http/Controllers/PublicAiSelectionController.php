@@ -6,6 +6,7 @@ use App\Models\ContactRequest;
 use App\Models\PublicAiSelectionRun;
 use App\Rules\PhoneNotSpam;
 use App\Services\ContactRequestNotifier;
+use App\Services\PublicAiPhotoRecognition;
 use App\Services\PublicAiProductSelection;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -41,6 +42,45 @@ class PublicAiSelectionController extends Controller
         $result['run_token'] = $runToken;
 
         return response()->json($result);
+    }
+
+    /**
+     * «Подбор по фото»: the nameplate photo is recognised in memory (never stored) and the selector continues
+     * from the questions step with the recognised parameters already filled in.
+     */
+    public function photo(Request $request, PublicAiPhotoRecognition $recognition, PublicAiProductSelection $selection): JsonResponse
+    {
+        $data = $request->validate([
+            'photo' => ['required', 'file', 'mimes:jpg,jpeg,png,webp', 'max:12288'],
+            'page_url' => ['nullable', 'string', 'max:1500'],
+        ], [
+            'photo.required' => 'Выберите фото таблички.',
+            'photo.mimes' => 'Подойдёт фото в формате JPG, PNG или WEBP.',
+            'photo.max' => 'Фото слишком большое — не больше 12 МБ.',
+        ]);
+
+        try {
+            $photo = $recognition->recognize($request->file('photo'));
+        } catch (\RuntimeException $exception) {
+            return response()->json(['errors' => ['photo' => [$exception->getMessage()]]], 503);
+        }
+        if (! $photo['recognized']) {
+            return response()->json(['errors' => ['photo' => [
+                'Не получилось прочитать табличку. Сфотографируйте её ближе и при хорошем свете или опишите задачу словами.',
+            ]]], 422);
+        }
+
+        $result = $selection->start($photo['intent'], $photo['category'], null, $photo['known']);
+        $data['intent'] = $photo['intent'];
+        $data['category'] = $result['category'] ?? $photo['category'];
+        [$run, $runToken] = $this->recordStart($request, $data, $result);
+
+        return response()->json($result + [
+            'intent' => $photo['intent'],
+            'recognized' => ['label' => $photo['label'], 'same_model' => $photo['same_model']],
+            'run_id' => $run?->id,
+            'run_token' => $runToken,
+        ]);
     }
 
     public function recommend(Request $request, PublicAiProductSelection $selection): JsonResponse

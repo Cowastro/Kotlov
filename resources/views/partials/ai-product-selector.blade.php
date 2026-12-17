@@ -7,6 +7,7 @@
      data-contact-url="{{ route('ai-selection.contact') }}"
      data-working-hours="{{ json_encode((object) config('shop.after_hours_online.working_hours', [])) }}"
      data-night-ai="{{ \App\Services\SupportChatAutoResponder::configured() && \App\Models\SupportChatSetting::nightAiEnabled() ? '1' : '0' }}"
+     data-photo-url="{{ route('ai-selection.photo') }}"
      data-page-context="@yield('ai-selector-context')">
     <button class="ai-selector__launcher" type="button" data-ai-selector-launcher data-assistance-toggle
         aria-haspopup="menu" aria-controls="assistanceMenu" aria-expanded="false" aria-label="Открыть помощь" hidden>
@@ -57,6 +58,11 @@
             <span><strong>Умный подбор</strong><small>Подберём 3 товара под вашу задачу</small></span>
             <i class="icon icon-CaretRightThin" aria-hidden="true"></i>
         </button>
+        <button type="button" class="ai-selector__assistance-option" data-ai-photo-open role="menuitem">
+            <span class="ai-selector__assistance-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z" /><circle cx="12" cy="13" r="4" /></svg></span>
+            <span><strong>Подбор по фото</strong><small>Сфотографируйте табличку котла или насоса</small></span>
+            <i class="icon icon-CaretRightThin" aria-hidden="true"></i>
+        </button>
         <button type="button" class="ai-selector__assistance-option" data-consultant-open data-bs-toggle="modal" data-bs-target="#ask" role="menuitem">
             <span class="ai-selector__assistance-icon" aria-hidden="true"><i class="icon icon-Headset"></i></span>
             <span><strong>Написать консультанту</strong><small>Отправьте вопрос прямо в KOTLOV</small></span>
@@ -82,6 +88,14 @@
                         <button type="button" class="tf-btn btn-outline-dark" data-ai-page-context-use>Подобрать похожие</button>
                     </div>
                     <p class="ai-selector-modal__lead">Выберите раздел большого каталога или опишите задачу своими словами. Помощник уточнит важные параметры и будет искать только в выбранной категории.</p>
+                    <label class="ai-selector__photo">
+                        <input type="file" accept="image/*" data-ai-photo-input hidden>
+                        <span class="ai-selector__photo-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z" /><circle cx="12" cy="13" r="4" /></svg></span>
+                        <span><strong>Подбор по фото таблички</strong><small>Сфотографируйте табличку старого котла, насоса или счётчика газа — найдём замену</small></span>
+                        <i class="icon icon-CaretRightThin" aria-hidden="true"></i>
+                    </label>
+                    <div class="ai-selector__error" data-ai-photo-error role="alert" hidden></div>
+                    <div class="ai-selector__divider"><span>или выберите раздел</span></div>
                     <div class="ai-selector__catalog-picker">
                         <label class="ai-selector__label" for="aiSelectorCategorySearch">Категория каталога</label>
                         <div class="ai-selector__category-search-wrap">
@@ -110,6 +124,7 @@
                     <button type="button" class="ai-selector__back" data-ai-selector-back>← Изменить задачу</button>
                     <h3 data-ai-selector-category></h3>
                     <p class="ai-selector-modal__lead" data-ai-selector-summary></p>
+                    <div class="ai-selector__photo-result" data-ai-photo-result hidden></div>
                     <div data-ai-selector-questions></div>
                     <div class="ai-selector__lost-help">
                         <div><strong>Не знаете параметры?</strong><span>Оставьте номер — менеджер увидит весь запрос и поможет с выбором.</span></div>
@@ -152,7 +167,7 @@
 
                 <div class="ai-selector__loading" data-ai-selector-loading hidden aria-live="polite">
                     <span class="spinner-border spinner-border-sm" aria-hidden="true"></span>
-                    <span>Анализируем задачу и каталог…</span>
+                    <span data-ai-selector-loading-text>Анализируем задачу и каталог…</span>
                 </div>
             </div>
             <div class="modal-footer ai-selector-modal__notice">
