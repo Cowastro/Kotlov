@@ -3,6 +3,7 @@
 namespace Tests\Feature;
 
 use App\Filament\Resources\CommercialDocuments\CommercialDocumentResource;
+use App\Filament\Resources\CommercialDocuments\Pages\ListCommercialDocuments;
 use App\Filament\Resources\CommercialDocuments\Pages\ViewCommercialDocument;
 use App\Models\CommercialDocument;
 use App\Models\IntegrationProduct;
@@ -16,7 +17,10 @@ use App\Services\CommercialDocuments\CommercialDocumentPdf;
 use App\Services\CommercialDocuments\CommercialDocumentReadiness;
 use App\Services\CommercialDocuments\InvoiceAccounting;
 use App\Services\CommercialDocuments\InvoiceCalculator;
+use App\Services\CommercialDocuments\InvoiceMargin;
 use App\Services\Integrations\OneCBridge\DocumentStatusTaskHandler;
+use App\Services\Integrations\OneCBridge\ExistingInvoice;
+use App\Services\Integrations\OneCBridge\InvoiceLookup;
 use App\Services\Integrations\OneCBridge\ODataReadTaskHandler;
 use App\Services\Integrations\OneCBridge\OneCAgentTasks;
 use App\Services\Integrations\OneCBridge\OneCInvoiceExport;
@@ -26,6 +30,7 @@ use App\Services\Integrations\OneCBridge\OneCOrderProfiles;
 use DomainException;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Storage;
+use Illuminate\Support\Str;
 use Livewire\Livewire;
 use Tests\TestCase;
 
@@ -243,6 +248,26 @@ class InvoiceAccountingTest extends TestCase
         app(OneCInvoiceExport::class)->enqueue($invoice, $profile->id, $user);
     }
 
+    public function test_invoice_fallback_is_scoped_to_missing_manager_and_preserves_author(): void
+    {
+        $user = User::factory()->create(['role' => 'admin', 'is_active' => true, 'onec_user_key' => '00000000-0000-4000-8000-000000000099']);
+        $manager = User::factory()->create(['name' => 'Нет Соответствия']);
+        $invoice = $this->calculate($this->invoice(), $user);
+        $invoice->setRelation('manager', $manager);
+        $this->mappings($invoice, $user);
+        $profile = $this->profile();
+        $key = '00000000-0000-4000-8000-000000000098';
+        OneCReference::create(['kind' => 'user', 'description' => 'Другой Менеджер', 'ref_key' => $key, 'deletion_mark' => false, 'is_folder' => false]);
+        $profile->update(['meta' => array_merge($profile->meta, ['invoice_manager_fallbacks' => [$manager->id => $key]])]);
+        $service = app(OneCInvoiceExport::class);
+        $this->assertSame($key, $service->preview($invoice, $profile->id, $user)['body']['Менеджер_Key']);
+        $manager->onec_user_key = $user->onec_user_key;
+        $this->assertSame($user->onec_user_key, $service->preview($invoice, $profile->id, $user)['body']['Менеджер_Key']);
+        $manager->onec_user_key = null;
+        $this->expectException(DomainException::class);
+        $service->preview($invoice, $profile->id, $manager);
+    }
+
     public function test_manager_can_open_export_preview_and_explicitly_queue_invoice(): void
     {
         $user = User::factory()->create(['role' => 'admin', 'is_active' => true, 'onec_user_key' => '00000000-0000-4000-8000-000000000099']);
@@ -347,6 +372,45 @@ class InvoiceAccountingTest extends TestCase
         $this->assertNotEmpty(array_filter($problems, fn ($problem) => str_contains($problem, 'Второй заказ не создаётся')));
     }
 
+    public function test_sent_invoice_preserves_lines_and_reads_margin_and_payment_from_order_register(): void
+    {
+        $invoice = $this->invoice();
+        $invoice->update(['status' => 'sent', 'client_unp' => '123', 'seller_snapshot' => ['unp' => '456']]);
+        $actor = User::factory()->create(['role' => 'admin', 'is_active' => true]);
+        $this->actingAs($actor);
+        Livewire::test(ViewCommercialDocument::class, ['record' => $invoice->id])
+            ->assertActionVisible('invoice_attach')->mountAction('invoice_attach')->assertActionMounted('invoice_attach');
+        $guid = (string) Str::uuid();
+        $row = ['Ref_Key' => $guid, 'Number' => '2301', 'Posted' => true, 'DeletionMark' => false,
+            'СуммаДокумента' => 2632.04, 'ЦенаВключаетНДС' => false, 'DataVersion' => 'v1',
+            'Контрагент_Key' => 'a', 'Организация_Key' => 'b', 'Валюта_Key' => 'c', 'Статус' => 'Закрыт'];
+        $refs = ['buyer' => [['Ref_Key' => 'a', 'DeletionMark' => false, 'ИНН' => '123']],
+            'seller' => [['Ref_Key' => 'b', 'DeletionMark' => false, 'ИНН' => '456']],
+            'currency' => [['Ref_Key' => 'c', 'DeletionMark' => false, 'Description' => 'BYN']]];
+        $ids = [];
+        foreach ($invoice->items->reverse() as $item) {
+            $id = (string) Str::uuid();
+            $ids[] = $item->id;
+            OneCItem::create(['ref_key' => $id, 'description' => $item->name, 'code' => 'TS'.$item->id, 'cost_net' => 1, 'deletion_mark' => false, 'synced_at' => now()]);
+            $row['Товары'][] = ['Номенклатура_Key' => $id, 'Количество' => $item->quantity, 'Цена' => $item->unit_price,
+                'Сумма' => $item->line_total, 'СуммаНДС' => 0, 'СуммаСНДС' => $item->line_total];
+        }
+        $plan = app(InvoiceLookup::class)->prepare($invoice, $row, $refs);
+        $invoice->forceFill(['onec_invoice_guid' => $guid, 'onec_invoice_state' => ['expected' => $plan['expected'], 'item_ids' => $ids]])->saveQuietly();
+        $sync = app(OneCInvoiceSync::class);
+        $sync->apply($row, now(), [['Заказ' => $guid, 'Состояние' => 'Закрыт', 'ПроцентОплаты' => 0, 'СуммаДолга' => 0]]);
+        $this->assertStringContainsString('Закрыт · оплата не подтверждена', app(InvoiceAccounting::class)->exportStatus($invoice->refresh()));
+        $report = app(InvoiceMargin::class)->report($invoice);
+        $this->assertTrue($report['complete']);
+        $this->assertSame(2100, $report['cost']);
+        $this->assertSame('Ниппель', $report['rows'][$ids[3]]['card']->description);
+        $sync->apply($row, now()->addMinute(), [['Заказ' => $guid, 'ПроцентОплаты' => 100]]);
+        $this->assertStringContainsString('оплачен', app(InvoiceAccounting::class)->exportStatus($invoice->refresh()));
+        $this->assertSame('sent', $invoice->status);
+        Livewire::test(ViewCommercialDocument::class, ['record' => $invoice->id])
+            ->assertActionHidden('invoice_attach')->assertActionHidden('invoice_export')->assertSee('Расчётная маржа');
+    }
+
     private function pdfHtml(CommercialDocument $invoice): string
     {
         return view('pdf.commercial-document', ['document' => $invoice, 'seller' => config('legal.commercial_documents'),
@@ -375,7 +439,7 @@ class InvoiceAccountingTest extends TestCase
             [0, 'Ниппель', 10, 11.33, 113.30, 22.66, 135.96],
             [3, 'Труба', 0.176, 2456, 432.26, 86.45, 518.71],
         ] as [$i, $name, $qty, $price, $net, $vat, $gross]) {
-            $key = (string) \Illuminate\Support\Str::uuid();
+            $key = (string) Str::uuid();
             $data['item_ids'][] = $invoice->items[$i]->id;
             $data['goods'][] = $ref($key) + ['Description' => $name, 'ЕдиницаИзмерения_Key' => 'unit',
                 'ЕдиницаИзмерения' => $ref('unit') + ['Description' => $i === 3 ? 'т' : 'шт']];
@@ -385,7 +449,7 @@ class InvoiceAccountingTest extends TestCase
                 'Упаковка_Key' => '00000000-0000-0000-0000-000000000000', 'Характеристика_Key' => '00000000-0000-0000-0000-000000000000'];
         }
         $data['orders'] = [$order];
-        $service = app(\App\Services\Integrations\OneCBridge\ExistingInvoice::class);
+        $service = app(ExistingInvoice::class);
         $number = $order['Number'];
         $token = $service->prepare($invoice, $number, $data)['token'];
         foreach (['buyer', 'amount', 'duplicate', 'mapping'] as $case) {
@@ -423,7 +487,7 @@ class InvoiceAccountingTest extends TestCase
         $this->assertStringContainsString('2 456,00', $this->pdfHtml($linked));
         $this->assertStringContainsString('WESTER', $this->pdfHtml($linked));
         $other = $this->invoice();
-        Livewire::actingAs($actor)->test(\App\Filament\Resources\CommercialDocuments\Pages\ListCommercialDocuments::class)
+        Livewire::actingAs($actor)->test(ListCommercialDocuments::class)
             ->set('activeTab', 'invoices')
             ->assertSee('Заказ 1С')->assertSee('Не связан')->assertSee('00УТ-002503')
             ->assertSee('проведён · суммы совпадают')

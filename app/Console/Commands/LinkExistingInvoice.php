@@ -3,11 +3,10 @@
 namespace App\Console\Commands;
 
 use App\Models\CommercialDocument;
-use App\Models\OneCAgentTask;
 use App\Models\User;
 use App\Services\Integrations\OneCBridge\ExistingInvoice;
+use App\Services\Integrations\OneCBridge\InvoiceLookup;
 use App\Services\Integrations\OneCBridge\ODataReadTaskHandler as Read;
-use App\Services\Integrations\OneCBridge\OneCAgentTasks;
 use DomainException;
 use Illuminate\Console\Command;
 use Illuminate\Support\Str;
@@ -30,7 +29,7 @@ final class LinkExistingInvoice extends Command
             }
             $start = $invoice->issued_at->format('Y-m-d');
             $end = $invoice->issued_at->copy()->addDay()->format('Y-m-d');
-            $data = $this->read($invoice, $actor, ['orders' => Read::path('Document_ЗаказКлиента', [
+            $data = app(InvoiceLookup::class)->read($invoice, $actor, ['orders' => Read::path('Document_ЗаказКлиента', [
                 '$filter' => "Number eq '$number' and Date ge datetime'{$start}T00:00:00' and Date lt datetime'{$end}T00:00:00'",
                 '$top' => '2',
             ])]);
@@ -52,7 +51,7 @@ final class LinkExistingInvoice extends Command
                 $queries[$name] = Read::path('Catalog_'.$catalog, ['$filter' => implode(' or ', $filters)] +
                     ($name === 'goods' ? ['$expand' => 'ЕдиницаИзмерения'] : ['$select' => 'Ref_Key,DeletionMark,Description'.(in_array($name, ['seller', 'buyer'], true) ? ',ИНН' : '')]));
             }
-            $data += $this->read($invoice, $actor, $queries);
+            $data += app(InvoiceLookup::class)->read($invoice, $actor, $queries);
             if (! preg_match('/^[1-9][0-9]*(,[1-9][0-9]*)*$/D', (string) $this->option('items'))) {
                 $this->table(['ID CRM', 'Сейчас'], $invoice->items->map(fn ($item) => [$item->id, $item->name])->all());
                 $goods = collect($data['goods'])->keyBy('Ref_Key');
@@ -83,26 +82,5 @@ final class LinkExistingInvoice extends Command
 
             return self::FAILURE;
         }
-    }
-
-    private function read(CommercialDocument $invoice, User $actor, array $queries): array
-    {
-        $task = app(OneCAgentTasks::class)->enqueue(Read::TYPE, $invoice, 'Сверка '.$invoice->number, $actor, ['queries' => $queries]);
-        $deadline = time() + 60;
-        while (in_array($task->status, OneCAgentTask::ACTIVE, true) && time() < $deadline) {
-            sleep(1);
-            $task->refresh();
-        }
-        $data = [];
-        foreach (array_keys($queries) as $name) {
-            $part = Read::part($task, $name);
-            if ($task->status !== OneCAgentTask::DONE || $part['code'] !== 200 || ! is_array($part['json']['value'] ?? null)
-                || isset($part['json']['odata.nextLink']) || isset($part['json']['@odata.nextLink'])) {
-                throw new DomainException('Нет полного ответа 1С, задача №'.$task->id);
-            }
-            $data[$name] = $part['json']['value'];
-        }
-
-        return $data;
     }
 }

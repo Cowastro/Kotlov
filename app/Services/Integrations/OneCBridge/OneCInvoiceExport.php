@@ -128,7 +128,10 @@ final class OneCInvoiceExport
         $form['info'] = trim($document->payment_terms."\n".$document->delivery_terms);
         $form['comment'] = 'Счёт сайта '.$document->number.'; '.($document->client_legal_name ?: $document->client_company ?: $document->client_name);
         $form['author_key'] = app(OneCOrderAuthor::class)->key($actor);
-        $form['h']['Менеджер_Key'] = app(OneCOrderAuthor::class)->key($document->manager ?? $actor);
+        // Explicit manager replacement in this invoice profile only. Never change the actual author.
+        $manager = $document->manager ?? $actor;
+        $fallback = $profile->meta['invoice_manager_fallbacks'][$manager->getKey()] ?? null;
+        $form['h']['Менеджер_Key'] = app(OneCOrderAuthor::class)->key($manager, $fallback);
         foreach (['Организация_Key', 'Партнер_Key', 'Контрагент_Key', 'Склад_Key', 'Соглашение_Key'] as $key) {
             if (blank($form['h'][$key] ?? null) || $form['h'][$key] === OneCReferences::ZERO) {
                 throw new DomainException('В схеме не определено: '.OneCOrderProfiles::FIELDS[$key][0].'. Проверьте УНП и реквизиты.');
@@ -188,7 +191,8 @@ final class OneCInvoiceExport
             $body['ЭтапыГрафикаОплаты'][$i]['СуммаНДС'] = (float) $document->vat_total;
         }
 
-        return ['body' => $body, 'lines' => $details, 'profile_id' => $profile->id,
+        return ['manager' => app(OneCReferences::class)->label('user', $body['Менеджер_Key'] ?? null),
+            'body' => $body, 'lines' => $details, 'profile_id' => $profile->id,
             'buyer' => app(OneCReferences::class)->label('counterparty', $body['Контрагент_Key']) ?: $document->client_legal_name ?: $document->client_company ?: $document->client_name,
             'organization' => app(OneCReferences::class)->label('organization', $body['Организация_Key']),
             'contract' => app(OneCReferences::class)->label('contract', $body['Договор_Key'] ?? null),
@@ -228,7 +232,7 @@ final class OneCInvoiceExport
         return 'kotlov-invoice-'.$document->id;
     }
 
-    private function linkedOrders(CommercialDocument $document): Builder
+    public function linkedOrders(CommercialDocument $document): Builder
     {
         return Order::query()->where(fn ($query) => $query
             ->whereIn('commercial_document_id', array_filter([$document->id, $document->source_document_id]))

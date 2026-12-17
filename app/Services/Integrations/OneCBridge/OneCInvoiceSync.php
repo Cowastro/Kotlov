@@ -19,10 +19,23 @@ final class OneCInvoiceSync
 
         return app(OneCAgentTasks::class)->enqueue(DocumentStatusTaskHandler::TYPE, $document,
             'Сверить счёт '.$document->number.' с 1С', $actor, ['queries' => ['invoices_1' => ODataReadTaskHandler::path('Document_ЗаказКлиента',
-                ['$filter' => "Ref_Key eq guid'".$document->onec_invoice_guid."'"])]]);
+                ['$filter' => "Ref_Key eq guid'".$document->onec_invoice_guid."'"])] + self::stateQueries([$document->onec_invoice_guid])]);
     }
 
-    public function apply(array $row, Carbon $observedAt): bool
+    public static function stateQueries(iterable $keys): array
+    {
+        $queries = [];
+        foreach (collect($keys)->values()->chunk(5) as $i => $chunk) {
+            $queries['invoice_states_'.($i + 1)] = ODataReadTaskHandler::path(OneCOrderStates::ENTITY, [
+                '$filter' => $chunk->map(fn ($key) => "Заказ eq cast(guid'".$key."', 'Document_ЗаказКлиента')")->implode(' or '),
+                '$select' => 'Заказ,Состояние,СуммаОплаты,ПроцентОплаты,ПроцентОтгрузки,СуммаДолга',
+            ]);
+        }
+
+        return $queries;
+    }
+
+    public function apply(array $row, Carbon $observedAt, array $states = []): bool
     {
         $document = CommercialDocument::where('onec_invoice_guid', strtolower((string) ($row['Ref_Key'] ?? '')))->first();
         if (! $document || (filled($document->onec_invoice_state['checked_at'] ?? null)
@@ -59,7 +72,9 @@ final class OneCInvoiceSync
                 }
             }
         }
-        $state = ['checked_at' => $observedAt->toIso8601String(), 'posted' => (bool) ($row['Posted'] ?? false),
+        $register = collect($states)->filter(fn ($s) => strtolower($s['Заказ'] ?? '') === strtolower($document->onec_invoice_guid));
+        $state = ['order_state' => $register->count() === 1 ? $register->first() : null,
+            'checked_at' => $observedAt->toIso8601String(), 'posted' => (bool) ($row['Posted'] ?? false),
             'deleted' => (bool) ($row['DeletionMark'] ?? false), 'status' => $row['Статус'] ?? null,
             'total' => $row['СуммаДокумента'] ?? null, 'matches' => $matches] + ($document->onec_invoice_state ?? []);
         $document->forceFill(['onec_invoice_state' => $state, 'onec_invoice_number' => ($row['Number'] ?? '') ?: $document->onec_invoice_number])->saveQuietly();

@@ -8,7 +8,7 @@ use DomainException;
 
 final class OneCOrderAuthor
 {
-    public function key(?User $actor): string
+    public function key(?User $actor, ?string $missingManagerKey = null): string
     {
         if (filled($actor?->onec_user_key)) {
             $reference = OneCReference::query()->where('kind', 'user')->where('ref_key', $actor->onec_user_key)
@@ -24,6 +24,9 @@ final class OneCOrderAuthor
         $matches = count($words) < 2 ? collect() : OneCReference::query()
             ->where('kind', 'user')->where('deletion_mark', false)->where('is_folder', false)->get()
             ->filter(fn (OneCReference $reference): bool => array_diff($words, $this->words($reference->description)) === []);
+        if ($matches->isEmpty() && filled($missingManagerKey)) {
+            return $this->key((new User)->forceFill(['onec_user_key' => $missingManagerKey]));
+        }
         if ($matches->count() !== 1) {
             throw new DomainException('Не удалось однозначно определить автора '.($actor?->name ?? '').' в 1С. Администратору нужно выбрать «Пользователь в 1С» в карточке сотрудника; чужой автор не подставляется.');
         }
