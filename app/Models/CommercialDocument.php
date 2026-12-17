@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Services\CommercialDocuments\InvoiceCalculator;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
@@ -58,6 +59,7 @@ class CommercialDocument extends Model
     ];
 
     public const CONTACT_RESULTS = [
+        'invoice_calculated' => 'Проверен расчёт счёта',
         'no_answer' => 'Не дозвонились',
         'callback_later' => 'Попросили перезвонить',
         'decision_pending' => 'Клиент думает',
@@ -78,6 +80,7 @@ class CommercialDocument extends Model
         'vat_rate', 'payment_terms', 'delivery_terms', 'notes', 'seller_snapshot', 'sent_at', 'accepted_at', 'closed_at',
         'last_contacted_at', 'next_follow_up_at', 'follow_up_note', 'contact_history',
         'last_control_notified_at', 'allow_unconfirmed_purchase_price', 'retail_quick',
+        'calculation_method', 'net_total', 'vat_total', 'source_order_id',
     ];
 
     protected $casts = [
@@ -100,6 +103,10 @@ class CommercialDocument extends Model
         'delivery_price' => 'decimal:2',
         'total' => 'decimal:2',
         'vat_rate' => 'decimal:2',
+        'net_total' => 'decimal:2',
+        'vat_total' => 'decimal:2',
+        'onec_invoice_exported_at' => 'datetime',
+        'onec_invoice_state' => 'array',
     ];
 
     protected static function booted(): void
@@ -136,6 +143,12 @@ class CommercialDocument extends Model
 
     public function recalculate(): void
     {
+        if ($this->calculation_method === InvoiceCalculator::METHOD) {
+            $totals = app(InvoiceCalculator::class)->totals($this->items()->get()->toArray());
+            $this->forceFill($totals)->saveQuietly();
+
+            return;
+        }
         $subtotal = round((float) $this->items()->sum('line_total'), 2);
         $total = max(0, round($subtotal - (float) $this->discount_total + (float) $this->delivery_price, 2));
         $this->forceFill(['subtotal' => $subtotal, 'total' => $total])->saveQuietly();

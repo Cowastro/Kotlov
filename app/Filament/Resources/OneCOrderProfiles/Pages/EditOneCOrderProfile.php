@@ -48,6 +48,7 @@ class EditOneCOrderProfile extends EditRecord
         }
         unset($data['f'], $data['status'], $data['delivery'], $data['with_vat'], $data['vat']);
 
-        return array_merge($data, ['header' => $header, 'row_defaults' => $row]);
+        return array_merge($data, ['header' => $header, 'row_defaults' => $row,
+            'meta' => array_replace((array) $this->record->meta, (array) ($data['meta'] ?? []))]);
     }
 }

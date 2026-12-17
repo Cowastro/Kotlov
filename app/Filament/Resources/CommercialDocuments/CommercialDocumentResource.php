@@ -21,6 +21,7 @@ use App\Services\CommercialDocuments\CommercialDocumentReadiness;
 use App\Services\CommercialDocuments\CommercialDocumentRevisionComparison;
 use App\Services\CommercialDocuments\CommercialDocumentSentMail;
 use App\Services\CommercialDocuments\CommercialOfferCopilotService;
+use App\Services\CommercialDocuments\InvoiceAccounting;
 use App\Services\CommercialDocuments\QuickCommercialOfferService;
 use App\Services\Crm\BelarusTaxpayerRegistry;
 use App\Services\Crm\CrmCounterpartyFromTaxpayerLookup;
@@ -84,13 +85,15 @@ class CommercialDocumentResource extends Resource
 
     public static function canEdit($record): bool
     {
-        return parent::canEdit($record) && $record->status === 'draft';
+        return parent::canEdit($record) && $record->status === 'draft'
+            && ! $record->calculation_method && ! app(InvoiceAccounting::class)->hasExport($record);
     }
 
     public static function canDelete($record): bool
     {
         return parent::canDelete($record)
             && $record->status === 'draft'
+            && ! $record->onec_invoice_guid && ! app(InvoiceAccounting::class)->hasExport($record)
             && (! $record->exists || ! $record->order()->exists());
     }
 
@@ -108,6 +111,7 @@ class CommercialDocumentResource extends Resource
                 ->columnSpanFull()
                 ->schema([
                     Hidden::make('crm_mail_thread_id'),
+                    Hidden::make('source_order_id'),
                     Select::make('type')->label('Тип')->options(CommercialDocument::TYPES)->default('quote')->required()->native(false)->live()
                         ->disabled(fn ($livewire): bool => $livewire instanceof CreateCommercialDocument && (bool) $livewire->mailHandoffThreadId),
                     Select::make('status')->label('Статус')->options(CommercialDocument::STATUSES)->default('draft')->required()->native(false),
@@ -921,6 +925,13 @@ class CommercialDocumentResource extends Resource
                         TextEntry::make('discount_total')->label('Скидка')->money(fn (CommercialDocument $record): string => $record->currency),
                         TextEntry::make('delivery_price')->label('Стоимость доставки')->money(fn (CommercialDocument $record): string => $record->currency),
                         TextEntry::make('total')->label('К оплате')->money(fn (CommercialDocument $record): string => $record->currency)->weight(FontWeight::Bold)->color('warning'),
+                        TextEntry::make('net_total')->label('Без НДС')->money(fn (CommercialDocument $record): string => $record->currency)
+                            ->visible(fn (CommercialDocument $record): bool => (bool) $record->calculation_method),
+                        TextEntry::make('vat_total')->label('НДС по строкам')->money(fn (CommercialDocument $record): string => $record->currency)
+                            ->visible(fn (CommercialDocument $record): bool => (bool) $record->calculation_method),
+                        TextEntry::make('onec_invoice_number')->label('Счёт в 1С (заказ клиента)')
+                            ->state(fn (CommercialDocument $record): string => app(InvoiceAccounting::class)->exportStatus($record))
+                            ->visible(fn (CommercialDocument $record): bool => $record->type === 'invoice'),
                         TextEntry::make('delivery_to_client')
                             ->label('Способ получения')
                             ->badge()
@@ -942,6 +953,7 @@ class CommercialDocumentResource extends Resource
                             ->hiddenLabel()
                             ->view('filament.commercial-documents.items-table', fn (CommercialDocument $record): array => [
                                 'items' => $record->items,
+                                'accounting' => (bool) $record->calculation_method,
                             ])
                             ->columnSpanFull(),
                     ]),
@@ -998,7 +1010,19 @@ class CommercialDocumentResource extends Resource
                         'expired' => 'gray',
                         default => 'warning'
                     }),
+                TextColumn::make('onec_invoice_number')->label('Заказ 1С')
+                    ->visible(fn ($livewire): bool => $livewire->activeTab === 'invoices')
+                    ->searchable()->sortable()->placeholder('Не связан')
+                    ->description(fn (CommercialDocument $record): ?string => $record->onec_invoice_guid
+                        ? app(InvoiceAccounting::class)->reconciliationStatus($record) : null)
+                    ->color(fn (CommercialDocument $record): string => match (true) {
+                        ! $record->onec_invoice_state => 'gray',
+                        $record->onec_invoice_state['deleted'] || ! $record->onec_invoice_state['matches'] => 'danger',
+                        $record->onec_invoice_state['posted'] => 'success',
+                        default => 'warning',
+                    }),
                 TextColumn::make('follow_up_stage')->label('Стадия')->badge()->placeholder('—')
+                    ->hidden(fn ($livewire): bool => $livewire->activeTab === 'invoices')
                     ->formatStateUsing(fn (?string $state): string => CommercialDocument::FOLLOW_UP_STAGES[$state] ?? (string) $state)
                     ->color(fn (?string $state): string => match ($state) {
                         'won' => 'success', 'lost' => 'danger', 'needs_revision' => 'warning',

@@ -27,6 +27,7 @@ class CheckoutInvoiceService
 
         $document = CommercialDocument::query()->create([
             'type' => 'invoice',
+            'source_order_id' => $order->id,
             'status' => 'draft',
             'crm_counterparty_id' => $crm['counterparty']->id,
             'crm_contact_id' => $crm['contact']?->id,

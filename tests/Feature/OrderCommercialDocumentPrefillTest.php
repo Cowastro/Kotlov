@@ -9,8 +9,8 @@ use App\Models\Order;
 use App\Models\Product;
 use App\Models\User;
 use App\Services\CommercialDocuments\CommercialDocumentReadiness;
-use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Database\Schema\Blueprint;
+use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Schema;
 use Tests\TestCase;
 
@@ -72,6 +72,7 @@ class OrderCommercialDocumentPrefillTest extends TestCase
         $document = CommercialDocument::query()->sole();
         $this->assertSame('/admin/commercial-documents/'.$document->id.'/edit', parse_url($response->getTargetUrl(), PHP_URL_PATH));
         $this->assertSame('invoice', $document->type);
+        $this->assertSame($order->id, $document->source_order_id);
         $this->assertSame('ООО «Клиент»', $document->client_company);
         $this->assertSame('ORD-TEST-DOC', str($document->notes)->after('заказа ')->before('.')->toString());
         $this->assertSame('Название на момент заказа', $document->items->first()->name);

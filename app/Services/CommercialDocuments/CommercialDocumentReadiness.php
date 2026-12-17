@@ -53,9 +53,11 @@ class CommercialDocumentReadiness
             && $document->order->items()->whereNull('fulfillment_confirmed_at')->exists()) {
             $issues[] = 'менеджер не подтвердил наличие и способ исполнения всех позиций заказа';
         }
+        $quantityField = $document->calculation_method === InvoiceCalculator::METHOD ? 'accounting_quantity' : 'quantity';
+        $priceField = $document->calculation_method === InvoiceCalculator::METHOD ? 'net_unit_price' : 'unit_price';
         if ($document->items()->where(fn ($query) => $query
-            ->where('quantity', '<=', 0)
-            ->orWhere('unit_price', '<=', 0))->exists()) {
+            ->whereNull($quantityField)->orWhere($quantityField, '<=', 0)
+            ->orWhereNull($priceField)->orWhere($priceField, '<=', 0))->exists()) {
             $issues[] = 'есть позиции без количества или цены';
         }
         $document->loadMissing('items.product');

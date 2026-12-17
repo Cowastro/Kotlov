@@ -21,9 +21,12 @@ class OneCOrderProfile extends Model
 
     public const SUPPLIER_ORDER = 'supplier';
 
+    public const INVOICE = 'invoice';
+
     public const DOCUMENTS = [
         self::CUSTOMER_ORDER => 'Заказ клиента',
         self::SUPPLIER_ORDER => 'Заказ поставщику',
+        self::INVOICE => 'Счёт (заказ клиента)',
     ];
 
     public const CUSTOMER_MODES = [

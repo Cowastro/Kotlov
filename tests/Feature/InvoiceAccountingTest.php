@@ -1,0 +1,439 @@
+<?php
+
+namespace Tests\Feature;
+
+use App\Filament\Resources\CommercialDocuments\CommercialDocumentResource;
+use App\Filament\Resources\CommercialDocuments\Pages\ViewCommercialDocument;
+use App\Models\CommercialDocument;
+use App\Models\IntegrationProduct;
+use App\Models\IntegrationSource;
+use App\Models\OneCItem;
+use App\Models\OneCOrderProfile;
+use App\Models\OneCReference;
+use App\Models\Order;
+use App\Models\User;
+use App\Services\CommercialDocuments\CommercialDocumentPdf;
+use App\Services\CommercialDocuments\CommercialDocumentReadiness;
+use App\Services\CommercialDocuments\InvoiceAccounting;
+use App\Services\CommercialDocuments\InvoiceCalculator;
+use App\Services\Integrations\OneCBridge\DocumentStatusTaskHandler;
+use App\Services\Integrations\OneCBridge\ODataReadTaskHandler;
+use App\Services\Integrations\OneCBridge\OneCAgentTasks;
+use App\Services\Integrations\OneCBridge\OneCInvoiceExport;
+use App\Services\Integrations\OneCBridge\OneCInvoiceSync;
+use App\Services\Integrations\OneCBridge\OneCOrderExport;
+use App\Services\Integrations\OneCBridge\OneCOrderProfiles;
+use DomainException;
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Storage;
+use Livewire\Livewire;
+use Tests\TestCase;
+
+class InvoiceAccountingTest extends TestCase
+{
+    use RefreshDatabase;
+
+    private function invoice(): CommercialDocument
+    {
+        $invoice = CommercialDocument::create(['type' => 'invoice', 'status' => 'draft', 'currency' => 'BYN', 'client_name' => 'Тестовый покупатель']);
+        foreach ([['Ниппель', 10, '13.60'], ['Кран', 4, '198.13'], ['Бак', 1, '1185.00'], ['Труба (6 шт.)', 6, '86.42']] as [$name, $qty, $price]) {
+            $invoice->items()->create(['name' => $name, 'unit' => 'шт', 'quantity' => $qty, 'unit_price' => $price, 'vat_rate' => 20, 'discount_percent' => 0]);
+        }
+
+        return $invoice->fresh('items');
+    }
+
+    private function calculate(CommercialDocument $invoice, User $user): CommercialDocument
+    {
+        $rows = app(InvoiceAccounting::class)->defaults($invoice);
+        $rows[3]['accounting_quantity'] = '0.176';
+        $rows[3]['accounting_unit'] = 'т';
+        $rows[3]['net_unit_price'] = '2456.02';
+
+        return app(InvoiceAccounting::class)->save($invoice, $rows, $user);
+    }
+
+    public function test_excel_reference_and_legacy_pdf_difference_are_reproduced_exactly(): void
+    {
+        $invoice = $this->invoice();
+        $this->assertSame('2632.04', $invoice->total);
+        $user = User::factory()->create(['role' => 'admin']);
+        $calculated = $this->calculate($invoice, $user);
+        $this->assertSame('2193.50', $calculated->net_total);
+        $this->assertSame('438.70', $calculated->vat_total);
+        $this->assertSame('2632.20', $calculated->total);
+        $this->assertSame(['135.96', '792.53', '1185.00', '518.71'], $calculated->items->pluck('line_total')->all());
+        $this->assertSame(['22.66', '132.09', '197.50', '86.45'], $calculated->items->pluck('vat_amount')->all());
+        $this->assertSame('6.000', $calculated->items[3]->quantity);
+        $this->assertSame('0.176', $calculated->items[3]->accounting_quantity);
+        $this->assertSame('шт', $calculated->items[3]->unit);
+        $calculated->recalculate();
+        $this->assertSame('2632.20', $calculated->fresh()->total);
+        $this->assertNotEmpty(app(CommercialDocumentPdf::class)->render($calculated));
+        $html = $this->pdfHtml($calculated);
+        foreach (['2 632,20', '438,70', '432,26', '86,45', '2 456,02', '0,176', 'Цена без НДС'] as $value) {
+            $this->assertStringContainsString($value, $html);
+        }
+    }
+
+    public function test_decimal_rounding_line_vat_discount_and_mixed_rates(): void
+    {
+        $calculator = app(InvoiceCalculator::class);
+        $half = $calculator->line('0.005', '1.00', '20');
+        $this->assertSame('0.01', $half['net_total']);
+        $discount = $calculator->line('3', '10.05', '20', '10');
+        $this->assertSame('27.14', $discount['net_total']);
+        $this->assertSame('5.43', $discount['vat_amount']);
+        $lines = [$calculator->line(1, '0.03', 20), $calculator->line(1, '0.03', 20), $calculator->line(1, '10.00', 0)];
+        $this->assertSame('0.02', $calculator->totals($lines)['vat_total']);
+        $this->assertSame('10.08', $calculator->totals($lines)['total']);
+    }
+
+    public function test_invoice_readiness_uses_reviewed_net_price_for_a_free_line(): void
+    {
+        $user = User::factory()->create(['role' => 'admin']);
+        $invoice = CommercialDocument::create(['type' => 'invoice', 'status' => 'draft', 'currency' => 'BYN']);
+        $invoice->items()->create(['name' => 'Свободная строка', 'unit' => 'шт', 'quantity' => 1, 'unit_price' => 0, 'vat_rate' => 20, 'discount_percent' => 0]);
+        $rows = app(InvoiceAccounting::class)->defaults($invoice);
+        $rows[0]['net_unit_price'] = '10.00';
+        $invoice = app(InvoiceAccounting::class)->save($invoice, $rows, $user);
+        $issues = app(CommercialDocumentReadiness::class)->issues($invoice);
+        $this->assertNotContains('есть позиции без количества или цены', $issues);
+        $this->assertSame('12.00', $invoice->total);
+    }
+
+    public function test_sent_history_cannot_be_recalculated_and_old_quotes_stay_gross(): void
+    {
+        $invoice = $this->invoice();
+        $invoice->update(['status' => 'sent', 'sent_at' => now()]);
+        $this->assertFalse(app(InvoiceAccounting::class)->editable($invoice));
+        try {
+            $this->calculate($invoice, User::factory()->create());
+            $this->fail('A sent invoice must stay unchanged.');
+        } catch (DomainException) {
+            $this->assertNull($invoice->fresh()->calculation_method);
+            $this->assertSame('2632.04', $invoice->fresh()->total);
+        }
+    }
+
+    public function test_missing_duplicate_rows_and_global_adjustments_are_rejected_atomically(): void
+    {
+        $invoice = $this->invoice();
+        $user = User::factory()->create();
+        $rows = app(InvoiceAccounting::class)->defaults($invoice);
+        foreach ([array_slice($rows, 0, 3), [$rows[0], $rows[0], $rows[2], $rows[3]]] as $invalid) {
+            try {
+                app(InvoiceAccounting::class)->save($invoice, $invalid, $user);
+                $this->fail('Invalid invoice composition.');
+            } catch (DomainException) {
+                $this->assertNull($invoice->fresh()->calculation_method);
+            }
+        }
+        $invoice->update(['discount_total' => 1]);
+        $this->expectException(DomainException::class);
+        app(InvoiceAccounting::class)->save($invoice, $rows, $user);
+    }
+
+    private function profile(): OneCOrderProfile
+    {
+        OneCReference::firstOrCreate(['kind' => 'currency', 'ref_key' => '00000000-0000-4000-8000-000000000006'], ['description' => 'BYN', 'code' => '933']);
+        $keys = [];
+        foreach (['Организация', 'Партнер', 'Контрагент', 'Склад', 'Соглашение', 'Валюта'] as $i => $name) {
+            $keys[$name.'_Key'] = sprintf('00000000-0000-4000-8000-%012d', $i + 1);
+        }
+
+        return OneCOrderProfile::create(['name' => 'Тестовая схема', 'document' => 'invoice', 'customer_mode' => 'retail', 'is_active' => true,
+            'header' => [...$keys, 'ЦенаВключаетНДС' => true, 'Статус' => 'КОбеспечению'],
+            'row_defaults' => ['СтавкаНДС_Key' => '00000000-0000-4000-8000-000000000030'],
+            'meta' => ['invoice_seller_unp' => (string) config('legal.commercial_documents.unp'), 'keys' => [...array_keys($keys), 'НомерПоДаннымКлиента', 'ЦенаВключаетНДС', 'Статус', 'Автор', 'Автор_Type', 'ЭтоЗаказКакСчет', 'СпособДоставки'],
+                'row_keys' => ['Упаковка_Key', 'ПроцентРучнойСкидки', 'СуммаРучнойСкидки']],
+        ]);
+    }
+
+    private function mappings(CommercialDocument $invoice, User $user): void
+    {
+        OneCReference::create(['kind' => 'user', 'ref_key' => $user->onec_user_key, 'description' => $user->name]);
+        OneCReference::create(['kind' => 'vat_rate', 'ref_key' => '00000000-0000-4000-8000-000000000030', 'description' => '20%']);
+        $source = IntegrationSource::updateOrCreate(['code' => 'onec'], ['name' => '1C']);
+        foreach ($invoice->items as $i => $item) {
+            $key = sprintf('00000000-0000-4000-8000-%012d', 100 + $i);
+            $unitKey = sprintf('00000000-0000-4000-8000-%012d', 200 + $i);
+            OneCReference::create(['kind' => 'unit', 'ref_key' => $unitKey, 'description' => $item->accounting_unit]);
+            OneCItem::create(['ref_key' => $key, 'description' => $item->name, 'unit_key' => $unitKey]);
+            $mapping = IntegrationProduct::create(['integration_source_id' => $source->id, 'external_id' => $key, 'name' => $item->name]);
+            $item->forceFill(['onec_integration_product_id' => $mapping->id])->saveQuietly();
+        }
+    }
+
+    public function test_export_uses_exact_invoice_prices_units_and_totals_with_one_frozen_task(): void
+    {
+        $user = User::factory()->create(['role' => 'admin', 'onec_user_key' => '00000000-0000-4000-8000-000000000099']);
+        $invoice = $this->calculate($this->invoice(), $user);
+        $this->mappings($invoice, $user);
+        $profile = $this->profile();
+        $export = app(OneCInvoiceExport::class);
+        $preview = $export->preview($invoice->fresh('items'), $profile->id, $user);
+        $body = $preview['body'];
+        $this->assertFalse($body['ЦенаВключаетНДС']);
+        $this->assertFalse($body['Posted']);
+        $this->assertTrue($body['ЭтоЗаказКакСчет']);
+        $this->assertSame(2632.20, $body['СуммаДокумента']);
+        $this->assertSame(0.176, $body['Товары'][3]['Количество']);
+        $this->assertSame(2456.02, $body['Товары'][3]['Цена']);
+        $this->assertSame(432.26, $body['Товары'][3]['Сумма']);
+        $this->assertSame(86.45, $body['Товары'][3]['СуммаНДС']);
+        $this->assertSame(518.71, $body['Товары'][3]['СуммаСНДС']);
+        $this->assertSame($user->onec_user_key, $body['Автор']);
+        $task = $export->enqueue($invoice, $profile->id, $user);
+        $this->assertSame('onec_order', $task->type);
+        $this->assertFalse(data_get($task->payload, 'live_supply', false));
+        $this->assertFalse(app(InvoiceAccounting::class)->editable($invoice));
+        $claimed = app(OneCAgentTasks::class)->claimNext(['onec_order'], 21);
+        $this->assertSame($task->id, $claimed->id);
+        $wire = app(OneCAgentTasks::class)->handler($task->type)->lines($claimed);
+        $this->assertStringContainsString('find|', implode("\n", $wire));
+        app(OneCAgentTasks::class)->finish($claimed, ['ok' => true, 'data' => [
+            'document_key' => '00000000-0000-4000-8000-000000000999', 'document_number' => 'TEST-2503',
+        ]]);
+        $this->assertSame('TEST-2503', $invoice->fresh()->onec_invoice_number);
+        $this->expectException(DomainException::class);
+        $export->enqueue($invoice->fresh(), $profile->id, $user);
+    }
+
+    public function test_export_rejects_unconfirmed_units_instead_of_guessing_conversion(): void
+    {
+        $user = User::factory()->create(['role' => 'admin', 'onec_user_key' => '00000000-0000-4000-8000-000000000099']);
+        $invoice = $this->calculate($this->invoice(), $user);
+        $this->mappings($invoice, $user);
+        $invoice->items[3]->forceFill(['accounting_unit' => 'шт'])->saveQuietly();
+        $this->expectExceptionMessage('не подтверждена');
+        app(OneCInvoiceExport::class)->preview($invoice->fresh('items'), $this->profile()->id, $user);
+    }
+
+    public function test_manager_can_review_and_save_accounting_from_invoice_page(): void
+    {
+        $user = User::factory()->create(['role' => 'admin', 'is_active' => true]);
+        $this->actingAs($user);
+        $invoice = $this->invoice();
+        Livewire::test(ViewCommercialDocument::class, ['record' => $invoice->id])
+            ->assertActionVisible('invoice_accounting')
+            ->mountAction('invoice_accounting')->assertActionMounted('invoice_accounting')
+            ->callMountedAction(['rows' => app(InvoiceAccounting::class)->defaults($invoice)])
+            ->assertHasNoActionErrors();
+        $this->assertSame(InvoiceCalculator::METHOD, $invoice->fresh()->calculation_method);
+        $this->assertFalse(CommercialDocumentResource::canEdit($invoice->fresh()));
+    }
+
+    public function test_failed_export_retries_the_frozen_body_and_cannot_be_recalculated(): void
+    {
+        $user = User::factory()->create(['role' => 'admin', 'onec_user_key' => '00000000-0000-4000-8000-000000000099']);
+        $invoice = $this->calculate($this->invoice(), $user);
+        $this->mappings($invoice, $user);
+        $profile = $this->profile();
+        $task = app(OneCInvoiceExport::class)->enqueue($invoice, $profile->id, $user);
+        $tasks = app(OneCAgentTasks::class);
+        // MySQL JSON normalizes object order and numeric representation on the first write.
+        $frozenBody = $task->fresh()->payload['body'];
+        $claimed = $tasks->claimNext(['onec_order'], 21);
+        $tasks->finish($claimed, ['ok' => false, 'error' => 'Ошибка тестового соединения']);
+        $this->assertFalse(app(InvoiceAccounting::class)->editable($invoice));
+        $tasks->retry($task->fresh());
+        $this->assertSame($frozenBody, $task->fresh()->payload['body']);
+        $this->expectException(DomainException::class);
+        app(OneCInvoiceExport::class)->enqueue($invoice, $profile->id, $user);
+    }
+
+    public function test_manager_can_open_export_preview_and_explicitly_queue_invoice(): void
+    {
+        $user = User::factory()->create(['role' => 'admin', 'is_active' => true, 'onec_user_key' => '00000000-0000-4000-8000-000000000099']);
+        $this->actingAs($user);
+        $invoice = $this->calculate($this->invoice(), $user);
+        $this->mappings($invoice, $user);
+        $profile = $this->profile();
+        Livewire::test(ViewCommercialDocument::class, ['record' => $invoice->id])
+            ->assertActionVisible('invoice_export')->mountAction('invoice_export')
+            ->fillForm(['profile_id' => $profile->id])
+            ->callMountedAction(['profile_id' => $profile->id])->assertHasNoActionErrors();
+        $this->assertDatabaseCount('onec_agent_tasks', 1);
+    }
+
+    public function test_bridge_reads_back_posting_and_detects_price_changes_without_rewriting_invoice(): void
+    {
+        Storage::fake('local');
+        $user = User::factory()->create(['role' => 'admin', 'onec_user_key' => '00000000-0000-4000-8000-000000000099']);
+        $invoice = $this->calculate($this->invoice(), $user);
+        $this->mappings($invoice, $user);
+        $profile = $this->profile();
+        $task = app(OneCInvoiceExport::class)->enqueue($invoice, $profile->id, $user);
+        $tasks = app(OneCAgentTasks::class);
+        $claimed = $tasks->claimNext(['onec_order'], 21);
+        $guid = '00000000-0000-4000-8000-000000000999';
+        $tasks->finish($claimed, ['ok' => true, 'data' => ['document_key' => $guid, 'document_number' => 'TEST-2503']]);
+        $check = $tasks->claimNext(['doc_status'], 21);
+        $this->assertNotNull($check);
+        $row = [...$task->payload['body'], 'Ref_Key' => $guid, 'Number' => 'TEST-2503', 'Posted' => true, 'DeletionMark' => false];
+        $raw = json_encode(['value' => [$row]], JSON_UNESCAPED_UNICODE);
+        Storage::disk('local')->put(ODataReadTaskHandler::file($check, 'invoices_1'), $raw);
+        $check->forceFill(['payload' => [...$check->payload, 'parts' => ['invoices_1' => ['code' => 200, 'bytes' => strlen($raw)]]]])->save();
+        $tasks->finish($check, ['ok' => true]);
+        $this->assertTrue($invoice->fresh()->onec_invoice_state['matches']);
+        $this->assertTrue($invoice->fresh()->onec_invoice_state['posted']);
+        $periodic = app(DocumentStatusTaskHandler::class)->enqueueCheck(null);
+        $this->assertArrayHasKey('invoices_1', $periodic->payload['queries']);
+        $row['Товары'][0]['Цена'] = 999;
+        app(OneCInvoiceSync::class)->apply($row, now()->addMinute());
+        $this->assertFalse($invoice->fresh()->onec_invoice_state['matches']);
+        $this->assertSame('2632.20', $invoice->fresh()->total);
+        $this->assertStringContainsString('расхождение с 1С', app(InvoiceAccounting::class)->exportStatus($invoice->fresh()));
+        app(OneCInvoiceSync::class)->apply([...$row, 'Posted' => false], now()->subMinute());
+        $this->assertTrue($invoice->fresh()->onec_invoice_state['posted']);
+    }
+
+    public function test_invoice_scheme_is_isolated_from_regular_orders_and_wrong_seller_is_rejected(): void
+    {
+        $profile = $this->profile();
+        $this->assertNull(app(OneCOrderProfiles::class)->forOrder(false));
+        $user = User::factory()->create(['role' => 'admin']);
+        $invoice = $this->calculate($this->invoice(), $user);
+        $profile->update(['meta' => [...$profile->meta, 'invoice_seller_unp' => '999999999']]);
+        $this->expectExceptionMessage('УНП продавца');
+        app(OneCInvoiceExport::class)->preview($invoice, $profile->id, $user);
+    }
+
+    public function test_company_buyer_is_resolved_by_tax_id_and_contract_is_explicit_when_ambiguous(): void
+    {
+        $user = User::factory()->create(['role' => 'admin', 'onec_user_key' => '00000000-0000-4000-8000-000000000099']);
+        $invoice = $this->calculate($this->invoice(), $user);
+        $invoice->update(['client_unp' => '123456789', 'client_company' => 'Тестовая компания', 'delivery_to_client' => true]);
+        $this->mappings($invoice, $user);
+        $profile = $this->profile();
+        $profile->update(['customer_mode' => 'company']);
+        $buyer = '00000000-0000-4000-8000-000000000701';
+        $partner = '00000000-0000-4000-8000-000000000702';
+        OneCReference::create(['kind' => 'counterparty', 'ref_key' => $buyer, 'owner_key' => $partner, 'inn' => '123456789', 'description' => 'Компания']);
+        foreach ([703, 704] as $n) {
+            OneCReference::create(['kind' => 'contract', 'ref_key' => sprintf('00000000-0000-4000-8000-%012d', $n), 'description' => 'Договор '.$n,
+                'data' => ['Контрагент_Key' => $buyer, 'Организация_Key' => $profile->header['Организация_Key']]]);
+        }
+        $export = app(OneCInvoiceExport::class);
+        try {
+            $export->preview($invoice->fresh(), $profile->id, $user);
+            $this->fail('Two contracts must not silently pick the first.');
+        } catch (DomainException $exception) {
+            $this->assertStringContainsString('несколько договоров', $exception->getMessage());
+        }
+        $contract = '00000000-0000-4000-8000-000000000704';
+        $preview = $export->preview($invoice->fresh(), $profile->id, $user, $contract);
+        $this->assertSame($buyer, $preview['body']['Контрагент_Key']);
+        $this->assertSame($partner, $preview['body']['Партнер_Key']);
+        $this->assertSame($contract, $preview['body']['Договор_Key']);
+        $this->assertSame('ДоКлиента', $preview['body']['СпособДоставки']);
+        $this->expectExceptionMessage('не относится');
+        $export->preview($invoice->fresh(), $profile->id, $user, '00000000-0000-4000-8000-000000000705');
+    }
+
+    public function test_invoice_and_linked_order_cannot_both_be_exported(): void
+    {
+        $user = User::factory()->create(['role' => 'admin', 'onec_user_key' => '00000000-0000-4000-8000-000000000099']);
+        $invoice = $this->calculate($this->invoice(), $user);
+        $this->mappings($invoice, $user);
+        $profile = $this->profile();
+        $order = Order::create(['commercial_document_id' => $invoice->id, 'number' => 'TEST-DUP', 'status' => 'new',
+            'customer_name' => 'Тест', 'customer_phone' => '+375290000000', 'subtotal' => 2632.20, 'total' => 2632.20]);
+        $invoice->update(['source_order_id' => $order->id]);
+        $order->update(['commercial_document_id' => null]);
+        app(OneCInvoiceExport::class)->enqueue($invoice, $profile->id, $user);
+        $problems = app(OneCOrderExport::class)->problems($order, $profile, []);
+        $this->assertNotEmpty(array_filter($problems, fn ($problem) => str_contains($problem, 'Второй заказ не создаётся')));
+    }
+
+    private function pdfHtml(CommercialDocument $invoice): string
+    {
+        return view('pdf.commercial-document', ['document' => $invoice, 'seller' => config('legal.commercial_documents'),
+            'logo' => null, 'amountWords' => 'тестовый расчёт', 'productCards' => [], 'portalUrl' => null, 'portalQr' => null])->render();
+    }
+
+    public function test_existing_posted_order_links_once_with_exact_lines_and_no_export(): void
+    {
+        $invoice = $this->invoice();
+        $invoice->update(['client_unp' => '123456789', 'seller_snapshot' => ['unp' => '987654321']]);
+        $actor = User::factory()->create(['role' => 'admin', 'is_active' => true]);
+        $source = IntegrationSource::updateOrCreate(['code' => 'onec'], ['name' => '1C']);
+        $ref = fn ($key) => ['Ref_Key' => $key, 'DeletionMark' => false];
+        $order = $ref('00000000-0000-4000-8000-000000002503') + [
+            'Number' => '00УТ-002503', 'Date' => today()->toDateString(), 'Posted' => true, 'DataVersion' => 'v1',
+            'СуммаДокумента' => 2632.20, 'ЦенаВключаетНДС' => false,
+            'Контрагент_Key' => 'buyer', 'Организация_Key' => 'seller', 'Валюта_Key' => 'currency',
+        ];
+        $data = [
+            'buyer' => [$ref('buyer') + ['ИНН' => '123456789']], 'seller' => [$ref('seller') + ['ИНН' => '987654321 ']],
+            'currency' => [$ref('currency') + ['Description' => 'BYN']], 'vat' => [$ref('vat') + ['Description' => '20%']],
+        ];
+        foreach ([
+            [1, 'Кран', 4, 165.11, 660.44, 132.09, 792.53],
+            [2, 'WESTER WRV 300', 1, 987.5, 987.5, 197.5, 1185],
+            [0, 'Ниппель', 10, 11.33, 113.30, 22.66, 135.96],
+            [3, 'Труба', 0.176, 2456, 432.26, 86.45, 518.71],
+        ] as [$i, $name, $qty, $price, $net, $vat, $gross]) {
+            $key = (string) \Illuminate\Support\Str::uuid();
+            $data['item_ids'][] = $invoice->items[$i]->id;
+            $data['goods'][] = $ref($key) + ['Description' => $name, 'ЕдиницаИзмерения_Key' => 'unit',
+                'ЕдиницаИзмерения' => $ref('unit') + ['Description' => $i === 3 ? 'т' : 'шт']];
+            IntegrationProduct::create(['integration_source_id' => $source->id, 'external_id' => $key, 'name' => $name]);
+            $order['Товары'][] = ['Номенклатура_Key' => $key, 'Количество' => $qty, 'Цена' => $price, 'Сумма' => $net,
+                'СуммаНДС' => $vat, 'СуммаСНДС' => $gross, 'СтавкаНДС_Key' => 'vat', 'Отменено' => false,
+                'Упаковка_Key' => '00000000-0000-0000-0000-000000000000', 'Характеристика_Key' => '00000000-0000-0000-0000-000000000000'];
+        }
+        $data['orders'] = [$order];
+        $service = app(\App\Services\Integrations\OneCBridge\ExistingInvoice::class);
+        $number = $order['Number'];
+        $token = $service->prepare($invoice, $number, $data)['token'];
+        foreach (['buyer', 'amount', 'duplicate', 'mapping'] as $case) {
+            $invalid = $data;
+            match ($case) {
+                'buyer' => $invalid['buyer'][0]['ИНН'] = '000000000',
+                'amount' => $invalid['orders'][0]['Товары'][0]['СуммаНДС'] = 132.08,
+                'duplicate' => $invalid['orders'][] = $order,
+                'mapping' => $invalid['item_ids'][1] = $invalid['item_ids'][0],
+            };
+            try {
+                $service->prepare($invoice, $number, $invalid);
+                $this->fail($case);
+            } catch (DomainException) {
+                $this->assertNull($invoice->refresh()->onec_invoice_guid);
+            }
+        }
+        $invoice->refresh();
+        $this->assertSame($token, $service->prepare($invoice, $number, $data)['token']);
+        $changed = $data;
+        $changed['orders'][0]['DataVersion'] = 'v2';
+        try {
+            $service->link($invoice, $number, $changed, $token, $actor);
+            $this->fail('Stale preview accepted');
+        } catch (DomainException $e) {
+            $this->assertStringContainsString('изменились', $e->getMessage());
+        }
+        $this->assertSame('2632.04', $invoice->refresh()->total);
+        $linked = $service->link($invoice, $number, $data, $token, $actor);
+        $this->assertTrue($linked->onec_invoice_state['matches']);
+        $this->assertSame('2632.20', $linked->total);
+        $this->assertSame('438.70', $linked->vat_total);
+        $this->assertSame('WESTER WRV 300', $linked->items->find($data['item_ids'][1])->name);
+        $this->assertSame('0.176', $linked->items->find($data['item_ids'][3])->accounting_quantity);
+        $this->assertStringContainsString('2 456,00', $this->pdfHtml($linked));
+        $this->assertStringContainsString('WESTER', $this->pdfHtml($linked));
+        $other = $this->invoice();
+        Livewire::actingAs($actor)->test(\App\Filament\Resources\CommercialDocuments\Pages\ListCommercialDocuments::class)
+            ->set('activeTab', 'invoices')
+            ->assertSee('Заказ 1С')->assertSee('Не связан')->assertSee('00УТ-002503')
+            ->assertSee('проведён · суммы совпадают')
+            ->searchTable('2503')->assertCanSeeTableRecords([$linked])->assertCanNotSeeTableRecords([$other]);
+        $order['Товары'][3]['Цена'] = 2456.02;
+        app(OneCInvoiceSync::class)->apply($order, now()->addMinute());
+        $this->assertFalse($linked->refresh()->onec_invoice_state['matches']);
+        $this->assertSame('2632.20', $linked->total);
+        $this->assertDatabaseCount('onec_agent_tasks', 0);
+        $this->expectException(DomainException::class);
+        $service->link($invoice, $number, $data, $token, $actor);
+    }
+}

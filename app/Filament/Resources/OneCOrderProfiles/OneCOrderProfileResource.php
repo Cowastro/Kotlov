@@ -77,6 +77,9 @@ class OneCOrderProfileResource extends Resource
         return $schema->components([
             Section::make('Схема')->columns(2)->schema([
                 TextInput::make('name')->label('Название')->required()->maxLength(120),
+                TextInput::make('meta.invoice_seller_unp')->label('УНП продавца в счёте')->maxLength(32)
+                    ->visible(fn (?OneCOrderProfile $record): bool => $record?->document === OneCOrderProfile::INVOICE)
+                    ->helperText('Должен совпадать с УНП продавца в печатной форме счёта. Организация берётся из образца 1С.'),
                 Select::make('customer_mode')->label('Покупатель')->options(OneCOrderProfile::CUSTOMER_MODES)->required(),
                 Toggle::make('is_default')->label('По умолчанию для заказов сайта'),
                 CheckboxList::make('meta.delivery_types')->label('Сама для доставки')->options(Order::DELIVERY_TYPES)->columns(2)->columnSpanFull()
