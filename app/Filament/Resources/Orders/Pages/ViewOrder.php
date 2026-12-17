@@ -275,6 +275,14 @@ class ViewOrder extends ViewRecord
         }
     }
 
+    #[\Livewire\Attributes\Computed]
+    public function supplierDocuments(): \Illuminate\Support\Collection
+    {
+        return \App\Models\OneCSupplierOrder::query()
+            ->where('order_id', $this->getRecord()->getKey())
+            ->get()->keyBy('supplier_id');
+    }
+
     public function refreshSupplierOrderStatus(): void
     {
         $this->reloadRecord();

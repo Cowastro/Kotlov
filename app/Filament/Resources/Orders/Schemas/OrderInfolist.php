@@ -355,7 +355,7 @@ class OrderInfolist
                                                             ? null
                                                             : ($route === 'own_stock' ? self::assignmentPrice($record, $route) : $defaults['purchase_price']),
                                                         'availability_status' => $moscowSupplierId ? 'clarifying' : $defaults['availability_status'],
-                                                        'request_reserve_now' => ! ($arguments['fromNextStep'] ?? false),
+                                                        'request_reserve_now' => ! ($arguments['fromNextStep'] ?? false) && $defaults['availability_status'] !== 'ordered',
                                                         'reservation_quantity' => $record->quantity,
                                                         'reservation_recipient' => $supplier?->contactEmailAddresses()[0] ?? null,
                                                         'note' => null,
@@ -406,6 +406,15 @@ class OrderInfolist
                                                         ->helperText('Можно выбрать любого активного поставщика, даже если товар первоначально был подобран у другого.'),
                                                     Select::make('availability_status')
                                                         ->label('Решение по наличию')
+                                                        ->live()
+                                                        ->afterStateUpdated(function (Set $set, $state): void {
+                                                            if ($state === 'ordered') {
+                                                                $set('request_reserve_now', false);
+                                                            }
+                                                        })
+                                                        ->helperText(fn (Get $get): ?string => $get('availability_status') === 'ordered'
+                                                            ? 'Статус сохранится без письма и резерва. Заказ поставщику в 1С оформляется отдельно.'
+                                                            : null)
                                                         ->options(OrderItem::FULFILLMENT_AVAILABILITY_STATUSES)
                                                         ->required(),
                                                     TextInput::make('purchase_price')
@@ -417,24 +426,24 @@ class OrderInfolist
                                                     Checkbox::make('request_reserve_now')
                                                         ->label('Сразу отправить поставщику запрос наличия и резерва')
                                                         ->helperText('Письмо уйдёт с order@kotlov.by, а заявка и переписка сохранятся в заказе.')
-                                                        ->visible(fn (Get $get): bool => in_array($get('fulfillment_route'), ['supplier_purchase', 'direct_supplier'], true))
+                                                        ->visible(fn (Get $get): bool => $get('availability_status') !== 'ordered' && in_array($get('fulfillment_route'), ['supplier_purchase', 'direct_supplier'], true))
                                                         ->live(),
                                                     TextInput::make('reservation_quantity')
                                                         ->label('Количество для закупки / резерва')
                                                         ->numeric()
                                                         ->integer()
                                                         ->minValue(1)
-                                                        ->required(fn (Get $get): bool => (bool) $get('request_reserve_now')
+                                                        ->required(fn (Get $get): bool => $get('availability_status') !== 'ordered' && (bool) $get('request_reserve_now')
                                                             && in_array($get('fulfillment_route'), ['supplier_purchase', 'direct_supplier'], true))
-                                                        ->visible(fn (Get $get): bool => (bool) $get('request_reserve_now')
+                                                        ->visible(fn (Get $get): bool => $get('availability_status') !== 'ordered' && (bool) $get('request_reserve_now')
                                                             && in_array($get('fulfillment_route'), ['supplier_purchase', 'direct_supplier'], true))
                                                         ->helperText(fn (OrderItem $record): string => 'В заказе клиента '.$record->quantity.' шт. Можно запросить больше для пополнения склада.'),
                                                     TextInput::make('reservation_recipient')
                                                         ->label('Email поставщика')
                                                         ->email()
-                                                        ->required(fn (Get $get): bool => (bool) $get('request_reserve_now')
+                                                        ->required(fn (Get $get): bool => $get('availability_status') !== 'ordered' && (bool) $get('request_reserve_now')
                                                             && in_array($get('fulfillment_route'), ['supplier_purchase', 'direct_supplier'], true))
-                                                        ->visible(fn (Get $get): bool => (bool) $get('request_reserve_now')
+                                                        ->visible(fn (Get $get): bool => $get('availability_status') !== 'ordered' && (bool) $get('request_reserve_now')
                                                             && in_array($get('fulfillment_route'), ['supplier_purchase', 'direct_supplier'], true)),
                                                     Textarea::make('note')
                                                         ->label('Комментарий менеджера')
@@ -445,7 +454,7 @@ class OrderInfolist
                                                     $supplier = filled($data['supplier_id'] ?? null)
                                                         ? Supplier::query()->with('crmCounterparty.contactPoints')->findOrFail($data['supplier_id'])
                                                         : null;
-                                                    $sendReserve = (bool) ($data['request_reserve_now'] ?? false)
+                                                    $sendReserve = $data['availability_status'] !== 'ordered' && (bool) ($data['request_reserve_now'] ?? false)
                                                         && in_array($data['fulfillment_route'], ['supplier_purchase', 'direct_supplier'], true);
 
                                                     if ($sendReserve) {
@@ -528,7 +537,7 @@ class OrderInfolist
 
                                                     Notification::make()
                                                         ->success()
-                                                        ->title($sendReserve ? 'Поставщик подтверждён, запрос резерва отправлен' : 'Поставщик и наличие подтверждены')
+                                                        ->title($sendReserve ? 'Поставщик подтверждён, запрос резерва отправлен' : 'Решение по наличию сохранено')
                                                         ->body(($supplier?->name ?: 'Наш склад').' · '.OrderItem::FULFILLMENT_AVAILABILITY_STATUSES[$data['availability_status']])
                                                         ->send();
                                                 }),
@@ -547,8 +556,21 @@ class OrderInfolist
                                         ->label('Наличие')
                                         ->columnSpan(2)
                                         ->state(fn (OrderItem $record): string => app(OrderItemAvailabilityDisplay::class)->label($record))
-                                        ->helperText(function (OrderItem $record): HtmlString {
+                                        ->helperText(function (OrderItem $record, $livewire): HtmlString {
                                             $display = app(OrderItemAvailabilityDisplay::class);
+                                            if ($display->ordered($record)) {
+                                                $order = $livewire->getRecord();
+                                                $supplierId = (int) $record->fulfillment_supplier_id;
+
+                                                return new HtmlString(view('filament.resources.orders.ordered-supplier', [
+                                                    'details' => $display->details($record),
+                                                    'supplierId' => $supplierId,
+                                                    'document' => $livewire->supplierDocuments->get($supplierId),
+                                                    'canPrepare' => auth()->user()?->isManager() && app(OneCSupplierOrderExport::class)->canPrepare($order),
+                                                    'active' => ! $order->archived_at && in_array($order->status, ['new', 'checking', 'confirmed', 'processing'], true),
+                                                ])->render());
+                                            }
+
                                             $moscow = $display->moscowStockNote($record);
 
                                             return new HtmlString(($moscow ? '<strong>'.e($moscow).'</strong><br>' : '').e($display->details($record)));

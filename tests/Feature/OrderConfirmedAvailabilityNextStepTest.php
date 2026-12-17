@@ -62,6 +62,23 @@ class OrderConfirmedAvailabilityNextStepTest extends TestCase
             'fulfillment_availability_status' => $availability, 'fulfillment_confirmed_at' => now(), 'fulfillment_confirmed_by' => $this->actor->id]);
     }
 
+    public function test_ordered_supplier_decision_replaces_unknown_stock_without_requesting_a_reserve(): void
+    {
+        Livewire::test(ViewOrder::class, ['record' => $this->order->id])
+            ->callInfolistAction('items.0.supply_supplier', 'assignItemSupplier', [
+                'fulfillment_route' => 'supplier_purchase', 'supplier_id' => $this->supplier->id,
+                'availability_status' => 'ordered', 'purchase_price' => 38.25, 'request_reserve_now' => true,
+            ])->assertHasNoInfolistActionErrors()
+            ->assertSee('Заказано у поставщика')
+            ->assertSee('Ожидаем поступление')
+            ->assertDontSee('Наличие у поставщика требует уточнения');
+
+        $this->assertSame('ordered', $this->item->fresh()->fulfillment_availability_status);
+        $this->assertFalse($this->order->fresh()->availabilityConfirmedForAllItems());
+        $this->assertFalse($this->order->supplierOrderRequests()->exists());
+        Mail::assertNothingQueued();
+    }
+
     public function test_manual_row_confirmation_notifies_once_and_opens_catalog_as_next_step(): void
     {
         Livewire::test(ViewOrder::class, ['record' => $this->order->id])

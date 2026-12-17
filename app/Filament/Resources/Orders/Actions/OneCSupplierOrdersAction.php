@@ -39,15 +39,15 @@ class OneCSupplierOrdersAction
                 .'Поставщика и договор сайт находит в 1С по УНП, цены — входные цены позиций. Остальное — из схемы, сделанной по образцу заказа поставщику из 1С.'))
             ->modalWidth(Width::FiveExtraLarge)
             ->modalSubmitActionLabel('Отправить в 1С')
-            ->modalSubmitAction(fn (Order $record, Action $action) => self::pending($record) > 0 ? $action : false)
-            ->fillForm(fn (Order $record): array => self::defaults($record))
-            ->schema(fn (Order $record): array => self::schema($record))
-            ->action(function (Order $record, array $data): void {
+            ->modalSubmitAction(fn (Order $record, Action $action, array $arguments) => self::pending($record, $arguments) > 0 ? $action : false)
+            ->fillForm(fn (Order $record, array $arguments): array => self::defaults($record, $arguments))
+            ->schema(fn (Order $record, array $arguments): array => self::schema($record, $arguments))
+            ->action(function (Order $record, array $data, array $arguments): void {
                 $export = app(OneCSupplierOrderExport::class);
                 $sent = [];
                 $errors = [];
-                $singleSupplier = $export->pendingCount($record) === 1;
-                foreach ($export->groups($record) as $supplierId => $group) {
+                $singleSupplier = self::pending($record, $arguments) === 1;
+                foreach (self::groups($record, $arguments) as $supplierId => $group) {
                     $key = 's'.$supplierId;
                     if (OneCSupplierOrderExport::sent($group['record']) || (! $singleSupplier && ! ($data['send'][$key] ?? false))) {
                         continue;
@@ -75,9 +75,19 @@ class OneCSupplierOrdersAction
             });
     }
 
-    private static function pending(Order $order): int
+    private static function groups(Order $order, array $arguments): array
     {
-        return app(OneCSupplierOrderExport::class)->pendingCount($order);
+        $groups = app(OneCSupplierOrderExport::class)->groups($order);
+        if (! array_key_exists('supplierId', $arguments)) {
+            return $groups;
+        }
+
+        return array_intersect_key($groups, [(int) $arguments['supplierId'] => true]);
+    }
+
+    private static function pending(Order $order, array $arguments = []): int
+    {
+        return collect(self::groups($order, $arguments))->reject(fn (array $g): bool => OneCSupplierOrderExport::sent($g['record']))->count();
     }
 
     private static function label(Order $order): string
@@ -89,13 +99,13 @@ class OneCSupplierOrdersAction
     }
 
     /** @return array<string, mixed> */
-    private static function defaults(Order $order): array
+    private static function defaults(Order $order, array $arguments): array
     {
         $export = app(OneCSupplierOrderExport::class);
         $profileId = array_key_first($export->profiles());
         $org = $profileId ? strtolower((string) (OneCOrderProfile::query()->find($profileId)?->header['Организация_Key'] ?? '')) : null;
         $data = ['profile_id' => $profileId, 'prices_with_vat' => true, 'send' => [], 'counterparty' => [], 'contract' => []];
-        foreach ($export->groups($order) as $supplierId => $group) {
+        foreach (self::groups($order, $arguments) as $supplierId => $group) {
             $key = 's'.$supplierId;
             $data['send'][$key] = ! OneCSupplierOrderExport::sent($group['record']);
             $data['counterparty'][$key] = $group['counterparty']?->ref_key;
@@ -105,7 +115,7 @@ class OneCSupplierOrdersAction
         return $data;
     }
 
-    private static function schema(Order $order): array
+    private static function schema(Order $order, array $arguments): array
     {
         $export = app(OneCSupplierOrderExport::class);
         $refs = app(OneCReferences::class);
@@ -117,7 +127,7 @@ class OneCSupplierOrdersAction
             Toggle::make('prices_with_vat')->label('Входные цены позиций — с НДС')
                 ->helperText('Обычно цены поставщиков в Беларуси с НДС. Если выключить, НДС добавится к цене.'),
         ];
-        foreach ($export->groups($order) as $supplierId => $group) {
+        foreach (self::groups($order, $arguments) as $supplierId => $group) {
             $key = 's'.$supplierId;
             $sent = OneCSupplierOrderExport::sent($group['record']);
             $rows = collect($group['lines'])->map(fn (array $l): string => '<tr><td style="padding:3px 8px">'.e($l['name']).'</td><td style="padding:3px 8px">'
@@ -132,7 +142,7 @@ class OneCSupplierOrdersAction
                 '<table style="width:100%;font-size:13px"><tr style="color:#6b7280;text-align:left"><th style="padding:3px 8px">Позиция</th><th style="padding:3px 8px">Товар 1С</th>'
                 .'<th style="padding:3px 8px;text-align:right">Кол-во</th><th style="padding:3px 8px;text-align:right">Вход</th></tr>'.$rows.'</table>'.$state))];
             if (! $sent) {
-                if (self::pending($order) > 1) {
+                if (self::pending($order, $arguments) > 1) {
                     $children[] = Toggle::make('send.'.$key)->label('Отправить заказ этому поставщику');
                 }
                 $children[] = Select::make('counterparty.'.$key)->label('Поставщик в 1С (контрагент)')->searchable()

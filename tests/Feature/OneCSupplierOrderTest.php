@@ -104,6 +104,26 @@ class OneCSupplierOrderTest extends TestCase
         $order->refresh();
         $this->actingAs($admin);
 
+        $other = Supplier::create(['code' => 'second-supplier', 'name' => 'Второй поставщик', 'is_active' => true]);
+        $second = $item->replicate();
+        $second->fulfillment_supplier_id = $other->id;
+        $second->save();
+        $item->update(['fulfillment_availability_status' => 'ordered']);
+        $order->refresh();
+        $display = app(\App\Services\Orders\OrderItemAvailabilityDisplay::class);
+        $this->assertSame('Заказано у поставщика', $display->label($item));
+        $this->assertSame('info', $display->color($item));
+        $this->assertFalse($order->availabilityConfirmedForAllItems());
+        Livewire::test(ViewOrder::class, ['record' => $order->getRouteKey()])
+            ->assertSee('Заказано у поставщика')
+            ->assertSee('Заказ поставщику в 1С')
+            ->mountAction('onecSupplierOrders', ['supplierId' => $supplier->id])
+            ->assertActionDataSet(['send' => ['s'.$supplier->id => true]])
+            ->assertDontSee('Отправить заказ этому поставщику');
+        $second->delete();
+        $order->refresh();
+        $this->assertFalse(OneCSupplierOrder::where('order_id', $order->id)->exists());
+
         // The order shows what to do next in 1C, and the list finds it among «нужно заказать у поставщика».
         $journey = app(OneCOrderJourney::class);
         $this->assertSame('Поставщик-тест — создайте заказ поставщику в 1С.', $journey->next($order));
@@ -165,6 +185,7 @@ class OneCSupplierOrderTest extends TestCase
         $record = OneCSupplierOrder::query()->sole();
         $this->assertSame('00УТ-000700', $record->onec_order_number);
         $statusPage->call('refreshSupplierOrderStatus')
+            ->assertSee('Заказ поставщику в 1С 00УТ-000700')
             ->assertSee('Поставщик-тест · Заказ отправлен в 1С · 00УТ-000700 · ожидает проведения')
             ->assertDontSeeHtml('wire:poll.15s.visible="refreshSupplierOrderStatus"');
         $this->assertStringContainsString('проведите заказ поставщику', $workflow->blocker($order->fresh()));
