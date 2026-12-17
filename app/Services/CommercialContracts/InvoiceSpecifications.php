@@ -81,6 +81,7 @@ final class InvoiceSpecifications
         return [
             'contract' => $contract->number, 'date' => $contract->contract_date->format('d.m.Y'),
             'invoice' => $print->number,
+            'terms' => array_intersect_key($contract->terms_snapshot ?? [], array_flip(['payment_type', 'prepayment_percent', 'delivery_method'])),
             'seller' => $seller['short_name'] ?? $seller['name'] ?? $print->seller_snapshot['name'] ?? '',
             'buyer' => $buyer['name'] ?? $print->client_company,
             'sellerSign' => $seller['director'] ?? '', 'buyerSign' => $buyer['signature'] ?? '',
@@ -97,7 +98,13 @@ final class InvoiceSpecifications
         $data['head'] = ['№', 'Наименование товара', 'Ед.', 'Кол-во', 'Цена без НДС', 'Сумма без НДС', 'НДС, %', 'НДС', 'Сумма с НДС'];
         $data['widths'] = [4, 33, 5, 8, 10, 11, 6, 10, 13];
         $data['summary'] = 'Без НДС   '.$data['net'].'     +     НДС   '.$data['vat'].'     =     Итого   '.$data['total'].' BYN';
-        $data['note'] = 'Цены за единицу округлены до копеек. Суммы и НДС указаны по строкам счёта. Условия оплаты и поставки определяются договором.';
+        // Older snapshots predate the terms field. Only use their own framework agreement.
+        $terms = $data['terms'] ?? CommercialContract::find($spec->commercial_contract_id)?->terms_snapshot ?? [];
+        $data['note'] = implode(' ', array_filter([
+            ($terms['payment_type'] ?? null) === 'prepayment' && (float) ($terms['prepayment_percent'] ?? 0) === 100.0
+                ? '100% предоплата.' : null,
+            ($terms['delivery_method'] ?? null) === 'pickup' ? 'Самовывоз.' : null,
+        ]));
         $data['signatures'] = 'Поставщик  ______________  '.$data['sellerSign'].'             Покупатель  ______________  '.$data['buyerSign'];
         if ($format === 'docx') {
             return app(CommercialContractGenerator::class)->packageDocx(trim(view('pdf.specification-word', $data)->render()));
