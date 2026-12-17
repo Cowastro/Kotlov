@@ -21,6 +21,7 @@ use App\Services\CommercialDocuments\InvoiceCalculator;
 use App\Services\CommercialDocuments\InvoiceMargin;
 use App\Services\Integrations\OneCBridge\DocumentStatusTaskHandler;
 use App\Services\Integrations\OneCBridge\ExistingInvoice;
+use App\Services\Integrations\OneCBridge\InvoiceAvailability;
 use App\Services\Integrations\OneCBridge\InvoiceLookup;
 use App\Services\Integrations\OneCBridge\ODataReadTaskHandler;
 use App\Services\Integrations\OneCBridge\OneCAgentTasks;
@@ -454,6 +455,51 @@ class InvoiceAccountingTest extends TestCase
         $check($missing, false);
         OneCItem::where('ref_key', $row['Товары'][0]['Номенклатура_Key'])->update(['unit_key' => $expected['Товары'][1]['Упаковка_Key']]);
         $check($row, false);
+    }
+
+    public function test_invoice_stock_check_is_read_only_and_respects_shared_stock_and_register_stage(): void
+    {
+        Storage::fake('local');
+        $user = User::factory()->create(['role' => 'admin', 'onec_user_key' => '00000000-0000-4000-8000-000000000099']);
+        $invoice = $this->calculate($this->invoice(), $user);
+        $this->mappings($invoice, $user);
+        $expected = app(OneCInvoiceExport::class)->preview($invoice->fresh('items'), $this->profile()->id, $user)['body'];
+        $id = (string) Str::uuid();
+        $invoice->forceFill(['onec_invoice_guid' => $id, 'onec_invoice_state' => ['expected' => $expected]])->saveQuietly();
+        $sync = app(OneCInvoiceSync::class);
+        $task = $sync->enqueue($invoice, $user);
+        $tasks = app(OneCAgentTasks::class);
+        $this->assertSame($task->id, $tasks->claimNext(['doc_status'], 26)->id);
+        $this->assertArrayHasKey('availability_stock_0', $task->payload['queries']);
+        foreach ($tasks->handler($task->type)->lines($task) as $command) {
+            $this->assertStringStartsWith('get|', $command);
+        }
+        $row = [...$expected, 'Ref_Key' => $id, 'Number' => '2508', 'Posted' => false, 'Согласован' => true];
+        $stock = [];
+        foreach ($row['Товары'] as $i => $line) {
+            $row['Товары'][$i]['ВариантОбеспечения'] = 'Отгрузить';
+            $stock[] = [...$line, 'КОтгрузкеBalance' => 0, 'ВНаличииBalance' => $line['Количество']];
+        }
+        $answers = ['invoices_1' => [$row], 'invoice_states_1' => [], 'availability_stock_0' => $stock, 'availability_holds_0' => []];
+        foreach ($answers as $part => $rows) {
+            app(ODataReadTaskHandler::class)->storePart($task, $part, 200, json_encode(['value' => $rows]));
+        }
+        $tasks->finish($task->fresh(), ['ok' => true]);
+        $service = app(InvoiceAccounting::class);
+        $this->assertStringContainsString('Готов к отгрузке', $service->exportStatus($invoice->fresh()));
+        $this->assertSame('success', $service->shipmentColor($invoice->fresh()));
+        $peer = [...$row, 'Ref_Key' => 'peer', 'Number' => '2509'];
+        $this->assertSame([$id => 4, 'peer' => 0], InvoiceAvailability::coverage([$peer, $row], $stock, []));
+        $holds = [[...$stock[0], 'ВРезервеBalance' => 1]];
+        $this->assertSame(3, InvoiceAvailability::coverage([$row], $stock, $holds)[$id]);
+        $this->travel(4)->hours();
+        $this->assertStringContainsString('Проверить остатки', $service->exportStatus($invoice->fresh()));
+        $sync->apply($row, now(), [], 3);
+        $this->assertStringContainsString('Ожидается обеспечение', $service->exportStatus($invoice->fresh()));
+        $this->assertSame('warning', $service->shipmentColor($invoice->fresh()));
+        $sync->apply([...$row, 'Posted' => true], now()->addSecond(), [['Заказ' => $id, 'Состояние' => 'ВПроцессеОтгрузки']]);
+        $this->assertSame('info', $service->shipmentColor($invoice->fresh()));
+        $this->assertStringContainsString('В процессе отгрузки', $service->exportStatus($invoice->fresh()));
     }
 
     public function test_bridge_reads_back_posting_and_detects_price_changes_without_rewriting_invoice(): void

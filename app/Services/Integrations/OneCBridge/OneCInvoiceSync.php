@@ -20,7 +20,7 @@ final class OneCInvoiceSync
 
         return app(OneCAgentTasks::class)->enqueue(DocumentStatusTaskHandler::TYPE, $document,
             'Сверить счёт '.$document->number.' с 1С', $actor, ['queries' => ['invoices_1' => ODataReadTaskHandler::path('Document_ЗаказКлиента',
-                ['$filter' => "Ref_Key eq guid'".$document->onec_invoice_guid."'"])] + self::stateQueries([$document->onec_invoice_guid])]);
+                ['$filter' => "Ref_Key eq guid'".$document->onec_invoice_guid."'"])] + self::stateQueries([$document->onec_invoice_guid]) + InvoiceAvailability::queries([$document->onec_invoice_guid])]);
     }
 
     public static function stateQueries(iterable $keys): array
@@ -36,7 +36,7 @@ final class OneCInvoiceSync
         return $queries;
     }
 
-    public function apply(array $row, Carbon $observedAt, array $states = []): bool
+    public function apply(array $row, Carbon $observedAt, array $states = [], ?int $covered = null): bool
     {
         $document = CommercialDocument::where('onec_invoice_guid', strtolower((string) ($row['Ref_Key'] ?? '')))->first();
         if (! $document || (filled($document->onec_invoice_state['checked_at'] ?? null)
@@ -86,7 +86,7 @@ final class OneCInvoiceSync
         }
         $register = collect($states)->filter(fn ($s) => strtolower($s['Заказ'] ?? '') === strtolower($document->onec_invoice_guid));
         $actions = collect(is_array($actualLines) ? $actualLines : [])->reject(fn ($line) => $line['Отменено'] ?? false)->pluck('ВариантОбеспечения');
-        $state = ['supply' => ['total' => $actions->count(), 'ready' => $actions->filter(fn ($v) => $v === OneCOrderExport::SHIP)->count(), 'waiting' => $actions->filter(fn ($v) => in_array($v, [OneCOrderExport::PROVIDE, 'РезервироватьПоМереПоступления'], true))->count()],
+        $state = ['supply' => ['covered' => $covered, 'total' => $actions->count(), 'ready' => $actions->filter(fn ($v) => $v === OneCOrderExport::SHIP)->count(), 'waiting' => $actions->filter(fn ($v) => in_array($v, [OneCOrderExport::PROVIDE, 'РезервироватьПоМереПоступления'], true))->count()],
             'delivery' => $row['СпособДоставки'] ?? null, 'order_state' => $register->count() === 1 ? $register->first() : null,
             'checked_at' => $observedAt->toIso8601String(), 'posted' => (bool) ($row['Posted'] ?? false),
             'agreed' => is_bool($row['Согласован'] ?? null) ? $row['Согласован'] : null,

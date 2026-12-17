@@ -587,7 +587,7 @@ class CommercialDocumentWorkflow
         });
     }
 
-    public function createMailDraft(CommercialDocument $document, User $user): CrmMailThread
+    public function createMailDraft(CommercialDocument $document, User $user, ?int $contractId = null): CrmMailThread
     {
         if (! filter_var((string) $document->client_email, FILTER_VALIDATE_EMAIL)) {
             throw new RuntimeException('Сначала укажите email клиента в карточке документа.');
@@ -598,6 +598,15 @@ class CommercialDocumentWorkflow
         }
         if ($document->status === 'draft' && app(CommercialDocumentSentMail::class)->candidates($document, $user)->isNotEmpty()) {
             throw new RuntimeException('Уже найдено отправленное письмо с PDF этого КП. Нажмите «Уже отправлено — связать письмо», повторная отправка не нужна.');
+        }
+
+        $contract = null;
+        if ($contractId !== null) {
+            $contract = $document->contracts()->whereIn('status', ['generated', 'sent', 'signed'])->find($contractId);
+            if (! $user->isManager() || $document->type !== 'invoice' || ! $contract?->generated_pdf_path
+                || ! \Illuminate\Support\Facades\Storage::disk('local')->exists($contract->generated_pdf_path)) {
+                throw new RuntimeException('Договор недоступен. Проверьте вложения и выберите договор этого счёта.');
+            }
         }
 
         // The create form persists relationship repeaters after the parent
@@ -622,6 +631,14 @@ class CommercialDocumentWorkflow
             ? app(CommercialDocumentPortal::class)->publish($document, $user)
             : null;
         $attachment = app(CommercialDocumentPdf::class)->storeForMail($document);
+        $files = [$attachment['path'] => $attachment['name']];
+        if ($contract) {
+            $path = dirname($attachment['path']).'/contract-'.$contract->id.'.pdf';
+            if (! \Illuminate\Support\Facades\Storage::disk('local')->copy($contract->generated_pdf_path, $path)) {
+                throw new RuntimeException('Не удалось приложить PDF договора. Проверьте файл договора.');
+            }
+            $files[$path] = 'Договор-'.$contract->number.'.pdf';
+        }
         $title = CommercialDocument::TYPES[$document->type].' '.$document->reference();
         $body = implode("\n", array_filter([
             'Здравствуйте'.($document->client_name ? ', '.$document->client_name : '').'!',
@@ -630,7 +647,7 @@ class CommercialDocumentWorkflow
             'Сумма: '.number_format((float) $document->total, 2, ',', ' ').' '.$document->currency.'.',
             $document->valid_until ? 'Документ действителен до '.$document->valid_until->format('d.m.Y').'.' : null,
             '',
-            'Документ приложен к письму в формате PDF.',
+            $contract ? 'К письму приложены счёт и договор '.$contract->number.' в формате PDF.' : 'Документ приложен к письму в формате PDF.',
             $portalLink ? '' : null,
             $portalLink ? 'Открыть предложение онлайн: '.app(CommercialDocumentPortal::class)->url($portalLink) : null,
             $portalLink ? 'Регистрация и пароль не требуются. Ссылка действует до '.$portalLink->expires_at->format('d.m.Y H:i').' и защищена подтверждением устройства.' : null,
@@ -644,8 +661,8 @@ class CommercialDocumentWorkflow
             $body,
             $document->client_company ?: $document->client_name,
             [],
-            [$attachment['path']],
-            [$attachment['path'] => $attachment['name']],
+            array_keys($files),
+            $files,
         ];
         $existingThread = $document->mailThread;
         $thread = $existingThread?->mailbox?->isVisibleTo($user)

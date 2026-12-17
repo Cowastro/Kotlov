@@ -535,7 +535,26 @@ class ViewCommercialDocument extends ViewRecord
                 ->label('Подготовить письмо')
                 ->icon('heroicon-o-envelope')
                 ->color('primary')
-                ->action(function (): void {
+                ->schema(function (): array {
+                    if ($this->record->type !== 'invoice' || ! auth()->user()?->isManager()) {
+                        return [];
+                    }
+                    $contracts = $this->record->contracts()->whereIn('status', ['generated', 'sent', 'signed'])
+                        ->whereNotNull('generated_pdf_path')->get();
+
+                    return [
+                        Select::make('mail_contract')->label('Вложения')->required()->native(false)
+                            ->options(['none' => 'Только счёт (PDF)'] + $contracts->mapWithKeys(fn ($contract) => [
+                                $contract->id => 'Счёт и договор '.$contract->number.' от '.$contract->contract_date->format('d.m.Y').' (два PDF)',
+                            ])->all())
+                            ->default($contracts->count() === 1 ? $contracts->first()->id : 'none')
+                            ->helperText($contracts->isEmpty()
+                                ? 'К счёту пока нет договора в PDF. Если он нужен, сначала сформируйте его в разделе «Документы».'
+                                : 'Перед отправкой вы сможете проверить текст и вложения.'),
+                    ];
+                })
+                ->modalSubmitActionLabel('Подготовить письмо')
+                ->action(function (array $data): void {
                     $issues = app(CommercialDocumentReadiness::class)->issues($this->record);
                     if ($issues !== []) {
                         Notification::make()
@@ -548,7 +567,8 @@ class ViewCommercialDocument extends ViewRecord
                     }
 
                     try {
-                        $thread = app(CommercialDocumentWorkflow::class)->createMailDraft($this->record, auth()->user());
+                        $choice = $data['mail_contract'] ?? 'none';
+                        $thread = app(CommercialDocumentWorkflow::class)->createMailDraft($this->record, auth()->user(), $choice === 'none' ? null : (int) $choice);
                         Notification::make()->success()->title('Письмо с PDF готово')->body('Проверьте текст и отправьте письмо клиенту.')->send();
                         $this->redirect(CrmMailThreadResource::getUrl('view', ['record' => $thread]));
                     } catch (Throwable $exception) {
