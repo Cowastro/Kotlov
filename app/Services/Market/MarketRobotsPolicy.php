@@ -42,6 +42,43 @@ class MarketRobotsPolicy
         return true;
     }
 
+    /**
+     * One robots.txt request for a whole batch of pages of the same source.
+     *
+     * @param  list<string>  $targetUrls
+     * @return list<string> the URLs robots.txt allows
+     */
+    public function filterAllowed(MarketPriceSource $source, MarketPriceCollectionRun $run, array $targetUrls): array
+    {
+        if ($source->collection_method !== 'scrape' || $targetUrls === []) {
+            return $targetUrls;
+        }
+
+        $parts = parse_url((string) $source->base_url);
+        if ($parts === false || empty($parts['scheme']) || empty($parts['host'])) {
+            $this->manager->fail($run, 'robots_base_url_invalid', 'Невозможно сформировать адрес robots.txt.');
+
+            return [];
+        }
+        $port = isset($parts['port']) ? ':'.(int) $parts['port'] : '';
+        $response = $this->http->get($run, strtolower((string) $parts['scheme']).'://'.strtolower((string) $parts['host']).$port.'/robots.txt', robotsTxt: true);
+        if ($response === null) {
+            return [];
+        }
+
+        $allowed = [];
+        foreach ($targetUrls as $url) {
+            $path = '/'.ltrim((string) parse_url($url, PHP_URL_PATH), '/');
+            if ($this->pathAllowed($response->body(), $path)) {
+                $allowed[] = $url;
+            } else {
+                $this->manager->skip($run, 'robots_disallowed', 'robots.txt запрещает сбор пути '.$path.'.');
+            }
+        }
+
+        return $allowed;
+    }
+
     private function pathAllowed(string $robots, string $path): bool
     {
         $rules = [];
