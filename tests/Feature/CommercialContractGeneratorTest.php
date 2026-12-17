@@ -2,8 +2,8 @@
 
 namespace Tests\Feature;
 
-use App\Models\CommercialDocument;
 use App\Models\CommercialContract;
+use App\Models\CommercialDocument;
 use App\Models\User;
 use App\Services\CommercialContracts\ClientContractTemplateGenerator;
 use App\Services\CommercialContracts\CommercialContractGenerator;
@@ -38,7 +38,7 @@ class CommercialContractGeneratorTest extends TestCase
             'line_total' => 200,
         ]);
 
-        $contract = app(CommercialContractGenerator::class)->create($quote, [
+        $input = [
             'contract_date' => '2026-10-23',
             'valid_until' => '2026-12-31',
             'buyer_name' => 'ООО «Покупатель»',
@@ -60,7 +60,8 @@ class CommercialContractGeneratorTest extends TestCase
             'delivery_day_type' => 'working',
             'delivery_start_event' => 'prepayment',
             'auto_renew' => true,
-        ]);
+        ];
+        $contract = app(CommercialContractGenerator::class)->create($quote, $input);
 
         $this->assertSame($quote->id, $contract->commercial_document_id);
         $this->assertSame('standard', $contract->template_mode);
@@ -82,6 +83,7 @@ class CommercialContractGeneratorTest extends TestCase
         $pdfHtml = view('pdf.commercial-contract', $data)->render();
 
         foreach ([$xml, $pdfHtml] as $content) {
+            $this->assertStringNotContainsString('07.10.2026 № 85', $content);
             $appendix = strstr($content, 'ПРИЛОЖЕНИЕ № 1');
             $this->assertIsString($appendix);
             $this->assertStringContainsString('ПОСТАВЩИК', $appendix);
@@ -89,6 +91,24 @@ class CommercialContractGeneratorTest extends TestCase
             $this->assertStringContainsString('Иванов Иван Иванович', $appendix);
             $this->assertSame(2, substr_count($appendix, 'Подпись: ________________'));
             $this->assertSame(2, substr_count($appendix, 'М.П. (при наличии)'));
+        }
+
+        $generator = app(CommercialContractGenerator::class);
+        foreach ([false, true] as $regulated) {
+            $input['purchase_purpose'] = 'resale';
+            $input['regulated_goods'] = $regulated;
+            $resale = $generator->create($quote, $input);
+            $this->assertSame(2, (int) $resale->template_version);
+            $this->assertTrue($zip->open(Storage::disk('local')->path($resale->generated_docx_path)));
+            $word = $zip->getFromName('word/document.xml');
+            $zip->close();
+            $data = $generator->data($resale);
+            foreach ([$word, view('pdf.commercial-contract', $data)->render()] as $content) {
+                $this->assertStringContainsString(($regulated ? '1.5. ' : '1.4. ').$data['resaleClause'], $content);
+                $this->assertSame(1, substr_count($content, '07.10.2026 № 85'));
+                $this->assertStringContainsString('19.12.2023 № 125', $content);
+                $this->assertStringContainsString('в магазинах, павильонах, киосках', $content);
+            }
         }
     }
 
