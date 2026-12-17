@@ -103,6 +103,26 @@ class ListContactRequests extends ListRecords
                             : 'Новые сообщения будут ждать ответа сотрудника.')
                         ->send();
                 }),
+            Action::make('toggleNightAi')
+                ->visible(fn (): bool => SupportConversationResource::canViewAny())
+                ->label(fn (): string => SupportChatSetting::nightAiEnabled() ? 'Ночной AI включён' : 'Ночной AI выключен')
+                ->icon('heroicon-o-moon')
+                ->color(fn (): string => SupportChatSetting::nightAiEnabled() ? 'success' : 'gray')
+                ->requiresConfirmation()
+                ->modalHeading(fn (): string => SupportChatSetting::nightAiEnabled() ? 'Выключить ночного AI-консультанта?' : 'Включить ночного AI-консультанта?')
+                ->modalDescription(fn (): string => SupportChatSetting::nightAiEnabled()
+                    ? 'В нерабочее время чат будет ждать менеджера до утра.'
+                    : 'В нерабочее время (по графику магазина) AI отвечает в чате, подбирает товары только из каталога с нашими ценами и наличием и ставит звонок менеджеру на утро.')
+                ->action(function (): void {
+                    $enabled = ! SupportChatSetting::nightAiEnabled();
+                    if ($enabled && ! SupportChatAutoResponder::configured()) {
+                        Notification::make()->danger()->title('DeepSeek не настроен')->body('Добавьте AI_API_KEY и AI_API_URL на сервере.')->send();
+
+                        return;
+                    }
+                    SupportChatSetting::current()->update(['night_ai_enabled' => $enabled]);
+                    Notification::make()->success()->title($enabled ? 'Ночной AI включён' : 'Ночной AI выключен')->send();
+                }),
         ];
     }
 

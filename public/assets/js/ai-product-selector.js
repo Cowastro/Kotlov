@@ -43,31 +43,50 @@
         try { window.localStorage.setItem(key, value); } catch (error) {}
     }
 
-    function minskMinutesNow() {
+    // Shop schedule from config('shop.after_hours_online.working_hours'): ISO weekday → ['09:00', '18:00'].
+    var workingHours = {};
+    try { workingHours = JSON.parse(root.dataset.workingHours || '{}') || {}; } catch (error) { workingHours = {}; }
+    var nightAi = root.dataset.nightAi === '1';
+
+    function minskNow() {
         try {
             var parts = new Intl.DateTimeFormat('en-GB', {
                 timeZone: 'Europe/Minsk',
+                weekday: 'short',
                 hour: '2-digit',
                 minute: '2-digit',
                 hourCycle: 'h23'
             }).formatToParts(new Date());
-            var hour = Number(parts.find(function (part) { return part.type === 'hour'; }).value);
-            var minute = Number(parts.find(function (part) { return part.type === 'minute'; }).value);
-            return hour * 60 + minute;
+            var value = function (type) { return parts.find(function (part) { return part.type === type; }).value; };
+            var day = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'].indexOf(value('weekday')) + 1;
+            return { day: day, minutes: Number(value('hour')) * 60 + Number(value('minute')) };
         } catch (error) {
             var now = new Date();
-            return now.getHours() * 60 + now.getMinutes();
+            return { day: now.getDay() || 7, minutes: now.getHours() * 60 + now.getMinutes() };
         }
     }
 
+    function toMinutes(time) {
+        var match = /^(\d{1,2}):(\d{2})$/.exec(String(time || ''));
+        return match ? Number(match[1]) * 60 + Number(match[2]) : null;
+    }
+
     function updateConsultantAvailability() {
-        var minutes = minskMinutesNow();
-        var online = minutes >= 9 * 60 && minutes < 18 * 60;
+        var now = minskNow();
+        var hours = workingHours[String(now.day)] || null;
+        var start = hours ? toMinutes(hours[0]) : null;
+        var end = hours ? toMinutes(hours[1]) : null;
+        var online = start !== null && end !== null && now.minutes >= start && now.minutes < end;
         all('[data-consultant-status]').forEach(function (status) {
             status.classList.toggle('is-online', online);
             status.classList.toggle('is-offline', !online);
             var text = one('[data-consultant-status-text]', status);
-            if (text) text.textContent = online ? 'Консультант онлайн до 18:00' : 'Сейчас не в сети — ответим утром';
+            var inChat = !!status.closest('.support-chat');
+            if (text) {
+                text.textContent = online
+                    ? 'Консультант онлайн до ' + hours[1]
+                    : (nightAi && inChat ? 'Сейчас отвечает AI-консультант, менеджер перезвонит утром' : 'Сейчас не в сети — ответим утром');
+            }
         });
         all('[data-quick-callback-label]').forEach(function (label) {
             label.textContent = online ? 'Перезвоним за 5 минут' : 'Заказать звонок на утро';
