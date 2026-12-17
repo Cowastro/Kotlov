@@ -12,6 +12,22 @@ class EditCommercialDocument extends EditRecord
 {
     protected static string $resource = CommercialDocumentResource::class;
 
+    public function mount(int|string $record): void
+    {
+        $this->record = $invoice = $this->resolveRecord($record);
+        if (CommercialDocumentResource::canEditTerms($invoice) && CommercialDocumentResource::canView($invoice)) {
+            $this->redirect(CommercialDocumentResource::getUrl('view', [
+                'record' => $invoice,
+                'action' => 'invoice_terms',
+                'actionContext' => ['schemaComponent' => 'infolist.invoiceSummary'],
+            ]));
+
+            return;
+        }
+
+        parent::mount($record);
+    }
+
     protected function getHeaderActions(): array
     {
         return [ViewAction::make()];

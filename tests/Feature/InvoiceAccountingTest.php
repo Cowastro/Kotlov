@@ -240,7 +240,14 @@ class InvoiceAccountingTest extends TestCase
 
         $invoice->forceFill(['onec_invoice_guid' => (string) Str::uuid()])->saveQuietly();
         Livewire::test(ViewCommercialDocument::class, ['record' => $invoice->id])->assertActionHidden('edit');
-        $this->get(CommercialDocumentResource::getUrl('edit', ['record' => $invoice]))->assertForbidden();
+        $this->assertFalse(CommercialDocumentResource::canEdit($invoice));
+        $params = ['action' => 'invoice_terms', 'actionContext' => ['schemaComponent' => 'infolist.invoiceSummary']];
+        $this->get(CommercialDocumentResource::getUrl('edit', ['record' => $invoice]))
+            ->assertRedirect(CommercialDocumentResource::getUrl('view', ['record' => $invoice] + $params));
+        Livewire::withQueryParams($params)->test(ViewCommercialDocument::class, ['record' => $invoice->id])
+            ->call('mountDefaultActions')
+            ->assertSet('mountedActions.0.name', 'invoice_terms')
+            ->assertSet('mountedActions.0.context.schemaComponent', 'infolist.invoiceSummary');
         $before = $invoice->fresh()->only(['total', 'vat_total', 'net_total', 'onec_invoice_guid', 'calculation_method']);
         Livewire::test(ListCommercialDocuments::class)->set('activeTab', 'invoices')
             ->assertTableActionHidden('edit', $invoice)
