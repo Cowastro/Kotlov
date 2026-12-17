@@ -326,6 +326,24 @@ class InvoiceAccountingTest extends TestCase
         $service->preview($invoice, $profile->id, $manager);
     }
 
+    public function test_print_sums_vat_per_line_without_changing_the_paid_invoice(): void
+    {
+        $invoice = CommercialDocument::create(['type' => 'invoice', 'status' => 'draft', 'currency' => 'BYN']);
+        foreach (['1.04', '1.04', '1.04'] as $price) {
+            $invoice->items()->create(['name' => 'Кран', 'quantity' => 1, 'unit' => 'шт', 'unit_price' => $price, 'vat_rate' => 20, 'discount_percent' => 0]);
+        }
+        $invoice = $invoice->fresh('items');
+        $invoice->forceFill(['status' => 'paid']);
+        $pdf = app(CommercialDocumentPdf::class);
+        $print = $pdf->forPrint($invoice);
+        $this->assertSame('0.51', $print->vat_total);
+        $this->assertSame('3.12', $print->total);
+        $this->assertStringContainsString('0,51 BYN', $this->pdfHtml($print));
+        $this->assertNull($invoice->calculation_method);
+        $invoice->total = '3.13';
+        $this->assertSame($invoice, $pdf->forPrint($invoice));
+    }
+
     public function test_sent_invoice_suggests_only_unique_cards_and_exports_exact_total_without_rewriting_history(): void
     {
         $user = User::factory()->create(['role' => 'admin', 'is_active' => true, 'onec_user_key' => '00000000-0000-4000-8000-000000000099']);
@@ -354,6 +372,11 @@ class InvoiceAccountingTest extends TestCase
         $first->refresh()->forceFill(['onec_integration_product_id' => null])->saveQuietly();
         $invoice = $invoice->fresh('items');
         $profile = $this->profile();
+        $print = app(CommercialDocumentPdf::class)->forPrint($invoice);
+        $this->assertSame('149.04', $print->total);
+        $this->assertSame('24.84', $print->vat_total);
+        $this->assertStringContainsString('НДС по строкам', $this->pdfHtml($print));
+        $this->assertSame('138.64', $invoice->items->first()->line_total);
         $this->assertSame([$first->id => $row->id], $export->suggestions($invoice));
         $this->assertSame('149.04', $export->preview($invoice, $profile->id, $user, null, $export->suggestions($invoice))['total']);
         $page = Livewire::test(ViewCommercialDocument::class, ['record' => $invoice->id])

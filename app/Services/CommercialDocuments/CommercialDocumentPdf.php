@@ -4,8 +4,10 @@ namespace App\Services\CommercialDocuments;
 
 use App\Models\CommercialDocument;
 use App\Models\CommercialDocumentPortalLink;
+use App\Services\Integrations\OneCBridge\OneCInvoiceExport;
 use App\Support\ProductCanonicalUrl;
 use chillerlan\QRCode\QRCode;
+use DomainException;
 use Dompdf\Dompdf;
 use Dompdf\Options;
 use Illuminate\Support\Facades\Storage;
@@ -13,6 +15,21 @@ use Throwable;
 
 class CommercialDocumentPdf
 {
+    public function forPrint(CommercialDocument $document): CommercialDocument
+    {
+        if ($document->type !== 'invoice' || $document->calculation_method || $document->currency !== 'BYN'
+            || (float) $document->delivery_price !== 0.0 || (float) $document->discount_total !== 0.0) {
+            return $document;
+        }
+
+        try {
+            return app(OneCInvoiceExport::class)->accountingCopy($document);
+        } catch (DomainException) {
+            // Preserve the issued gross invoice if its lines do not reconcile with the payable total.
+            return $document;
+        }
+    }
+
     public function render(CommercialDocument $document): string
     {
         $document->loadMissing(['items.product.category', 'manager', 'sourceDocument']);
@@ -39,7 +56,7 @@ class CommercialDocumentPdf
 
         $dompdf = new Dompdf($options);
         $dompdf->loadHtml(view('pdf.commercial-document', [
-            'document' => $document,
+            'document' => $this->forPrint($document),
             'seller' => $this->sellerDetails($document),
             'logo' => $this->logoDataUri(),
             'amountWords' => $this->amountWords((float) $document->total),
