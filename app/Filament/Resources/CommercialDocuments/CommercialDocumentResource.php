@@ -85,6 +85,15 @@ class CommercialDocumentResource extends Resource
         return 'Продажи';
     }
 
+    private static function displayStatus(CommercialDocument $record): string
+    {
+        $label = $record->statusLabel();
+
+        return $record->type === 'invoice' && $record->status === 'paid' && $label === CommercialDocument::STATUSES['paid']
+            ? 'Оплачен вручную'
+            : $label;
+    }
+
     public static function canEdit($record): bool
     {
         // A reviewed accounting calculation does not lock the draft: saving the edit form resets it
@@ -882,7 +891,7 @@ class CommercialDocumentResource extends Resource
                                 'expired' => 'gray',
                                 default => 'warning',
                             })
-                            ->formatStateUsing(fn (CommercialDocument $record): string => $record->statusLabel()),
+                            ->formatStateUsing(fn (CommercialDocument $record): string => self::displayStatus($record)),
                         TextEntry::make('follow_up_stage')->label('Стадия работы')->badge()->placeholder('Не задана')
                             ->hidden(fn (CommercialDocument $record): bool => $record->retail_quick)
                             ->formatStateUsing(fn (?string $state): string => CommercialDocument::FOLLOW_UP_STAGES[$state] ?? (string) $state),
@@ -1043,7 +1052,7 @@ class CommercialDocumentResource extends Resource
                     ->description(fn (CommercialDocument $record): ?string => collect([$record->client_phone, $record->client_email])->filter()->implode(' · ') ?: null),
                 TextColumn::make('items_count')->label('Поз.')->counts('items')->alignCenter(),
                 TextColumn::make('total')->label('Сумма')->money(fn (CommercialDocument $record): string => $record->currency)->sortable()->weight('bold'),
-                TextColumn::make('status')->label('Статус')->badge()->formatStateUsing(fn (CommercialDocument $record): string => $record->statusLabel())
+                TextColumn::make('status')->label('Статус')->badge()->formatStateUsing(fn (CommercialDocument $record): string => self::displayStatus($record))
                     ->color(fn (string $state, CommercialDocument $record): string => $record->newerRevision() ? 'gray' : match ($state) {
                         'sent', 'accepted', 'paid' => 'success',
                         'needs_revision' => 'warning',

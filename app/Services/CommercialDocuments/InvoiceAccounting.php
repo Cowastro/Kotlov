@@ -47,9 +47,13 @@ final class InvoiceAccounting
         $register = $state['order_state'] ?? [];
         $stage = $register['Состояние'] ?? $state['status'] ?? '';
         $percent = $register['ПроцентОплаты'] ?? null;
-        $payment = is_numeric($percent) && $percent >= 100 ? 'оплачен' : (
-            is_numeric($percent) && $percent > 0 ? 'оплачено '.$percent.'%' : 'оплата не подтверждена'
-        );
+        $payment = match (true) {
+            is_numeric($percent) && $percent >= 100 => 'оплачен по данным 1С',
+            is_numeric($percent) && $percent > 0 => 'оплачено '.$percent.'% по данным 1С',
+            $document->status !== 'paid' => 'оплата не подтверждена',
+            is_numeric($percent) && (float) $percent === 0.0 => 'Оплата по данным 1С: 0%',
+            default => 'Нет данных об оплате из 1С',
+        };
 
         return match (true) {
             ! $state => 'сверка ожидается',
