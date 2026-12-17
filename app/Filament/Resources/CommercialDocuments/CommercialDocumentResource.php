@@ -1010,7 +1010,19 @@ class CommercialDocumentResource extends Resource
                         'expired' => 'gray',
                         default => 'warning'
                     }),
+                TextColumn::make('onec_invoice_number')->label('Заказ 1С')
+                    ->visible(fn ($livewire): bool => $livewire->activeTab === 'invoices')
+                    ->searchable()->sortable()->placeholder('Не связан')
+                    ->description(fn (CommercialDocument $record): ?string => $record->onec_invoice_guid
+                        ? app(InvoiceAccounting::class)->reconciliationStatus($record) : null)
+                    ->color(fn (CommercialDocument $record): string => match (true) {
+                        ! $record->onec_invoice_state => 'gray',
+                        $record->onec_invoice_state['deleted'] || ! $record->onec_invoice_state['matches'] => 'danger',
+                        $record->onec_invoice_state['posted'] => 'success',
+                        default => 'warning',
+                    }),
                 TextColumn::make('follow_up_stage')->label('Стадия')->badge()->placeholder('—')
+                    ->hidden(fn ($livewire): bool => $livewire->activeTab === 'invoices')
                     ->formatStateUsing(fn (?string $state): string => CommercialDocument::FOLLOW_UP_STAGES[$state] ?? (string) $state)
                     ->color(fn (?string $state): string => match ($state) {
                         'won' => 'success', 'lost' => 'danger', 'needs_revision' => 'warning',

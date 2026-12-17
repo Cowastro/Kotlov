@@ -420,6 +420,12 @@ class InvoiceAccountingTest extends TestCase
         $this->assertSame('0.176', $linked->items->find($data['item_ids'][3])->accounting_quantity);
         $this->assertStringContainsString('2 456,00', $this->pdfHtml($linked));
         $this->assertStringContainsString('WESTER', $this->pdfHtml($linked));
+        $other = $this->invoice();
+        Livewire::actingAs($actor)->test(\App\Filament\Resources\CommercialDocuments\Pages\ListCommercialDocuments::class)
+            ->set('activeTab', 'invoices')
+            ->assertSee('Заказ 1С')->assertSee('Не связан')->assertSee('00УТ-002503')
+            ->assertSee('проведён · суммы совпадают')
+            ->searchTable('2503')->assertCanSeeTableRecords([$linked])->assertCanNotSeeTableRecords([$other]);
         $order['Товары'][3]['Цена'] = 2456.02;
         app(OneCInvoiceSync::class)->apply($order, now()->addMinute());
         $this->assertFalse($linked->refresh()->onec_invoice_state['matches']);

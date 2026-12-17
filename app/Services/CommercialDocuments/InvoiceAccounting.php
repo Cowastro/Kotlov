@@ -29,15 +29,24 @@ final class InvoiceAccounting
     public function exportStatus(CommercialDocument $document): string
     {
         if ($document->onec_invoice_guid) {
-            $state = $document->onec_invoice_state;
-            $status = ! $state ? 'сверка ожидается' : ($state['deleted'] ? 'помечен на удаление'
-                : (! $state['matches'] ? 'расхождение с 1С' : ($state['posted'] ? 'проведён · суммы совпадают' : 'не проведён · суммы совпадают')));
-
-            return ($document->onec_invoice_number ?: $document->onec_invoice_guid).' · '.$status;
+            return ($document->onec_invoice_number ?: $document->onec_invoice_guid).' · '.$this->reconciliationStatus($document);
         }
         $task = OneCAgentTask::query()->whereMorphedTo('subject', $document)->where('type', 'onec_order')->latest('id')->first();
 
         return $task ? $task->statusLabel().' · задача №'.$task->id : 'Не выгружен';
+    }
+
+    public function reconciliationStatus(CommercialDocument $document): string
+    {
+        $state = $document->onec_invoice_state;
+
+        return match (true) {
+            ! $state => 'сверка ожидается',
+            $state['deleted'] => 'помечен на удаление',
+            ! $state['matches'] => 'расхождение с 1С',
+            $state['posted'] => 'проведён · суммы совпадают',
+            default => 'не проведён · суммы совпадают',
+        };
     }
 
     public function defaults(CommercialDocument $document): array
