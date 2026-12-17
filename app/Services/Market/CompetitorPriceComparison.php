@@ -70,11 +70,13 @@ class CompetitorPriceComparison
         $ours = (float) $product->price;
         $theirs = (float) $observation->price_byn;
         $diff = $theirs > 0 ? round(($ours - $theirs) / $theirs * 100, 1) : null;
+        // Exactly the same boundaries as whereStatus(), so a row never sits in «Мы дороже» saying «Цены совпадают».
+        $same = self::SAME_PERCENT / 100;
         $status = match (true) {
-            $diff === null => 'unknown',
-            abs($diff) <= self::SAME_PERCENT => 'same',
-            $diff > 0 => 'dearer',
-            -$diff > self::RAISE_PERCENT => 'cheaper',
+            $theirs <= 0 => 'unknown',
+            $ours > $theirs * (1 + $same) => 'dearer',
+            $ours < $theirs * (1 - self::RAISE_PERCENT / 100) => 'cheaper',
+            $ours >= $theirs * (1 - $same) => 'same',
             default => 'close',
         };
 

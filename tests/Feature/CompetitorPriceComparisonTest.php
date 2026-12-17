@@ -134,6 +134,19 @@ class CompetitorPriceComparisonTest extends TestCase
         $this->assertSame(2, $comparison->digest()['total'], 'A rejected pair disappears from the report.');
     }
 
+    public function test_row_status_uses_the_same_one_percent_boundary_as_the_tabs(): void
+    {
+        $source = $this->source('hot-by', 'https://hot.by', 'brand_pages_v1');
+        $product = $this->product('Ferroli LEB 12.0', 2890);
+        $observation = $this->observe($source, $product, 2860); // +1.05%: rounds to «1,0%», but is above the 1% line
+        $comparison = app(CompetitorPriceComparison::class);
+
+        $this->assertSame(1, $comparison->whereStatus($comparison->latestQuery(), 'dearer')->count());
+        $analysis = $comparison->analyse($observation);
+        $this->assertSame('dearer', $analysis['status']);
+        $this->assertSame(2831.0, $analysis['suggested_price']);
+    }
+
     public function test_morning_digest_notifies_managers_without_changing_prices(): void
     {
         $source = $this->source('hot-by', 'https://hot.by', 'brand_pages_v1');
