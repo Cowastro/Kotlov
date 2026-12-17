@@ -50,6 +50,27 @@ class BoilerRoomKitTest extends TestCase
         $this->assertNotContains('Циркуляционный насос', array_column($bigger['variants'][0]['items'], 'role'));
     }
 
+    public function test_floor_standing_gas_boiler_gets_piping_parts_a_boiler_with_its_own_chimney_gets_none_and_kits_are_labelled_by_price(): void
+    {
+        $zhitomir = $this->item('gazovye', 'Житомир Котел АДГВ-15СН двухконтурный', 2142);
+        $ariston = $this->item('gazovye', 'Газовый котёл Ariston Cares XC 18 FF в комплекте с дымоходом', 1500);
+        $this->mock(PublicAiProductSelection::class)->shouldReceive('recommend')->andReturn(['products' => [
+            $this->payload($zhitomir, 'optimal'), $this->payload($ariston, 'economy'),
+        ]]);
+
+        $kit = app(BoilerRoomKitBuilder::class)->build($this->input(['area' => 100, 'fuel' => 'gas', 'hot_water' => 'combi']));
+
+        [$cheap, $dear] = $kit['variants'];
+        $this->assertSame(['Эконом', 'Оптимум'], [$cheap['label'], $dear['label']]);
+        $this->assertSame(['Котёл'], array_column($cheap['items'], 'role'), 'Ariston: built-in pump/tank, chimney in the box.');
+        $this->assertSame('Уже входит в комплект котла.', $cheap['notes'][0]['text']);
+        $roles = array_column($dear['items'], 'role');
+        $this->assertContains('Циркуляционный насос', $roles);
+        $this->assertContains('Группа безопасности котла', $roles);
+        $this->assertNotContains('Коаксиальный дымоход 60/100', $roles);
+        $this->assertSame('/podbor-dymohoda', $dear['notes'][0]['url']);
+    }
+
     public function test_solid_fuel_house_gets_tank_pump_safety_mixing_group_separator_and_cylinder_with_installation_from(): void
     {
         Setting::set(BoilerRoomKitBuilder::INSTALL_SETTING.'solid', '1500');
@@ -117,11 +138,17 @@ class BoilerRoomKitTest extends TestCase
 
     private function selectorReturns(Product $boiler): void
     {
-        $this->mock(PublicAiProductSelection::class)->shouldReceive('recommend')->andReturn(['products' => [[
+        $this->mock(PublicAiProductSelection::class)->shouldReceive('recommend')->andReturn(['products' => [$this->payload($boiler, 'optimal')]]);
+    }
+
+    /** @return array<string, mixed> */
+    private function payload(Product $boiler, string $role): array
+    {
+        return [
             'id' => $boiler->id, 'name' => $boiler->name, 'price' => (float) $boiler->price,
             'price_formatted' => number_format((float) $boiler->price, 2, '.', ' ').' BYN', 'availability' => 'В наличии',
-            'image' => null, 'url' => '/x/'.$boiler->slug, 'can_add_to_cart' => true, 'role' => 'optimal', 'reason' => 'Подходит по мощности',
-        ]]]);
+            'image' => null, 'url' => '/x/'.$boiler->slug, 'can_add_to_cart' => true, 'role' => $role, 'reason' => 'Подходит по мощности',
+        ];
     }
 
     private function catalog(): void
