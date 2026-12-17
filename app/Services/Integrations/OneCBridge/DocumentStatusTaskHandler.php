@@ -117,7 +117,7 @@ class DocumentStatusTaskHandler implements OneCAgentTaskHandler
             $queries['supplier_orders_'.($i + 1)] = ODataReadTaskHandler::path(OneCSupplierOrderExport::ENTITY,
                 ['$filter' => $filter($chunk)]);
         }
-        $queries += $states + $supplierStates + OneCInvoiceSync::stateQueries($invoices);
+        $queries += $states + $supplierStates + OneCInvoiceSync::stateQueries($invoices) + InvoiceAvailability::queries($invoices);
         foreach ($invoices->chunk(self::CHUNK)->values() as $i => $chunk) {
             $queries['invoices_'.($i + 1)] = ODataReadTaskHandler::path('Document_ЗаказКлиента', ['$filter' => $filter($chunk)]);
         }
@@ -145,6 +145,7 @@ class DocumentStatusTaskHandler implements OneCAgentTaskHandler
         $posted = 0;
         $moved = 0;
         $paid = 0;
+        $coverage = InvoiceAvailability::read($task);
         $invoiceStates = [];
         foreach (array_keys($task->payload['queries'] ?? []) as $query) {
             if (str_starts_with($query, 'invoice_states_')) {
@@ -160,6 +161,9 @@ class DocumentStatusTaskHandler implements OneCAgentTaskHandler
         $cancelledKeys = [];
         $observedAt = $task->picked_at ?? $task->created_at;
         foreach (array_keys((array) data_get($task->payload, 'queries', [])) as $name) {
+            if (str_starts_with($name, 'availability_')) {
+                continue;
+            }
             $part = ODataReadTaskHandler::part($task, $name);
             if (str_starts_with($name, 'invoice_states_')) {
                 continue;
@@ -177,7 +181,7 @@ class DocumentStatusTaskHandler implements OneCAgentTaskHandler
             }
             foreach ($part['code'] === 200 ? (array) data_get($part['json'], 'value', []) : [] as $row) {
                 if (str_starts_with($name, 'invoices_')) {
-                    $checked += app(OneCInvoiceSync::class)->apply($row, $observedAt, $invoiceStates) ? 1 : 0;
+                    $checked += app(OneCInvoiceSync::class)->apply($row, $observedAt, $invoiceStates, $coverage[strtolower($row['Ref_Key'] ?? '')] ?? null) ? 1 : 0;
                     $posted += ($row['Posted'] ?? false) ? 1 : 0;
 
                     continue;

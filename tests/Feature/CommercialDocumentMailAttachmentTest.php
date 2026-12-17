@@ -22,6 +22,60 @@ class CommercialDocumentMailAttachmentTest extends TestCase
 {
     use RefreshDatabase;
 
+    public function test_invoice_can_include_its_own_contract_and_remove_it_on_refresh(): void
+    {
+        Storage::fake('local');
+
+        $manager = User::factory()->create(['role' => 'manager', 'is_active' => true]);
+        CrmMailbox::query()->create([
+            'name' => 'KOTLOV',
+            'email' => 'documents@kotlov.by',
+            'username' => 'documents@kotlov.by',
+            'password' => 'secret',
+            'imap_host' => 'imap.example.com',
+            'imap_port' => 993,
+            'imap_encryption' => 'ssl',
+            'imap_folder' => 'INBOX',
+            'smtp_host' => 'smtp.example.com',
+            'smtp_port' => 465,
+            'smtp_encryption' => 'ssl',
+            'is_enabled' => true,
+        ]);
+
+        $document = CommercialDocument::query()->create([
+            'type' => 'invoice',
+            'client_name' => 'Анна',
+            'client_email' => 'anna@example.com',
+        ]);
+        $document->items()->create([
+            'name' => 'Насос',
+            'quantity' => 1,
+            'unit_price' => 350,
+            'vat_rate' => 20,
+        ]);
+
+        $this->actingAs($manager);
+        $contract = $document->contracts()->create([
+            'seller_snapshot' => [], 'buyer_snapshot' => [], 'terms_snapshot' => [],
+            'generated_pdf_path' => 'contracts/sample.pdf',
+        ]);
+        Storage::disk('local')->put($contract->generated_pdf_path, '%PDF-test');
+        Livewire::test(\App\Filament\Resources\CommercialDocuments\Pages\ViewCommercialDocument::class, ['record' => $document->id])
+            ->mountAction('mail')->assertActionDataSet(['mail_contract' => $contract->id]);
+        $workflow = app(CommercialDocumentWorkflow::class);
+        $thread = $workflow->createMailDraft($document, $manager, $contract->id);
+        $data = CrmMailThreadResource::draftData($thread);
+        $this->assertCount(2, $data['attachments']);
+        $this->assertContains('Договор-'.$contract->number.'.pdf', $data['attachment_file_names']);
+        $this->assertSame('%PDF-test', Storage::disk('local')->get($data['attachments'][1]));
+        $updated = $workflow->createMailDraft($document->fresh(), $manager);
+        $this->assertSame($thread->id, $updated->id);
+        $this->assertCount(1, CrmMailThreadResource::draftData($updated->fresh())['attachments']);
+        $contract->update(['status' => 'cancelled']);
+        $this->expectException(\RuntimeException::class);
+        $workflow->createMailDraft($document->fresh(), $manager, $contract->id);
+    }
+
     public function test_send_button_preserves_generated_pdf_attachment(): void
     {
         Storage::fake('local');

@@ -40,19 +40,63 @@ final class InvoiceAccounting
         };
     }
 
+    private function shipmentStage(array $state): string
+    {
+        $registered = $state['order_state']['Состояние'] ?? '';
+        if ($registered !== '') {
+            return match ($registered) {
+                'ВПроцессеОтгрузки' => 'В процессе отгрузки',
+                'ОжидаетсяОбеспечение' => 'Ожидается обеспечение',
+                default => $registered,
+            };
+        }
+        $supply = $state['supply'] ?? [];
+        $total = $supply['total'] ?? 0;
+        if (($state['posted'] ?? null) === false && ($state['status'] ?? '') === 'КОбеспечению'
+            && ($state['agreed'] ?? null) !== false && $total > 0) {
+            if (($supply['waiting'] ?? 0) > 0) {
+                return 'Ожидается обеспечение';
+            }
+            if (($supply['ready'] ?? 0) === $total) {
+                if (! isset($supply['covered'], $state['checked_at']) || now()->subHours(3)->gte(\Illuminate\Support\Carbon::parse($state['checked_at']))) {
+                    return 'Проверить остатки';
+                }
+
+                return $supply['covered'] === $total ? 'Готов к отгрузке' : 'Ожидается обеспечение';
+            }
+        }
+
+        return match ($state['status'] ?? '') {
+            'КОбеспечению' => 'К обеспечению',
+            'НеСогласован' => 'Не согласован',
+            default => $state['status'] ?? '',
+        };
+    }
+
+    public function shipmentColor(CommercialDocument $document): string
+    {
+        $state = $document->onec_invoice_state;
+        if (! isset($state['matches'])) {
+            return 'gray';
+        }
+        if (($state['deleted'] ?? false) || ! $state['matches']) {
+            return 'danger';
+        }
+
+        return match ($this->shipmentStage($state)) {
+            'Готов к отгрузке' => 'success',
+            'В процессе отгрузки' => 'info',
+            'Ожидается обеспечение', 'Проверить остатки' => 'warning',
+            default => ($state['posted'] ?? false) ? 'success' : 'warning',
+        };
+    }
+
     public function reconciliationStatus(CommercialDocument $document): string
     {
         $state = $document->onec_invoice_state;
 
         $register = $state['order_state'] ?? [];
-        $stage = $register['Состояние'] ?? $state['status'] ?? '';
-        $stage = match ($stage) {
-            'ВПроцессеОтгрузки' => 'В процессе отгрузки',
-            'ОжидаетсяОбеспечение' => 'Ожидается обеспечение',
-            'КОбеспечению' => 'К обеспечению',
-            'НеСогласован' => 'Не согласован',
-            default => $stage,
-        };
+        $stage = $this->shipmentStage($state ?? []);
         $supply = $state['supply'] ?? [];
         $details = match ($state['delivery'] ?? null) {
             'Самовывоз' => ' · Самовывоз',
@@ -60,8 +104,12 @@ final class InvoiceAccounting
             default => '',
         };
         if (($supply['total'] ?? 0) > 0) {
-            $details .= ' · Отгрузить '.$supply['ready'].' из '.$supply['total'];
-            if ($supply['waiting']) {
+            if ($stage === 'Ожидается обеспечение' && isset($supply['covered'])) {
+                $details .= ' · На складе '.$supply['covered'].' из '.$supply['total'];
+            } else {
+                $details .= ' · Отгрузить '.$supply['ready'].' из '.$supply['total'];
+            }
+            if ($supply['waiting'] && $stage !== 'Ожидается обеспечение') {
                 $details .= ' · Ожидается обеспечение ('.$supply['waiting'].')';
             }
         }
@@ -80,7 +128,7 @@ final class InvoiceAccounting
         };
 
         return match (true) {
-            ! $state => 'сверка ожидается',
+            ! isset($state['matches']) => 'сверка ожидается',
             $state['deleted'] => 'помечен на удаление',
             ! $state['matches'] => 'расхождение с 1С'.$approval,
             $state['posted'] => 'проведён · суммы совпадают'.($stage ? ' · '.$stage : '').' · '.$payment.$approval.$details,

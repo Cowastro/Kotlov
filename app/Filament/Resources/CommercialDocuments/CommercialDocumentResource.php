@@ -877,8 +877,8 @@ class CommercialDocumentResource extends Resource
                     ]),
                 Section::make('Документ и клиент')
                     ->icon('heroicon-o-document-text')
-                    ->columns(['default' => 1, 'sm' => 2, 'xl' => 4])
-                    ->columnSpan(['default' => 1, 'xl' => 8])
+                    ->columns(['default' => 1, 'sm' => 2, '2xl' => 3])
+                    ->columnSpan(['default' => 1, 'xl' => 6])
                     ->schema([
                         TextEntry::make('number')->label('Номер')->weight(FontWeight::Bold)->copyable(),
                         TextEntry::make('type')->label('Тип')->badge()
@@ -952,23 +952,11 @@ class CommercialDocumentResource extends Resource
                             ->columnSpanFull()
                             ->visible(fn (CommercialDocument $record): bool => filled($record->contact_history)),
                     ]),
-                Section::make('Договоры')
-                    ->icon('heroicon-o-document-check')
-                    ->columnSpanFull()
-                    ->visible(fn (CommercialDocument $record): bool => $record->contracts()->exists())
-                    ->schema([
-                        ViewEntry::make('contracts_history')
-                            ->hiddenLabel()
-                            ->view('filament.commercial-documents.contracts-history', fn (CommercialDocument $record): array => [
-                                'contracts' => $record->contracts()->with('creator')->get(),
-                            ])
-                            ->columnSpanFull(),
-                    ]),
                 Section::make('Итого')->key('invoiceSummary')
                     ->headerActions([self::termsAction()])
                     ->icon('heroicon-o-calculator')
                     ->columns(2)
-                    ->columnSpan(['default' => 1, 'xl' => 4])
+                    ->columnSpan(['default' => 1, 'xl' => 6])
                     ->schema([
                         TextEntry::make('subtotal')->label('Товары')->money(fn (CommercialDocument $record): string => $record->currency),
                         TextEntry::make('discount_total')->label('Скидка')->money(fn (CommercialDocument $record): string => $record->currency),
@@ -979,6 +967,8 @@ class CommercialDocumentResource extends Resource
                         TextEntry::make('vat_total')->label('НДС по строкам')->money(fn (CommercialDocument $record): string => $record->currency)
                             ->visible(fn (CommercialDocument $record): bool => (bool) $record->calculation_method),
                         TextEntry::make('onec_invoice_number')->label('Счёт в 1С (заказ клиента)')
+                            ->columnSpanFull()
+                            ->color(fn (CommercialDocument $record): string => app(InvoiceAccounting::class)->shipmentColor($record))
                             ->state(fn (CommercialDocument $record): string => app(InvoiceAccounting::class)->exportStatus($record))
                             ->visible(fn (CommercialDocument $record): bool => $record->type === 'invoice'),
                         TextEntry::make('delivery_to_client')
@@ -993,6 +983,18 @@ class CommercialDocumentResource extends Resource
                         TextEntry::make('delivery_terms')->label('Срок поставки')->columnSpanFull(),
                         TextEntry::make('notes')->label('Примечание')->columnSpanFull()
                             ->visible(fn (CommercialDocument $record): bool => filled($record->notes)),
+                    ]),
+                Section::make('Договоры')
+                    ->icon('heroicon-o-document-check')
+                    ->columnSpanFull()
+                    ->visible(fn (CommercialDocument $record): bool => $record->contracts()->exists())
+                    ->schema([
+                        ViewEntry::make('contracts_history')
+                            ->hiddenLabel()
+                            ->view('filament.commercial-documents.contracts-history', fn (CommercialDocument $record): array => [
+                                'contracts' => $record->contracts()->with('creator')->get(),
+                            ])
+                            ->columnSpanFull(),
                     ]),
                 Section::make('Позиции')
                     ->icon('heroicon-o-shopping-cart')
@@ -1065,12 +1067,7 @@ class CommercialDocumentResource extends Resource
                     ->searchable()->sortable()->placeholder('Не связан')
                     ->description(fn (CommercialDocument $record): ?string => $record->onec_invoice_guid
                         ? app(InvoiceAccounting::class)->reconciliationStatus($record) : null)
-                    ->color(fn (CommercialDocument $record): string => match (true) {
-                        ! $record->onec_invoice_state => 'gray',
-                        $record->onec_invoice_state['deleted'] || ! $record->onec_invoice_state['matches'] => 'danger',
-                        $record->onec_invoice_state['posted'] => 'success',
-                        default => 'warning',
-                    }),
+                    ->color(fn (CommercialDocument $record): string => app(InvoiceAccounting::class)->shipmentColor($record)),
                 TextColumn::make('follow_up_stage')->label('Стадия')->badge()->placeholder('—')
                     ->hidden(fn ($livewire): bool => $livewire->activeTab === 'invoices')
                     ->formatStateUsing(fn (?string $state): string => CommercialDocument::FOLLOW_UP_STAGES[$state] ?? (string) $state)
