@@ -64,7 +64,7 @@ final class InvoiceLookup
         foreach (['buyer' => ['Контрагент_Key', $invoice->client_unp], 'seller' => ['Организация_Key', $invoice->seller_snapshot['unp'] ?? null], 'currency' => ['Валюта_Key', 'BYN']] as $key => [$field, $value]) {
             $card = $refs[$key][0] ?? [];
             $this->check(count($refs[$key] ?? []) === 1 && ! ($card['DeletionMark'] ?? true) && ($card['Ref_Key'] ?? null) === ($row[$field] ?? '')
-                && filled($value) && trim($card[$key === 'currency'?'Description':'ИНН'] ?? '') === trim($value), 'Не совпадают УНП сторон или валюта.');
+                && filled($value) && trim($card[$key === 'currency' ? 'Description' : 'ИНН'] ?? '') === trim($value), 'Не совпадают УНП сторон или валюта.');
         }
         $lines = $row['Товары'] ?? [];
         $this->check($lines && count($lines) === $invoice->items->count(), 'Разное число строк.');

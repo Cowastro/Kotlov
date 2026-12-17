@@ -74,7 +74,7 @@ final class OneCInvoiceSync
         }
         $register = collect($states)->filter(fn ($s) => strtolower($s['Заказ'] ?? '') === strtolower($document->onec_invoice_guid));
         $state = ['order_state' => $register->count() === 1 ? $register->first() : null,
-            'checked_at'  => $observedAt->toIso8601String(), 'posted' => (bool) ($row['Posted'] ?? false),
+            'checked_at' => $observedAt->toIso8601String(), 'posted' => (bool) ($row['Posted'] ?? false),
             'deleted' => (bool) ($row['DeletionMark'] ?? false), 'status' => $row['Статус'] ?? null,
             'total' => $row['СуммаДокумента'] ?? null, 'matches' => $matches] + ($document->onec_invoice_state ?? []);
         $document->forceFill(['onec_invoice_state' => $state, 'onec_invoice_number' => ($row['Number'] ?? '') ?: $document->onec_invoice_number])->saveQuietly();

@@ -22,6 +22,7 @@ use App\Services\CommercialDocuments\CommercialDocumentRevisionComparison;
 use App\Services\CommercialDocuments\CommercialDocumentSentMail;
 use App\Services\CommercialDocuments\CommercialOfferCopilotService;
 use App\Services\CommercialDocuments\InvoiceAccounting;
+use App\Services\CommercialDocuments\InvoiceMargin;
 use App\Services\CommercialDocuments\QuickCommercialOfferService;
 use App\Services\Crm\BelarusTaxpayerRegistry;
 use App\Services\Crm\CrmCounterpartyFromTaxpayerLookup;
@@ -953,7 +954,7 @@ class CommercialDocumentResource extends Resource
                             ->hiddenLabel()
                             ->view('filament.commercial-documents.items-table', fn (CommercialDocument $record): array => [
                                 'items' => $record->items,
-                                'report' => $record->type === 'invoice' ? app(\App\Services\CommercialDocuments\InvoiceMargin::class)->report($record) : null,
+                                'report' => $record->type === 'invoice' ? app(InvoiceMargin::class)->report($record) : null,
                                 'accounting' => (bool) $record->calculation_method,
                             ])
                             ->columnSpanFull(),
