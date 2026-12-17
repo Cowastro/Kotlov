@@ -248,6 +248,26 @@ class InvoiceAccountingTest extends TestCase
         app(OneCInvoiceExport::class)->enqueue($invoice, $profile->id, $user);
     }
 
+    public function test_invoice_fallback_is_scoped_to_missing_manager_and_preserves_author(): void
+    {
+        $user = User::factory()->create(['role' => 'admin', 'is_active' => true, 'onec_user_key' => '00000000-0000-4000-8000-000000000099']);
+        $manager = User::factory()->create(['name' => 'Нет Соответствия']);
+        $invoice = $this->calculate($this->invoice(), $user);
+        $invoice->setRelation('manager', $manager);
+        $this->mappings($invoice, $user);
+        $profile = $this->profile();
+        $key = '00000000-0000-4000-8000-000000000098';
+        OneCReference::create(['kind' => 'user', 'description' => 'Другой Менеджер', 'ref_key' => $key, 'deletion_mark' => false, 'is_folder' => false]);
+        $profile->update(['meta' => array_merge($profile->meta, ['invoice_manager_fallbacks' => [$manager->id => $key]])]);
+        $service = app(OneCInvoiceExport::class);
+        $this->assertSame($key, $service->preview($invoice, $profile->id, $user)['body']['Менеджер_Key']);
+        $manager->onec_user_key = $user->onec_user_key;
+        $this->assertSame($user->onec_user_key, $service->preview($invoice, $profile->id, $user)['body']['Менеджер_Key']);
+        $manager->onec_user_key = null;
+        $this->expectException(DomainException::class);
+        $service->preview($invoice, $profile->id, $manager);
+    }
+
     public function test_manager_can_open_export_preview_and_explicitly_queue_invoice(): void
     {
         $user = User::factory()->create(['role' => 'admin', 'is_active' => true, 'onec_user_key' => '00000000-0000-4000-8000-000000000099']);
