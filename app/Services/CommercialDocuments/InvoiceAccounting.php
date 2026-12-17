@@ -36,7 +36,7 @@ final class InvoiceAccounting
         return $task ? $task->statusLabel().' · задача №'.$task->id : match (true) {
             $document->calculation_method === InvoiceCalculator::METHOD => 'Не связан · привяжите существующий или отправьте новый заказ',
             $document->status === 'draft' => 'Не связан · привяжите заказ или подготовьте расчёт для 1С',
-            default => 'Не связан · привяжите заказ. Для новой выгрузки нужен черновик с расчётом без НДС.',
+            default => 'Не связан · привяжите существующий заказ или создайте новый в 1С.',
         };
     }
 

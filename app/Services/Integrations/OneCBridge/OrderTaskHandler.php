@@ -67,6 +67,7 @@ class OrderTaskHandler implements OneCAgentTaskHandler
             }
             $number = (string) ($result['data']['document_number'] ?? '');
             $order->forceFill(['onec_invoice_guid' => $key, 'onec_invoice_number' => $number,
+                'onec_invoice_state' => isset($task->payload['invoice_item_ids']) ? ['item_ids' => $task->payload['invoice_item_ids'], 'expected' => $task->payload['body']] : $order->onec_invoice_state,
                 'onec_invoice_exported_at' => now()])->saveQuietly();
             app(OneCInvoiceSync::class)->enqueue($order, $task->creator);
 
