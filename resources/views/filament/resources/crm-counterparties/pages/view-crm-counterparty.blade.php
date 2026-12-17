@@ -188,6 +188,20 @@
                 </div>
             </section>
 
+            @if(auth()->user()?->isManager())
+                <section class="crm-card" id="client-contracts">
+                    <div class="crm-card-head"><x-heroicon-o-document-text/>Договоры клиента</div>
+                    <div style="padding: 1rem">
+                        @php($frameworks = $counterparty->frameworkContracts()->with('creator')->get())
+                        @if($frameworks->isEmpty())
+                            Рамочных договоров пока нет.
+                        @else
+                            @include('filament.commercial-documents.contracts-history', ['contracts' => $frameworks])
+                        @endif
+                    </div>
+                </section>
+            @endif
+
             <section class="crm-card" id="client-timeline">
                 <div class="crm-card-head"><x-heroicon-o-clock/>Единая цепочка клиента</div>
                 @if($timeline->isNotEmpty())

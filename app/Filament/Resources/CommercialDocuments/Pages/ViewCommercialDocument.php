@@ -539,7 +539,7 @@ class ViewCommercialDocument extends ViewRecord
                     if ($this->record->type !== 'invoice' || ! auth()->user()?->isManager()) {
                         return [];
                     }
-                    $contracts = $this->record->contracts()->whereIn('status', ['generated', 'sent', 'signed'])
+                    $contracts = $this->record->availableContracts()->whereIn('status', ['generated', 'sent', 'signed'])
                         ->whereNotNull('generated_pdf_path')->get();
 
                     return [
@@ -547,7 +547,7 @@ class ViewCommercialDocument extends ViewRecord
                             ->options(['none' => 'Только счёт (PDF)'] + $contracts->mapWithKeys(fn ($contract) => [
                                 $contract->id => 'Счёт и договор '.$contract->number.' от '.$contract->contract_date->format('d.m.Y').' (два PDF)',
                             ])->all())
-                            ->default($contracts->count() === 1 ? $contracts->first()->id : 'none')
+                            ->default($contracts->count() === 1 && $contracts->first()->commercial_document_id ? $contracts->first()->id : 'none')
                             ->helperText($contracts->isEmpty()
                                 ? 'К счёту пока нет договора в PDF. Если он нужен, сначала сформируйте его в разделе «Документы».'
                                 : 'Перед отправкой вы сможете проверить текст и вложения.'),

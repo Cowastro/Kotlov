@@ -602,7 +602,7 @@ class CommercialDocumentWorkflow
 
         $contract = null;
         if ($contractId !== null) {
-            $contract = $document->contracts()->whereIn('status', ['generated', 'sent', 'signed'])->find($contractId);
+            $contract = $document->availableContracts()->whereIn('status', ['generated', 'sent', 'signed'])->find($contractId);
             if (! $user->isManager() || $document->type !== 'invoice' || ! $contract?->generated_pdf_path
                 || ! \Illuminate\Support\Facades\Storage::disk('local')->exists($contract->generated_pdf_path)) {
                 throw new RuntimeException('Договор недоступен. Проверьте вложения и выберите договор этого счёта.');
