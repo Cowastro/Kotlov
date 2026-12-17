@@ -3,8 +3,8 @@
 namespace Tests\Feature;
 
 use App\Filament\Resources\CommercialDocuments\CommercialDocumentResource;
-use App\Filament\Resources\CommercialDocuments\Pages\ListCommercialDocuments;
 use App\Filament\Resources\CommercialDocuments\Pages\EditCommercialDocument;
+use App\Filament\Resources\CommercialDocuments\Pages\ListCommercialDocuments;
 use App\Filament\Resources\CommercialDocuments\Pages\ViewCommercialDocument;
 use App\Models\CommercialDocument;
 use App\Models\IntegrationProduct;
@@ -228,6 +228,18 @@ class InvoiceAccountingTest extends TestCase
             ->assertHasNoActionErrors();
         $this->assertSame(InvoiceCalculator::METHOD, $invoice->fresh()->calculation_method);
         $this->assertTrue(CommercialDocumentResource::canEdit($invoice->fresh()));
+    }
+
+    public function test_draft_linked_to_1c_hides_edit_button_instead_of_leading_to_403(): void
+    {
+        $user = User::factory()->create(['role' => 'admin', 'is_active' => true]);
+        $this->actingAs($user);
+        $invoice = $this->calculate($this->invoice(), $user);
+        Livewire::test(ViewCommercialDocument::class, ['record' => $invoice->id])->assertActionVisible('edit');
+
+        $invoice->forceFill(['onec_invoice_guid' => (string) Str::uuid()])->saveQuietly();
+        Livewire::test(ViewCommercialDocument::class, ['record' => $invoice->id])->assertActionHidden('edit');
+        $this->get(CommercialDocumentResource::getUrl('edit', ['record' => $invoice]))->assertForbidden();
     }
 
     public function test_editing_a_calculated_draft_resets_the_calculation_instead_of_forbidding_it(): void
