@@ -86,6 +86,7 @@ class OneCAgentTasks
                 $this->giveUpStale();
                 $task = OneCAgentTask::query()
                     ->when($types !== null, fn ($q) => $q->whereIn('type', $types))
+                    ->when(($agentVersion ?? 0) < 26, fn ($q) => $q->where('type', '!=', PurchaseDraftHandler::TYPE))
                     ->when(($agentVersion ?? 0) < LabelCardRepairTaskHandler::MIN_VERSION, fn ($q) => $q->where('type', '!=', LabelCardRepairTaskHandler::TYPE))
                     ->when(($agentVersion ?? 0) < ItemRequisitesTaskHandler::MIN_VERSION, fn ($q) => $q->where('type', '!=', ItemRequisitesTaskHandler::TYPE))
                     ->when(($agentVersion ?? 0) < LabelItemUpdateTaskHandler::MIN_VERSION, fn ($q) => $q->where('type', '!=', LabelItemUpdateTaskHandler::TYPE))

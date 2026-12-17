@@ -63,6 +63,9 @@ class OneCAgentController extends Controller
         // A task waits for the agent version that can do it: customer orders from 8 (drafts), items from 5, supplier orders from 6.
         $version = (int) $request->header('X-Kotlov-Agent', '1');
         $tooNew = array_merge($version < 8 ? [OrderTaskHandler::TYPE] : [], $version < 5 ? [ItemTaskHandler::TYPE] : [], $version < 6 ? [SupplierOrderTaskHandler::TYPE] : []);
+        if ($version < 26) {
+            $tooNew[] = 'purchase_draft';
+        }
         if ($version < 17) {
             $tooNew[] = OrderSupplyTaskHandler::TYPE;
         }
