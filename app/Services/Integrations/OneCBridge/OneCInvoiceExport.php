@@ -228,7 +228,7 @@ final class OneCInvoiceExport
         return 'kotlov-invoice-'.$document->id;
     }
 
-    private function linkedOrders(CommercialDocument $document): Builder
+    public function linkedOrders(CommercialDocument $document): Builder
     {
         return Order::query()->where(fn ($query) => $query
             ->whereIn('commercial_document_id', array_filter([$document->id, $document->source_document_id]))

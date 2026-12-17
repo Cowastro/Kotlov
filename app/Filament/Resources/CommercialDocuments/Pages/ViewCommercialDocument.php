@@ -57,6 +57,8 @@ class ViewCommercialDocument extends ViewRecord
     protected function getHeaderActions(): array
     {
         return [
+            InvoiceAccountingActions::attach(),
+            InvoiceAccountingActions::refreshStatus(),
             InvoiceAccountingActions::calculate(),
             InvoiceAccountingActions::export(),
             RecordCommercialDocumentContactAction::make(),

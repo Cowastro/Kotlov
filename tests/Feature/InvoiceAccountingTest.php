@@ -347,6 +347,45 @@ class InvoiceAccountingTest extends TestCase
         $this->assertNotEmpty(array_filter($problems, fn ($problem) => str_contains($problem, 'Второй заказ не создаётся')));
     }
 
+    public function test_sent_invoice_preserves_lines_and_reads_margin_and_payment_from_order_register(): void
+    {
+        $invoice = $this->invoice();
+        $invoice->update(['status' => 'sent', 'client_unp' => '123', 'seller_snapshot' => ['unp' => '456']]);
+        $actor = User::factory()->create(['role' => 'admin', 'is_active' => true]);
+        $this->actingAs($actor);
+        Livewire::test(ViewCommercialDocument::class, ['record' => $invoice->id])
+            ->assertActionVisible('invoice_attach')->mountAction('invoice_attach')->assertActionMounted('invoice_attach');
+        $guid = (string) \Illuminate\Support\Str::uuid();
+        $row = ['Ref_Key' => $guid, 'Number' => '2301', 'Posted' => true, 'DeletionMark' => false,
+            'СуммаДокумента' => 2632.04, 'ЦенаВключаетНДС' => false, 'DataVersion' => 'v1',
+            'Контрагент_Key' => 'a', 'Организация_Key' => 'b', 'Валюта_Key' => 'c', 'Статус' => 'Закрыт'];
+        $refs = ['buyer' => [['Ref_Key' => 'a', 'DeletionMark' => false, 'ИНН' => '123']],
+            'seller' => [['Ref_Key' => 'b', 'DeletionMark' => false, 'ИНН' => '456']],
+            'currency' => [['Ref_Key' => 'c', 'DeletionMark' => false, 'Description' => 'BYN']]];
+        $ids = [];
+        foreach ($invoice->items->reverse() as $item) {
+            $id = (string) \Illuminate\Support\Str::uuid();
+            $ids[] = $item->id;
+            \App\Models\OneCItem::create(['ref_key' => $id, 'description' => $item->name, 'code' => 'TS'.$item->id, 'cost_net' => 1, 'deletion_mark' => false, 'synced_at' => now()]);
+            $row['Товары'][] = ['Номенклатура_Key' => $id, 'Количество' => $item->quantity, 'Цена' => $item->unit_price,
+                'Сумма' => $item->line_total, 'СуммаНДС' => 0, 'СуммаСНДС' => $item->line_total];
+        }
+        $plan = app(\App\Services\Integrations\OneCBridge\InvoiceLookup::class)->prepare($invoice, $row, $refs);
+        $invoice->forceFill(['onec_invoice_guid' => $guid, 'onec_invoice_state' => ['expected' => $plan['expected'], 'item_ids' => $ids]])->saveQuietly();
+        $sync = app(OneCInvoiceSync::class);
+        $sync->apply($row, now(), [['Заказ' => $guid, 'Состояние' => 'Закрыт', 'ПроцентОплаты' => 0, 'СуммаДолга' => 0]]);
+        $this->assertStringContainsString('Закрыт · оплата не подтверждена', app(InvoiceAccounting::class)->exportStatus($invoice->refresh()));
+        $report = app(\App\Services\CommercialDocuments\InvoiceMargin::class)->report($invoice);
+        $this->assertTrue($report['complete']);
+        $this->assertSame(2100, $report['cost']);
+        $this->assertSame('Ниппель', $report['rows'][$ids[3]]['card']->description);
+        $sync->apply($row, now()->addMinute(), [['Заказ' => $guid, 'ПроцентОплаты' => 100]]);
+        $this->assertStringContainsString('оплачен', app(InvoiceAccounting::class)->exportStatus($invoice->refresh()));
+        $this->assertSame('sent', $invoice->status);
+        Livewire::test(ViewCommercialDocument::class, ['record' => $invoice->id])
+            ->assertActionHidden('invoice_attach')->assertActionHidden('invoice_export')->assertSee('Расчётная маржа');
+    }
+
     private function pdfHtml(CommercialDocument $invoice): string
     {
         return view('pdf.commercial-document', ['document' => $invoice, 'seller' => config('legal.commercial_documents'),

@@ -33,18 +33,29 @@ final class InvoiceAccounting
         }
         $task = OneCAgentTask::query()->whereMorphedTo('subject', $document)->where('type', 'onec_order')->latest('id')->first();
 
-        return $task ? $task->statusLabel().' · задача №'.$task->id : 'Не выгружен';
+        return $task ? $task->statusLabel().' · задача №'.$task->id : match (true) {
+            $document->calculation_method === InvoiceCalculator::METHOD => 'Не связан · привяжите существующий или отправьте новый заказ',
+            $document->status === 'draft' => 'Не связан · привяжите заказ или подготовьте расчёт для 1С',
+            default => 'Не связан · привяжите заказ. Для новой выгрузки нужен черновик с расчётом без НДС.',
+        };
     }
 
     public function reconciliationStatus(CommercialDocument $document): string
     {
         $state = $document->onec_invoice_state;
 
+        $register = $state['order_state'] ?? [];
+        $stage = $register['Состояние'] ?? $state['status'] ?? '';
+        $percent = $register['ПроцентОплаты'] ?? null;
+        $payment = is_numeric($percent) && $percent >= 100 ? 'оплачен' : (
+            is_numeric($percent) && $percent > 0 ? 'оплачено '.$percent.'%' : 'оплата не подтверждена'
+        );
+
         return match (true) {
             ! $state => 'сверка ожидается',
             $state['deleted'] => 'помечен на удаление',
             ! $state['matches'] => 'расхождение с 1С',
-            $state['posted'] => 'проведён · суммы совпадают',
+            $state['posted'] => 'проведён · суммы совпадают'.($stage ? ' · '.$stage : '').' · '.$payment,
             default => 'не проведён · суммы совпадают',
         };
     }

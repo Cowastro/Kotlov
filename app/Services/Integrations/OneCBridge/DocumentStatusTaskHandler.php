@@ -117,7 +117,7 @@ class DocumentStatusTaskHandler implements OneCAgentTaskHandler
             $queries['supplier_orders_'.($i + 1)] = ODataReadTaskHandler::path(OneCSupplierOrderExport::ENTITY,
                 ['$filter' => $filter($chunk)]);
         }
-        $queries += $states + $supplierStates;
+        $queries += $states + $supplierStates + OneCInvoiceSync::stateQueries($invoices);
         foreach ($invoices->chunk(self::CHUNK)->values() as $i => $chunk) {
             $queries['invoices_'.($i + 1)] = ODataReadTaskHandler::path('Document_ЗаказКлиента', ['$filter' => $filter($chunk)]);
         }
@@ -145,6 +145,15 @@ class DocumentStatusTaskHandler implements OneCAgentTaskHandler
         $posted = 0;
         $moved = 0;
         $paid = 0;
+        $invoiceStates = [];
+        foreach (array_keys($task->payload['queries'] ?? []) as $query) {
+            if (str_starts_with($query, 'invoice_states_')) {
+                $part = ODataReadTaskHandler::part($task, $query);
+                if ($part['code'] === 200) {
+                    $invoiceStates = array_merge($invoiceStates, $part['json']['value'] ?? []);
+                }
+            }
+        }
         $stateRows = [];
         $supplierStateRows = [];
         $checkedOrders = [];
@@ -152,6 +161,9 @@ class DocumentStatusTaskHandler implements OneCAgentTaskHandler
         $observedAt = $task->picked_at ?? $task->created_at;
         foreach (array_keys((array) data_get($task->payload, 'queries', [])) as $name) {
             $part = ODataReadTaskHandler::part($task, $name);
+            if (str_starts_with($name, 'invoice_states_')) {
+                continue;
+            }
             if (str_starts_with($name, 'supplier_states_')) {
                 $supplierStateRows = array_merge($supplierStateRows, $part['code'] === 200 ? (array) data_get($part['json'], 'value', []) : []);
 
@@ -165,7 +177,7 @@ class DocumentStatusTaskHandler implements OneCAgentTaskHandler
             }
             foreach ($part['code'] === 200 ? (array) data_get($part['json'], 'value', []) : [] as $row) {
                 if (str_starts_with($name, 'invoices_')) {
-                    $checked += app(OneCInvoiceSync::class)->apply($row, $observedAt) ? 1 : 0;
+                    $checked += app(OneCInvoiceSync::class)->apply($row, $observedAt, $invoiceStates) ? 1 : 0;
                     $posted += ($row['Posted'] ?? false) ? 1 : 0;
 
                     continue;

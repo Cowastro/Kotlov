@@ -953,6 +953,7 @@ class CommercialDocumentResource extends Resource
                             ->hiddenLabel()
                             ->view('filament.commercial-documents.items-table', fn (CommercialDocument $record): array => [
                                 'items' => $record->items,
+                                'report' => $record->type === 'invoice' ? app(\App\Services\CommercialDocuments\InvoiceMargin::class)->report($record) : null,
                                 'accounting' => (bool) $record->calculation_method,
                             ])
                             ->columnSpanFull(),
