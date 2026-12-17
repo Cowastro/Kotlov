@@ -71,11 +71,11 @@ class PublicAiSelectionRunResource extends Resource
                 TextColumn::make('answers')->label('Параметры')
                     ->formatStateUsing(fn ($state): string => self::formatAnswers($state))->wrap()->limit(90)->placeholder('—'),
                 TextColumn::make('result_count')->label('Найдено')->numeric()->sortable(),
-                TextColumn::make('selectedProduct.name')->label('Открыл товар')->placeholder('—')->wrap()->limit(60),
+                TextColumn::make('selectedProduct.name')->label('Выбранный товар')->placeholder('—')->wrap()->limit(60),
                 TextColumn::make('status')->label('Итог')->badge()->sortable()
                     ->formatStateUsing(fn (string $state): string => PublicAiSelectionRun::STATUSES[$state] ?? $state)
                     ->color(fn (string $state): string => match ($state) {
-                        'lead_captured' => 'success', 'product_opened' => 'info',
+                        'lead_captured', 'cart_added' => 'success', 'product_opened' => 'info',
                         'no_results', 'abandoned' => 'danger', 'completed' => 'warning', default => 'gray',
                     }),
                 TextColumn::make('contactRequest.phone')->label('Контакт')->copyable()->placeholder('—')
@@ -117,6 +117,7 @@ class PublicAiSelectionRunResource extends Resource
                 TextEntry::make('recommended_at')->label('Получил подбор')->dateTime('d.m.Y H:i:s')->placeholder('—'),
                 TextEntry::make('lead_prompted_at')->label('Открыл форму контакта')->dateTime('d.m.Y H:i:s')->placeholder('—'),
                 TextEntry::make('product_opened_at')->label('Открыл товар')->dateTime('d.m.Y H:i:s')->placeholder('—'),
+                TextEntry::make('cart_added_at')->label('Положил в корзину')->dateTime('d.m.Y H:i:s')->placeholder('—'),
                 TextEntry::make('contact_submitted_at')->label('Оставил контакт')->dateTime('d.m.Y H:i:s')->placeholder('—'),
                 TextEntry::make('abandoned_at')->label('Ушёл')->dateTime('d.m.Y H:i:s')->placeholder('—'),
             ]),

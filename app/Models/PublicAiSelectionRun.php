@@ -12,6 +12,7 @@ class PublicAiSelectionRun extends Model
         'completed' => 'Получил варианты',
         'no_results' => 'Ничего не найдено',
         'product_opened' => 'Открыл товар',
+        'cart_added' => 'Положил в корзину',
         'lead_captured' => 'Оставил контакт',
         'abandoned' => 'Ушёл без результата',
     ];
@@ -34,6 +35,7 @@ class PublicAiSelectionRun extends Model
         'lead_prompted_at',
         'contact_submitted_at',
         'product_opened_at',
+        'cart_added_at',
         'abandoned_at',
     ];
 
@@ -44,6 +46,7 @@ class PublicAiSelectionRun extends Model
         'lead_prompted_at' => 'datetime',
         'contact_submitted_at' => 'datetime',
         'product_opened_at' => 'datetime',
+        'cart_added_at' => 'datetime',
         'abandoned_at' => 'datetime',
     ];
 

@@ -74,7 +74,7 @@ class PublicAiSelectionController extends Controller
         $data = $request->validate([
             'run_id' => ['required', 'integer'],
             'run_token' => ['required', 'string', 'max:100'],
-            'event' => ['required', Rule::in(['lead_prompted', 'product_opened', 'abandoned'])],
+            'event' => ['required', Rule::in(['lead_prompted', 'product_opened', 'cart_added', 'abandoned'])],
             'product_id' => ['nullable', 'integer'],
             'step' => ['nullable', Rule::in(['questions', 'results', 'lead'])],
         ]);
@@ -91,12 +91,23 @@ class PublicAiSelectionController extends Controller
                 $run->update([
                     'selected_product_id' => $productId,
                     'product_opened_at' => now(),
-                    'status' => 'product_opened',
+                    // Opening a card after putting one in the cart must not hide the better outcome.
+                    'status' => in_array($run->status, ['cart_added', 'lead_captured'], true) ? $run->status : 'product_opened',
                     'current_step' => 'product',
                 ]);
             }
+        } elseif ($data['event'] === 'cart_added') {
+            $productId = (int) ($data['product_id'] ?? 0);
+            if (in_array($productId, array_map('intval', $run->result_product_ids ?? []), true)) {
+                $run->update([
+                    'selected_product_id' => $productId,
+                    'cart_added_at' => $run->cart_added_at ?? now(),
+                    'status' => $run->status === 'lead_captured' ? 'lead_captured' : 'cart_added',
+                    'current_step' => 'cart',
+                ]);
+            }
         } else {
-            if (in_array($run->status, ['product_opened', 'lead_captured'], true)) {
+            if (in_array($run->status, ['product_opened', 'cart_added', 'lead_captured'], true)) {
                 return response()->json(['accepted' => true]);
             }
             $updates = [

@@ -27,6 +27,9 @@
     var supportChatLastDay = '';
     var supportChatLoaded = false;
     var teaserAutoHideTimer = null;
+    var pageContext = null;
+    try { pageContext = root.dataset.pageContext ? JSON.parse(root.dataset.pageContext) : null; } catch (error) { pageContext = null; }
+    if (!pageContext || !pageContext.id || !pageContext.name) pageContext = null;
 
     function all(selector) { return Array.prototype.slice.call(document.querySelectorAll(selector)); }
     function one(selector, context) { return (context || document).querySelector(selector); }
@@ -59,12 +62,12 @@
 
     function updateConsultantAvailability() {
         var minutes = minskMinutesNow();
-        var online = minutes >= 9 * 60 && minutes < 20 * 60;
+        var online = minutes >= 9 * 60 && minutes < 18 * 60;
         all('[data-consultant-status]').forEach(function (status) {
             status.classList.toggle('is-online', online);
             status.classList.toggle('is-offline', !online);
             var text = one('[data-consultant-status-text]', status);
-            if (text) text.textContent = online ? 'Консультант онлайн до 20:00' : 'Сейчас не в сети — ответим утром';
+            if (text) text.textContent = online ? 'Консультант онлайн до 18:00' : 'Сейчас не в сети — ответим утром';
         });
         all('[data-quick-callback-label]').forEach(function (label) {
             label.textContent = online ? 'Перезвоним за 5 минут' : 'Заказать звонок на утро';
@@ -548,6 +551,19 @@
             card.appendChild(make('p', 'ai-selector-product__reason', product.reason));
             addList(card, 'Подтверждено', product.confirmed, 'ai-selector-product__confirmed');
             addList(card, 'Нужно проверить', product.verify, 'ai-selector-product__verify');
+            if (product.can_add_to_cart) {
+                // The site's global «.btn-add-to-cart» handler adds it and opens the mini cart.
+                var cart = make('a', 'tf-btn btn-primary btn-add-to-cart ai-selector-product__cart', 'В корзину');
+                cart.href = '#shoppingCart';
+                cart.dataset.productId = String(product.id);
+                cart.setAttribute('aria-label', 'Добавить ' + product.name + ' в корзину');
+                cart.addEventListener('click', function () {
+                    state.productOpened = true;
+                    trackEvent('cart_added', { product_id: product.id });
+                    modal.hide();
+                });
+                card.appendChild(cart);
+            }
             var link = make('a', 'tf-btn btn-outline-dark ai-selector-product__link', 'Открыть товар');
             link.href = product.url;
             link.addEventListener('click', function () {
@@ -872,7 +888,20 @@
         writeStorage('kotlov_ai_selector_intro_seen', String(Date.now()));
     });
 
+    var pageContextBox = one('[data-ai-page-context]', modalElement);
+    if (pageContextBox && pageContext) {
+        one('[data-ai-page-context-name]', pageContextBox).textContent = pageContext.name;
+        one('[data-ai-page-context-use]', pageContextBox).addEventListener('click', function () {
+            if (pageContext.category_id) {
+                selectCatalogCategory({ id: pageContext.category_id, name: pageContext.category_name || '', path: pageContext.category_name || '' });
+            }
+            intentInput.value = 'Подберите похожие варианты на «' + pageContext.name + '»';
+            intentInput.focus();
+        });
+    }
+
     modalElement.addEventListener('show.bs.modal', function () {
+        if (pageContextBox) pageContextBox.hidden = !pageContext;
         document.body.classList.add('ai-selector-is-open');
         if (teaser) teaser.hidden = true;
         loadCategories();

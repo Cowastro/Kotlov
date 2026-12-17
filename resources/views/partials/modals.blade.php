@@ -276,7 +276,7 @@
                 <div class="ai-selector-modal__eyebrow mb-8">Быстрый ответ</div>
                 <div class="quick-callback-status is-online mb-8" data-consultant-status>
                     <span class="quick-callback-status__dot" aria-hidden="true"></span>
-                    <span data-consultant-status-text>Консультант онлайн до 20:00</span>
+                    <span data-consultant-status-text>Консультант онлайн до 18:00</span>
                 </div>
                 <h3 class="title-pop mb-8" id="quickCallbackTitle" data-quick-callback-label>Перезвоним за 5 минут</h3>
                 <p class="desc-pop cl-text-2">Оставьте номер — специалист быстро уточнит задачу и поможет с выбором.</p>
@@ -329,7 +329,7 @@
             @unless($cityContact['online_only'] ?? false)
             <div class="support-chat__availability is-online" data-consultant-status>
                 <span class="quick-callback-status__dot" aria-hidden="true"></span>
-                <span data-consultant-status-text>Консультант онлайн до 20:00</span>
+                <span data-consultant-status-text>Консультант онлайн до 18:00</span>
             </div>
             @endunless
         </div>
