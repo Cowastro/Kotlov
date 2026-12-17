@@ -34,6 +34,9 @@ final class ExistingInvoice
 
     public function prepare(CommercialDocument $invoice, string $number, array $data): array
     {
+        // Compare persisted values on both passes. MySQL normalizes JSON and decimal
+        // columns when saving, so the in-memory model after update can differ.
+        $invoice = CommercialDocument::findOrFail($invoice->getKey());
         $this->check($this->accounting->editable($invoice) && ! $invoice->closed_at, 'Нужен актуальный черновик без выгрузки.');
         $this->check(count($data['orders']) === 1, 'Нужен ровно один заказ.');
         $row = $this->single($data['orders'], 'Number', $number);

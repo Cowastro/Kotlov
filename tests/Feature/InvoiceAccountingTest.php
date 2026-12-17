@@ -403,6 +403,8 @@ class InvoiceAccountingTest extends TestCase
                 $this->assertNull($invoice->refresh()->onec_invoice_guid);
             }
         }
+        $invoice->refresh();
+        $this->assertSame($token, $service->prepare($invoice, $number, $data)['token']);
         $changed = $data;
         $changed['orders'][0]['DataVersion'] = 'v2';
         try {
