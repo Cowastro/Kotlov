@@ -3,6 +3,7 @@
 namespace Tests\Feature;
 
 use App\Filament\Resources\CommercialDocuments\CommercialDocumentResource;
+use App\Filament\Resources\CommercialDocuments\Pages\EditCommercialDocument;
 use App\Filament\Resources\CommercialDocuments\Pages\ListCommercialDocuments;
 use App\Filament\Resources\CommercialDocuments\Pages\ViewCommercialDocument;
 use App\Models\CommercialDocument;
@@ -226,7 +227,38 @@ class InvoiceAccountingTest extends TestCase
             ->callMountedAction(['rows' => app(InvoiceAccounting::class)->defaults($invoice)])
             ->assertHasNoActionErrors();
         $this->assertSame(InvoiceCalculator::METHOD, $invoice->fresh()->calculation_method);
-        $this->assertFalse(CommercialDocumentResource::canEdit($invoice->fresh()));
+        $this->assertTrue(CommercialDocumentResource::canEdit($invoice->fresh()));
+    }
+
+    public function test_draft_linked_to_1c_hides_edit_button_instead_of_leading_to_403(): void
+    {
+        $user = User::factory()->create(['role' => 'admin', 'is_active' => true]);
+        $this->actingAs($user);
+        $invoice = $this->calculate($this->invoice(), $user);
+        Livewire::test(ViewCommercialDocument::class, ['record' => $invoice->id])->assertActionVisible('edit');
+
+        $invoice->forceFill(['onec_invoice_guid' => (string) Str::uuid()])->saveQuietly();
+        Livewire::test(ViewCommercialDocument::class, ['record' => $invoice->id])->assertActionHidden('edit');
+        $this->get(CommercialDocumentResource::getUrl('edit', ['record' => $invoice]))->assertForbidden();
+    }
+
+    public function test_editing_a_calculated_draft_resets_the_calculation_instead_of_forbidding_it(): void
+    {
+        $user = User::factory()->create(['role' => 'admin', 'is_active' => true]);
+        $this->actingAs($user);
+        $invoice = $this->calculate($this->invoice(), $user);
+        $this->assertSame(InvoiceCalculator::METHOD, $invoice->calculation_method);
+
+        $this->get(CommercialDocumentResource::getUrl('edit', ['record' => $invoice]))->assertOk();
+        Livewire::test(EditCommercialDocument::class, ['record' => $invoice->id])
+            ->fillForm(['payment_terms' => '100% предоплата', 'delivery_terms' => '3 дня'])
+            ->call('save')->assertHasNoFormErrors();
+
+        $invoice = $invoice->fresh('items');
+        $this->assertNull($invoice->calculation_method);
+        $this->assertNull($invoice->vat_total);
+        $this->assertTrue($invoice->items->every(fn ($item) => $item->net_unit_price === null && $item->accounting_quantity === null));
+        $this->assertSame('2632.04', $invoice->total);
     }
 
     public function test_failed_export_retries_the_frozen_body_and_cannot_be_recalculated(): void

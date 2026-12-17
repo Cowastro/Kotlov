@@ -174,7 +174,8 @@ class ViewCommercialDocument extends ViewRecord
                 ->label('Редактировать')
                 ->icon('heroicon-o-pencil-square')
                 ->color('gray')
-                ->visible(fn (): bool => $this->record->status === 'draft'),
+                // Same rule as the edit route: an invoice linked to or exported into 1C is not editable here.
+                ->visible(fn (): bool => CommercialDocumentResource::canEdit($this->record)),
             DeleteAction::make()
                 ->visible(fn (): bool => CommercialDocumentResource::canDelete($this->record))
                 ->label('Удалить черновик')
