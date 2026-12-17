@@ -110,7 +110,18 @@ final class OneCInvoiceExport
         return $copy;
     }
 
-    public function preview(CommercialDocument $document, int $profileId, User $actor, ?string $contractKey = null, array $choices = []): array
+    public function delivery(CommercialDocument $document): string
+    {
+        $method = $document->contracts()->whereIn('status', ['signed', 'sent', 'generated'])->orderBy('id', 'desc')->first()?->terms_snapshot['delivery_method'] ?? null;
+
+        return match ($method) {
+            'pickup' => 'Самовывоз',
+            'supplier' => 'ДоКлиента',
+            default => $document->delivery_to_client ? 'ДоКлиента' : 'Самовывоз',
+        };
+    }
+
+    public function preview(CommercialDocument $document, int $profileId, User $actor, ?string $contractKey = null, array $choices = [], ?string $delivery = null, ?string $address = null): array
     {
         $document->loadMissing('items', 'manager');
         $document = $this->accountingCopy($document);
@@ -239,10 +250,19 @@ final class OneCInvoiceExport
         } elseif (count($contracts) > 1) {
             throw new DomainException('У покупателя несколько договоров. Выберите договор для этого счёта.');
         }
-        // An invoice is not a shipping request: no stock, holds or delivery actions are inferred here.
-        $form['address'] = '';
-        $form['delivery'] = $document->delivery_to_client ? 'ДоКлиента' : 'Самовывоз';
-        $form['info'] = trim($document->payment_terms."\n".$document->delivery_terms);
+        $delivery ??= $this->delivery($document);
+        if (! in_array($delivery, ['Самовывоз', 'ДоКлиента'], true)) {
+            throw new DomainException('Уточните способ получения.');
+        }
+        $pickup = $delivery === 'Самовывоз';
+        $address = $pickup ? '' : trim((string) $address);
+        if (! $pickup && ($address === '' || mb_strlen($address) > 500)) {
+            throw new DomainException('Укажите адрес доставки до клиента (до 500 символов) или выберите самовывоз.');
+        }
+        $form['address'] = $address;
+        $form['delivery'] = $delivery;
+        $form['status'] = 'КОбеспечению';
+        $form['info'] = $pickup ? 'Самовывоз' : trim($document->payment_terms."\n".$document->delivery_terms);
         $form['comment'] = 'Счёт сайта '.$document->number.'; '.($document->client_legal_name ?: $document->client_company ?: $document->client_name);
         $form['author_key'] = app(OneCOrderAuthor::class)->key($actor);
         // Explicit manager replacement in this invoice profile only. Never change the actual author.
@@ -268,10 +288,18 @@ final class OneCInvoiceExport
         }
         $body = $export->body($order, $profile, $form, 0);
         $body['ЦенаВключаетНДС'] = false;
-        $body['Статус'] = 'НеСогласован';
+        $body['Статус'] = $form['status'];
+        $body['СпособДоставки'] = $delivery;
+        $body[OneCOrderProfiles::ADDRESS_FIELD] = $address;
+        if (array_key_exists('Согласован', $body)) {
+            $body['Согласован'] = true;
+        }
+        if ($pickup && array_key_exists('ДополнительнаяИнформацияПоДоставке', $body)) {
+            $body['ДополнительнаяИнформацияПоДоставке'] = 'Самовывоз';
+        }
         $body['Posted'] = false;
         if (in_array('ЭтоЗаказКакСчет', $profile->meta['keys'] ?? [], true)) {
-            $body['ЭтоЗаказКакСчет'] = true;
+            $body['ЭтоЗаказКакСчет'] = false;
         }
         foreach (['БанковскийСчетКонтрагента_Key', 'БанковскийСчетГрузополучателя_Key', 'Грузополучатель_Key',
             'ПеревозчикПартнер_Key', 'ОбъектРасчетов_Key', 'КонтактноеЛицо_Key', 'КартаЛояльности_Key', 'Сделка_Key', 'Назначение_Key'] as $key) {
@@ -296,10 +324,10 @@ final class OneCInvoiceExport
             $row['ПроцентРучнойСкидки'] = (float) $line['discount_percent'];
             $undiscounted = $calculator->line($line['quantity'], $line['net_unit_price'], 0)['net_total'];
             $row['СуммаРучнойСкидки'] = BigDecimal::of($undiscounted)->minus($line['net_total'])->toFloat();
-            foreach (['Упаковка_Key', 'ЕдиницаИзмерения_Key'] as $unitField) {
-                if (in_array($unitField, $profile->meta['row_keys'] ?? [], true)) {
-                    $row[$unitField] = $line['unit_key'];
-                }
+            // Base units belong to the item. A unit GUID is not a packaging reference.
+            $row['Упаковка_Key'] = OneCReferences::ZERO;
+            if (in_array('ЕдиницаИзмерения_Key', $profile->meta['row_keys'] ?? [], true)) {
+                $row['ЕдиницаИзмерения_Key'] = $line['unit_key'];
             }
         }
         unset($row);
@@ -325,16 +353,16 @@ final class OneCInvoiceExport
         return $profile && $counterparty ? $export->contracts($counterparty->ref_key, $profile->header['Организация_Key'] ?? null) : [];
     }
 
-    public function enqueue(CommercialDocument $document, int $profileId, User $actor, ?string $contractKey = null, array $choices = []): OneCAgentTask
+    public function enqueue(CommercialDocument $document, int $profileId, User $actor, ?string $contractKey = null, array $choices = [], ?string $delivery = null, ?string $address = null): OneCAgentTask
     {
-        return DB::transaction(function () use ($document, $profileId, $actor, $contractKey, $choices): OneCAgentTask {
+        return DB::transaction(function () use ($document, $profileId, $actor, $contractKey, $choices, $delivery, $address): OneCAgentTask {
             $document = CommercialDocument::lockForUpdate()->findOrFail($document->id);
             $this->linkedOrders($document)->lockForUpdate()->get();
             // A failed/cancelled send may have reached 1C: retry the same frozen task, never prepare another body.
             if (OneCAgentTask::query()->whereMorphedTo('subject', $document)->where('type', OrderTaskHandler::TYPE)->exists()) {
                 throw new DomainException('Выгрузка уже создана. Проверьте или повторите её в «Мост 1С»; второй счёт не отправляется.');
             }
-            $preview = $this->preview($document, $profileId, $actor, $contractKey, $choices);
+            $preview = $this->preview($document, $profileId, $actor, $contractKey, $choices, $delivery, $address);
             foreach ($preview['links'] as $id => $rowId) {
                 $line = $document->items->find($id);
                 app(OneCOrderExport::class)->link(new OrderItem(['product_id' => $line->product_id, 'product_name' => $line->name]), $rowId);

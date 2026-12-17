@@ -183,7 +183,13 @@ class InvoiceAccountingTest extends TestCase
         $body = $preview['body'];
         $this->assertFalse($body['ЦенаВключаетНДС']);
         $this->assertFalse($body['Posted']);
-        $this->assertTrue($body['ЭтоЗаказКакСчет']);
+        $this->assertFalse($body['ЭтоЗаказКакСчет']);
+        $this->assertSame('КОбеспечению', $body['Статус']);
+        $this->assertSame('Самовывоз', $body['СпособДоставки']);
+        foreach ($body['Товары'] as $row) {
+            $this->assertSame('00000000-0000-0000-0000-000000000000', $row['Упаковка_Key']);
+            $this->assertSame($row['Количество'], $row['КоличествоУпаковок']);
+        }
         $this->assertSame(2632.20, $body['СуммаДокумента']);
         $this->assertSame(0.176, $body['Товары'][3]['Количество']);
         $this->assertSame(2456.02, $body['Товары'][3]['Цена']);
@@ -434,6 +440,7 @@ class InvoiceAccountingTest extends TestCase
         $tasks->finish($check, ['ok' => true]);
         $this->assertTrue($invoice->fresh()->onec_invoice_state['matches']);
         $this->assertTrue($invoice->fresh()->onec_invoice_state['posted']);
+        $this->assertStringContainsString('Ожидается обеспечение (4)', app(InvoiceAccounting::class)->reconciliationStatus($invoice->fresh()));
         $periodic = app(DocumentStatusTaskHandler::class)->enqueueCheck(null);
         $this->assertArrayHasKey('invoices_1', $periodic->payload['queries']);
         $row['Товары'][0]['Цена'] = 999;
@@ -443,6 +450,23 @@ class InvoiceAccountingTest extends TestCase
         $this->assertStringContainsString('расхождение с 1С', app(InvoiceAccounting::class)->exportStatus($invoice->fresh()));
         app(OneCInvoiceSync::class)->apply([...$row, 'Posted' => false], now()->subMinute());
         $this->assertTrue($invoice->fresh()->onec_invoice_state['posted']);
+    }
+
+    public function test_contract_pickup_takes_precedence_and_supply_comes_from_1c(): void
+    {
+        $user = User::factory()->create(['role' => 'admin', 'onec_user_key' => '00000000-0000-4000-8000-000000000099']);
+        $invoice = $this->calculate($this->invoice(), $user);
+        $invoice->update(['delivery_to_client' => true, 'delivery_terms' => 'На склад клиента']);
+        $invoice->contracts()->create(['terms_snapshot' => ['delivery_method' => 'pickup'], 'status' => 'generated', 'buyer_snapshot' => [], 'seller_snapshot' => []]);
+        $this->mappings($invoice, $user);
+        $profile = $this->profile();
+        $profile->update(['header' => [...$profile->header, 'Статус' => 'НеСогласован']]);
+        $body = app(OneCInvoiceExport::class)->preview($invoice->fresh(), $profile->id, $user)['body'];
+        $this->assertSame('Самовывоз', $body['СпособДоставки']);
+        $this->assertSame('', $body['АдресДоставки']);
+        $this->assertSame('КОбеспечению', $body['Статус']);
+        $invoice->forceFill(['onec_invoice_state' => ['posted' => true, 'matches' => true, 'deleted' => false, 'order_state' => ['Состояние' => 'ВПроцессеОтгрузки'], 'supply' => ['ready' => 4, 'total' => 4, 'waiting' => 0]]]);
+        $this->assertStringContainsString('В процессе отгрузки', app(InvoiceAccounting::class)->reconciliationStatus($invoice));
     }
 
     public function test_invoice_scheme_is_isolated_from_regular_orders_and_wrong_seller_is_rejected(): void
@@ -479,7 +503,14 @@ class InvoiceAccountingTest extends TestCase
             $this->assertStringContainsString('несколько договоров', $exception->getMessage());
         }
         $contract = '00000000-0000-4000-8000-000000000704';
-        $preview = $export->preview($invoice->fresh(), $profile->id, $user, $contract);
+        try {
+            $export->preview($invoice->fresh(), $profile->id, $user, $contract);
+            $this->fail('Delivery must have an address');
+        } catch (DomainException $e) {
+            $this->assertStringContainsString('адрес доставки', $e->getMessage());
+        }
+        $preview = $export->preview($invoice->fresh(), $profile->id, $user, $contract, address: 'Минск, ул. Тестовая, 1');
+        $this->assertSame('Минск, ул. Тестовая, 1', $preview['body']['АдресДоставки']);
         $this->assertSame($buyer, $preview['body']['Контрагент_Key']);
         $this->assertSame($partner, $preview['body']['Партнер_Key']);
         $this->assertSame($contract, $preview['body']['Договор_Key']);

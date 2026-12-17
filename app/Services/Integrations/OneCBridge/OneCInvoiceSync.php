@@ -73,7 +73,9 @@ final class OneCInvoiceSync
             }
         }
         $register = collect($states)->filter(fn ($s) => strtolower($s['Заказ'] ?? '') === strtolower($document->onec_invoice_guid));
-        $state = ['order_state' => $register->count() === 1 ? $register->first() : null,
+        $actions = collect(is_array($actualLines) ? $actualLines : [])->reject(fn ($line) => $line['Отменено'] ?? false)->pluck('ВариантОбеспечения');
+        $state = ['supply' => ['total' => $actions->count(), 'ready' => $actions->filter(fn ($v) => $v === OneCOrderExport::SHIP)->count(), 'waiting' => $actions->filter(fn ($v) => in_array($v, [OneCOrderExport::PROVIDE, 'РезервироватьПоМереПоступления'], true))->count()],
+            'delivery' => $row['СпособДоставки'] ?? null, 'order_state' => $register->count() === 1 ? $register->first() : null,
             'checked_at' => $observedAt->toIso8601String(), 'posted' => (bool) ($row['Posted'] ?? false),
             'deleted' => (bool) ($row['DeletionMark'] ?? false), 'status' => $row['Статус'] ?? null,
             'total' => $row['СуммаДокумента'] ?? null, 'matches' => $matches] + ($document->onec_invoice_state ?? []);
