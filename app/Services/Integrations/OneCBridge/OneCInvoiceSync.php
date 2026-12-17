@@ -30,7 +30,7 @@ final class OneCInvoiceSync
             return false;
         }
         $task = OneCAgentTask::whereMorphedTo('subject', $document)->where('type', OrderTaskHandler::TYPE)->latest('id')->first();
-        $expected = $task?->payload['body'] ?? [];
+        $expected = $document->onec_invoice_state['expected'] ?? $task?->payload['body'] ?? [];
         $actualLines = $row['Товары'] ?? null;
         $expectedLines = $expected['Товары'] ?? [];
         $matches = is_array($actualLines) && count($actualLines) === count($expectedLines)
@@ -61,7 +61,7 @@ final class OneCInvoiceSync
         }
         $state = ['checked_at' => $observedAt->toIso8601String(), 'posted' => (bool) ($row['Posted'] ?? false),
             'deleted' => (bool) ($row['DeletionMark'] ?? false), 'status' => $row['Статус'] ?? null,
-            'total' => $row['СуммаДокумента'] ?? null, 'matches' => $matches];
+            'total' => $row['СуммаДокумента'] ?? null, 'matches' => $matches] + ($document->onec_invoice_state ?? []);
         $document->forceFill(['onec_invoice_state' => $state, 'onec_invoice_number' => ($row['Number'] ?? '') ?: $document->onec_invoice_number])->saveQuietly();
 
         return true;

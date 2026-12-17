@@ -352,4 +352,80 @@ class InvoiceAccountingTest extends TestCase
         return view('pdf.commercial-document', ['document' => $invoice, 'seller' => config('legal.commercial_documents'),
             'logo' => null, 'amountWords' => 'тестовый расчёт', 'productCards' => [], 'portalUrl' => null, 'portalQr' => null])->render();
     }
+
+    public function test_existing_posted_order_links_once_with_exact_lines_and_no_export(): void
+    {
+        $invoice = $this->invoice();
+        $invoice->update(['client_unp' => '123456789', 'seller_snapshot' => ['unp' => '987654321']]);
+        $actor = User::factory()->create(['role' => 'admin', 'is_active' => true]);
+        $source = IntegrationSource::updateOrCreate(['code' => 'onec'], ['name' => '1C']);
+        $ref = fn ($key) => ['Ref_Key' => $key, 'DeletionMark' => false];
+        $order = $ref('00000000-0000-4000-8000-000000002503') + [
+            'Number' => '00УТ-002503', 'Date' => today()->toDateString(), 'Posted' => true, 'DataVersion' => 'v1',
+            'СуммаДокумента' => 2632.20, 'ЦенаВключаетНДС' => false,
+            'Контрагент_Key' => 'buyer', 'Организация_Key' => 'seller', 'Валюта_Key' => 'currency',
+        ];
+        $data = [
+            'buyer' => [$ref('buyer') + ['ИНН' => '123456789']], 'seller' => [$ref('seller') + ['ИНН' => '987654321 ']],
+            'currency' => [$ref('currency') + ['Description' => 'BYN']], 'vat' => [$ref('vat') + ['Description' => '20%']],
+        ];
+        foreach ([
+            [1, 'Кран', 4, 165.11, 660.44, 132.09, 792.53],
+            [2, 'WESTER WRV 300', 1, 987.5, 987.5, 197.5, 1185],
+            [0, 'Ниппель', 10, 11.33, 113.30, 22.66, 135.96],
+            [3, 'Труба', 0.176, 2456, 432.26, 86.45, 518.71],
+        ] as [$i, $name, $qty, $price, $net, $vat, $gross]) {
+            $key = (string) \Illuminate\Support\Str::uuid();
+            $data['item_ids'][] = $invoice->items[$i]->id;
+            $data['goods'][] = $ref($key) + ['Description' => $name, 'ЕдиницаИзмерения_Key' => 'unit',
+                'ЕдиницаИзмерения' => $ref('unit') + ['Description' => $i === 3 ? 'т' : 'шт']];
+            IntegrationProduct::create(['integration_source_id' => $source->id, 'external_id' => $key, 'name' => $name]);
+            $order['Товары'][] = ['Номенклатура_Key' => $key, 'Количество' => $qty, 'Цена' => $price, 'Сумма' => $net,
+                'СуммаНДС' => $vat, 'СуммаСНДС' => $gross, 'СтавкаНДС_Key' => 'vat', 'Отменено' => false,
+                'Упаковка_Key' => '00000000-0000-0000-0000-000000000000', 'Характеристика_Key' => '00000000-0000-0000-0000-000000000000'];
+        }
+        $data['orders'] = [$order];
+        $service = app(\App\Services\Integrations\OneCBridge\ExistingInvoice::class);
+        $number = $order['Number'];
+        $token = $service->prepare($invoice, $number, $data)['token'];
+        foreach (['buyer', 'amount', 'duplicate', 'mapping'] as $case) {
+            $invalid = $data;
+            match ($case) {
+                'buyer' => $invalid['buyer'][0]['ИНН'] = '000000000',
+                'amount' => $invalid['orders'][0]['Товары'][0]['СуммаНДС'] = 132.08,
+                'duplicate' => $invalid['orders'][] = $order,
+                'mapping' => $invalid['item_ids'][1] = $invalid['item_ids'][0],
+            };
+            try {
+                $service->prepare($invoice, $number, $invalid);
+                $this->fail($case);
+            } catch (DomainException) {
+                $this->assertNull($invoice->refresh()->onec_invoice_guid);
+            }
+        }
+        $changed = $data;
+        $changed['orders'][0]['DataVersion'] = 'v2';
+        try {
+            $service->link($invoice, $number, $changed, $token, $actor);
+            $this->fail('Stale preview accepted');
+        } catch (DomainException $e) {
+            $this->assertStringContainsString('изменились', $e->getMessage());
+        }
+        $this->assertSame('2632.04', $invoice->refresh()->total);
+        $linked = $service->link($invoice, $number, $data, $token, $actor);
+        $this->assertTrue($linked->onec_invoice_state['matches']);
+        $this->assertSame('2632.20', $linked->total);
+        $this->assertSame('438.70', $linked->vat_total);
+        $this->assertSame('WESTER WRV 300', $linked->items->find($data['item_ids'][1])->name);
+        $this->assertSame('0.176', $linked->items->find($data['item_ids'][3])->accounting_quantity);
+        $this->assertStringContainsString('2 456,00', $this->pdfHtml($linked));
+        $this->assertStringContainsString('WESTER', $this->pdfHtml($linked));
+        $order['Товары'][3]['Цена'] = 2456.02;
+        app(OneCInvoiceSync::class)->apply($order, now()->addMinute());
+        $this->assertFalse($linked->refresh()->onec_invoice_state['matches']);
+        $this->assertSame('2632.20', $linked->total);
+        $this->assertDatabaseCount('onec_agent_tasks', 0);
+        $this->expectException(DomainException::class);
+        $service->link($invoice, $number, $data, $token, $actor);
+    }
 }
