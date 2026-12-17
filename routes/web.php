@@ -145,6 +145,10 @@ Route::get('/admin/commercial-documents/{commercialDocument}/pdf', CommercialDoc
     ->middleware('auth')
     ->name('admin.commercial-documents.pdf');
 
+Route::get('/admin/invoice-specifications/{specification}/{format}', [CommercialContractFileController::class, 'specification'])
+    ->whereNumber('specification')->whereIn('format', ['pdf', 'docx'])->middleware('auth')
+    ->name('admin.invoice-specifications.file');
+
 Route::get('/admin/commercial-contracts/{commercialContract}/pdf', [CommercialContractFileController::class, 'pdf'])
     ->whereNumber('commercialContract')
     ->middleware('auth')

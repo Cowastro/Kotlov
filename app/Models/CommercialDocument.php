@@ -330,6 +330,11 @@ class CommercialDocument extends Model
         })->latest('id');
     }
 
+    public function specifications(): HasMany
+    {
+        return $this->hasMany(InvoiceSpecification::class);
+    }
+
     public function contracts(): HasMany
     {
         return $this->hasMany(CommercialContract::class)->latest('id');

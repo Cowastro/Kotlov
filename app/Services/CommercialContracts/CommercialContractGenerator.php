@@ -114,6 +114,11 @@ class CommercialContractGenerator
     /** @param array<string, mixed> $data */
     public function renderDocx(array $data): string
     {
+        return $this->packageDocx($this->documentXml($data));
+    }
+
+    public function packageDocx(string $xml): string
+    {
         if (! class_exists(ZipArchive::class)) {
             throw new RuntimeException('На сервере недоступен модуль ZIP, необходимый для создания DOCX.');
         }
@@ -142,7 +147,7 @@ class CommercialContractGenerator
         $zip->addFromString('_rels/.rels', $this->packageRelationshipsXml());
         $zip->addFromString('word/_rels/document.xml.rels', $this->documentRelationshipsXml());
         $zip->addFromString('word/styles.xml', $this->stylesXml());
-        $zip->addFromString('word/document.xml', $this->documentXml($data));
+        $zip->addFromString('word/document.xml', $xml);
         $zip->close();
 
         $contents = file_get_contents($temporary);
