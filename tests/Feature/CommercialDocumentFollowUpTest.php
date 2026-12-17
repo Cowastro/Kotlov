@@ -16,6 +16,33 @@ class CommercialDocumentFollowUpTest extends TestCase
 {
     use RefreshDatabase;
 
+    public function test_invoices_tab_lists_all_statuses_and_searches_by_customer_and_number(): void
+    {
+        $manager = User::factory()->create(['role' => 'manager', 'is_active' => true]);
+        $customer = ['client_company' => 'Тестторг', 'client_unp' => '123456789'];
+        $invoices = collect(array_keys(CommercialDocument::STATUSES))->map(
+            fn (string $status) => CommercialDocument::create($customer + ['type' => 'invoice', 'status' => $status])
+        );
+        $quote = CommercialDocument::create($customer + ['type' => 'quote']);
+        $other = CommercialDocument::create(['type' => 'invoice', 'client_company' => 'Другой клиент']);
+
+        Livewire::actingAs($manager)
+            ->test(ListCommercialDocuments::class)
+            ->set('activeTab', 'invoices')
+            ->assertCanSeeTableRecords($invoices)
+            ->assertCanSeeTableRecords([$other])
+            ->assertCanNotSeeTableRecords([$quote])
+            ->searchTable('Тестторг')
+            ->assertCanSeeTableRecords($invoices)
+            ->assertCanNotSeeTableRecords([$quote, $other])
+            ->searchTable('123456789')
+            ->assertCanSeeTableRecords($invoices)
+            ->assertCanNotSeeTableRecords([$quote, $other])
+            ->searchTable($invoices->first()->number)
+            ->assertCanSeeTableRecords([$invoices->first()])
+            ->assertCountTableRecords(1);
+    }
+
     public function test_sent_quotes_near_deadline_are_marked_for_manager_control(): void
     {
         $quote = CommercialDocument::query()->create([
