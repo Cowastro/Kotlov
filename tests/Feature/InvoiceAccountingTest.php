@@ -365,6 +365,10 @@ class InvoiceAccountingTest extends TestCase
         $this->assertSame('138.64', $first->fresh()->line_total);
         $this->assertNull($invoice->fresh()->calculation_method);
         $this->assertDatabaseCount('orders', 0);
+        $first->fresh()->forceFill(['name' => 'Насос TOP-Z25/6  DM PN6/10 WILO', 'sku' => null])->saveQuietly();
+        $row->update(['name' => 'Насос TOP-Z25/6 DM PN6/10 WILO']);
+        $invoice = $invoice->fresh('items');
+        $this->assertSame([$first->id => $row->id], $export->suggestions($invoice));
         $row->replicate()->forceFill(['external_id' => 'another'])->save();
         $this->assertSame([], $export->suggestions($invoice));
     }

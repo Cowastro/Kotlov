@@ -50,18 +50,24 @@ final class OneCInvoiceExport
     public function suggestions(CommercialDocument $document): array
     {
         $choices = [];
-        foreach ($this->unresolved($document) as $item) {
-            if (! preg_match('/^(?:BEREG|TDK)-(\d{6,})$/iD', trim((string) $item->sku), $m)) {
-                continue;
+        $missing = $this->unresolved($document);
+        $normalize = static fn ($value) => preg_replace('/\s+/u', ' ', trim((string) $value));
+        $names = $missing->map(fn ($item) => $normalize($item->name))->filter(fn ($name) => mb_strlen($name) >= 15);
+        $byName = IntegrationProduct::whereHas('source', fn ($q) => $q->where('code', 'onec'))
+            ->whereIn('name', $names)->get()->groupBy(fn ($row) => $normalize($row->name));
+        foreach ($missing as $item) {
+            $matches = $byName->get($normalize($item->name), collect());
+            if (preg_match('/^(?:BEREG|TDK)-(\d{6,})$/iD', trim((string) $item->sku), $m)) {
+                $rows = IntegrationProduct::whereHas('source', fn ($q) => $q->where('code', 'onec'))
+                    ->where(fn ($q) => $q->where('name', 'like', '%'.$m[1].'%')->orWhereIn('external_sku', [$m[0], $m[1]]))
+                    ->limit(21)->get();
+                if ($rows->count() > 20) {
+                    continue;
+                }
+                $codes = $rows->filter(fn ($row) => in_array($row->external_sku, [$m[0], $m[1]], true)
+                    || preg_match('/(?<![\pL\d])'.$m[1].'(?![\pL\d])/u', $row->name));
+                $matches = $matches->concat($codes)->unique('id');
             }
-            $rows = IntegrationProduct::whereHas('source', fn ($q) => $q->where('code', 'onec'))
-                ->where(fn ($q) => $q->where('name', 'like', '%'.$m[1].'%')->orWhereIn('external_sku', [$m[0], $m[1]]))
-                ->limit(21)->get();
-            if ($rows->count() > 20) {
-                continue;
-            }
-            $matches = $rows->filter(fn ($row) => in_array($row->external_sku, [$m[0], $m[1]], true)
-                || preg_match('/(?<![\pL\d])'.$m[1].'(?![\pL\d])/u', $row->name));
             if ($matches->count() === 1 && ! $matches->first()->product_id && $matches->first()->match_status !== 'ignored') {
                 $card = OneCItem::fromExchangeKey($matches->first()->external_id);
                 if ($card && ! $card->deletion_mark && ! $card->is_folder) {
