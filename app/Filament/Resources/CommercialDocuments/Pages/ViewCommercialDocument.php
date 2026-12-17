@@ -186,6 +186,34 @@ class ViewCommercialDocument extends ViewRecord
                 ->modalDescription('Черновик и его позиции будут удалены без возможности восстановления.')
                 ->successNotificationTitle('Черновик удалён'),
             ActionGroup::make([
+                Action::make('specification')
+                    ->label('Сформировать спецификацию')
+                    ->icon('heroicon-o-document-text')
+                    ->visible(fn () => $this->record->type === 'invoice' && auth()->user()?->isManager())
+                    ->modalDescription('Дата берётся из счёта. Нумерация ведётся по договору. Повторное нажатие сохраняет уже созданную спецификацию.')
+                    ->schema(function (): array {
+                        $options = app(\App\Services\CommercialContracts\InvoiceSpecifications::class)
+                            ->contracts($this->record)->get()->mapWithKeys(fn ($c) => [$c->id => $c->number.' от '.$c->contract_date->format('d.m.Y')]);
+
+                        return [
+                            Select::make('contract_id')->label('Рамочный договор')->options($options)->required()
+                                ->default($options->count() === 1 ? $options->keys()->first() : null)
+                                ->helperText($options->isEmpty() ? 'Добавьте договор в карточке клиента и проверьте дату и УНП.' : null),
+                        ];
+                    })
+                    ->modalSubmitActionLabel('Сформировать')
+                    ->action(function (array $data): void {
+                        abort_unless(auth()->user()?->isManager(), 403);
+                        try {
+                            $spec = app(\App\Services\CommercialContracts\InvoiceSpecifications::class)
+                                ->create($this->record, (int) $data['contract_id']);
+                        } catch (\DomainException $e) {
+                            Notification::make()->danger()->title($e->getMessage())->send();
+
+                            return;
+                        }
+                        Notification::make()->success()->title('Спецификация №'.$spec->number.' доступна в разделе «Договоры»')->send();
+                    }),
                 Action::make('confirm_purchase_price')
                     ->label('Добавить счёт поставщика')
                     ->icon('heroicon-o-document-check')

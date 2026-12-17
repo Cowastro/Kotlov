@@ -33,5 +33,13 @@
                 @endif
             </div>
         </div>
+        @if(isset($specifications[$contract->id]))
+            @php($spec = $specifications[$contract->id])
+            <div style="display:flex;flex-wrap:wrap;align-items:center;gap:.75rem;padding:0 1rem .75rem">
+                <strong style="margin-right:auto">Спецификация №{{ $spec->number }} от {{ $spec->issued_at->format('d.m.Y') }} · {{ $spec->snapshot['total'] }} BYN</strong>
+                <x-filament::button tag="a" :href="route('admin.invoice-specifications.file', [$spec,'pdf'])" target="_blank" rel="noopener">Открыть PDF</x-filament::button>
+                <x-filament::button tag="a" :href="route('admin.invoice-specifications.file', [$spec,'docx'])" color="info">Скачать Word</x-filament::button>
+            </div>
+        @endif
     @endforeach
 </div>

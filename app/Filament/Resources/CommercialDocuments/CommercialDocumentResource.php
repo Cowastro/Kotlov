@@ -992,6 +992,7 @@ class CommercialDocumentResource extends Resource
                         ViewEntry::make('contracts_history')
                             ->hiddenLabel()
                             ->view('filament.commercial-documents.contracts-history', fn (CommercialDocument $record): array => [
+                                'specifications' => $record->specifications()->get()->keyBy('commercial_contract_id'),
                                 'contracts' => $record->availableContracts()->with('creator')->get(),
                             ])
                             ->columnSpanFull(),

@@ -10,6 +10,18 @@ use Symfony\Component\HttpFoundation\StreamedResponse;
 
 class CommercialContractFileController extends Controller
 {
+    public function specification(\App\Models\InvoiceSpecification $specification, string $format)
+    {
+        abort_unless(auth()->user()?->isManager(), 403);
+        $bytes = app(\App\Services\CommercialContracts\InvoiceSpecifications::class)->render($specification, $format);
+
+        return response($bytes, 200, [
+            'Content-Type' => $format === 'pdf' ? 'application/pdf' : 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+            'Content-Disposition' => ($format === 'pdf' ? 'inline' : 'attachment').'; filename="specification-'.$specification->number.'-'.$specification->id.'.'.$format.'"',
+            'Cache-Control' => 'private, no-store',
+        ]);
+    }
+
     public function pdf(CommercialContract $commercialContract): BinaryFileResponse
     {
         abort_unless(auth()->user()?->isManager(), 403);
