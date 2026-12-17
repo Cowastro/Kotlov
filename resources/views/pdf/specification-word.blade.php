@@ -24,7 +24,7 @@
 </w:tr>
 @endforeach
 </w:tbl>
-@foreach([$summary,$note,$signatures] as $i => $line)
+@foreach(array_filter([$summary,$note,$signatures]) as $i => $line)
 <w:p><w:pPr>@if($i<2)<w:keepNext/>@endif<w:spacing w:before="{{ $i===2 ? 320 : 100 }}"/></w:pPr>
 <w:r><w:rPr>@if(!$i)<w:b/>@endif<w:sz w:val="{{ $i===1 ? 18 : 22 }}"/></w:rPr><w:t xml:space="preserve">{{ $line }}</w:t></w:r></w:p>
 @endforeach

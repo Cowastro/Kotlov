@@ -29,6 +29,6 @@ table { margin:6pt 0; font-size:7.6pt }
 <tr>@foreach($row as $value)<td>{{ $value }}</td>@endforeach</tr>
 @endforeach
 </tbody></table>
-<div class="end"><p class="total">{{ $summary }}</p><p>{{ $note }}</p>
+<div class="end"><p class="total">{{ $summary }}</p>@if($note)<p style="font-size:10pt">{{ $note }}</p>@endif
 <p style="margin-top:20pt;white-space:pre">{{ $signatures }}</p></div>
 </body></html>
