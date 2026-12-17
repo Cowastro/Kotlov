@@ -3,10 +3,10 @@
 namespace App\Http\Controllers;
 
 use App\Jobs\GenerateSupportChatAiReply;
-use App\Models\SupportChatSetting;
 use App\Models\SupportConversation;
 use App\Models\SupportMessage;
 use App\Rules\PhoneNotSpam;
+use App\Services\SupportChatAutoResponder;
 use App\Services\SupportChatNotifier;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -143,7 +143,7 @@ class SupportChatController extends Controller
 
     private function dispatchAiReply(SupportConversation $conversation, int $messageId): void
     {
-        if (! $conversation->aiIsPaused() && SupportChatSetting::aiEnabled()) {
+        if (! $conversation->aiIsPaused() && SupportChatAutoResponder::shouldReply()) {
             GenerateSupportChatAiReply::dispatchAfterResponse($conversation->id, $messageId);
         }
     }

@@ -5,6 +5,8 @@
      data-recommend-url="{{ route('ai-selection.recommend') }}"
      data-event-url="{{ route('ai-selection.event') }}"
      data-contact-url="{{ route('ai-selection.contact') }}"
+     data-working-hours="{{ json_encode((object) config('shop.after_hours_online.working_hours', [])) }}"
+     data-night-ai="{{ \App\Services\SupportChatAutoResponder::configured() && \App\Models\SupportChatSetting::nightAiEnabled() ? '1' : '0' }}"
      data-page-context="@yield('ai-selector-context')">
     <button class="ai-selector__launcher" type="button" data-ai-selector-launcher data-assistance-toggle
         aria-haspopup="menu" aria-controls="assistanceMenu" aria-expanded="false" aria-label="Открыть помощь" hidden>

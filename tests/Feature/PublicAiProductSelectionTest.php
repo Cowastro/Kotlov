@@ -493,7 +493,9 @@ class PublicAiProductSelectionTest extends TestCase
         $this->assertStringContainsString('data-consultant-status', $html);
         $this->assertStringContainsString('Консультант онлайн до 18:00', $html);
         $this->assertStringNotContainsString('20:00', $html);
-        $this->assertStringContainsString('minutes < 18 * 60', $script);
+        $this->assertStringContainsString('workingHours[String(now.day)]', $script);
+        $this->assertStringContainsString('data-working-hours="{&quot;1&quot;:[&quot;09:00&quot;,&quot;18:00&quot;]', $html);
+        $this->assertStringContainsString('data-night-ai=', $html);
         $this->assertStringContainsString('btn-add-to-cart ai-selector-product__cart', $script);
         $this->assertStringContainsString("trackEvent('cart_added'", $script);
         $this->assertStringContainsString('data-ai-page-context', $html);

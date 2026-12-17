@@ -2,11 +2,15 @@
 
 namespace Tests\Unit;
 
+use App\Models\Category;
+use App\Models\ContactRequest;
+use App\Models\Product;
 use App\Models\SupportChatSetting;
 use App\Models\SupportConversation;
 use App\Models\SupportMessage;
 use App\Services\SupportChatAutoResponder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Http;
 use Tests\TestCase;
 
@@ -24,6 +28,88 @@ class SupportChatAutoResponderTest extends TestCase
             'services.ai.model' => 'deepseek-chat',
         ]);
         Http::preventStrayRequests();
+        // Daytime by default (Wednesday noon in Minsk); night-mode tests move the clock themselves.
+        $this->travelTo(Carbon::parse('2026-12-16 12:00', 'Europe/Minsk'));
+    }
+
+    public function test_night_consultant_answers_from_the_catalog_even_with_daytime_ai_off_and_books_a_morning_call(): void
+    {
+        $this->travelTo(Carbon::parse('2026-12-16 22:30', 'Europe/Minsk'));
+        SupportChatSetting::current()->update(['ai_enabled' => false]);
+        $category = Category::query()->create(['slug' => 'gazovye', 'name' => 'Газовые котлы', 'is_active' => true]);
+        Product::query()->create([
+            'category_id' => $category->id, 'name' => 'Газовый котёл Baxi ECO Nova 24F', 'slug' => 'baxi-eco-nova-24f',
+            'sku' => 'BAXI-NOVA-24', 'price' => 1890, 'currency' => 'BYN', 'is_active' => true, 'is_archived' => false,
+            'in_stock' => true, 'manual_stock_management' => true, 'stock_qty' => 2,
+        ]);
+        [$chat, $visitor] = $this->conversationWithVisitorMessage();
+        $visitor->update(['body' => 'Нужен газовый котёл Baxi на 24 кВт, дом 200 м²']);
+        $chat->touch();
+        $requests = [];
+        Http::fake(['api.deepseek.test/*' => function ($request) use (&$requests) {
+            $requests[] = $request->data();
+
+            return Http::response(['choices' => [['message' => ['content' => count($requests) === 1
+                ? 'газовый котёл Baxi 24'
+                : 'Подойдёт Baxi ECO Nova 24F за 1 890.00 BYN, есть в наличии. Менеджер KOTLOV позвонит вам завтра после 09:00 — вся переписка у него перед глазами.']]]]);
+        }]);
+
+        (new SupportChatAutoResponder)->reply($chat->id, $visitor->id);
+
+        $this->assertCount(2, $requests);
+        $system = (string) data_get($requests[1], 'messages.0.content');
+        $this->assertStringContainsString('ночной AI-консультант', $system);
+        $this->assertStringContainsString('Газовый котёл Baxi ECO Nova 24F — 1 890.00 BYN', $system);
+        $this->assertStringContainsString('/gazovye/baxi-eco-nova-24f', $system);
+        $this->assertStringContainsString('завтра после 09:00', $system);
+        $this->assertStringNotContainsString('+375 29 123-45-67', json_encode($requests, JSON_UNESCAPED_UNICODE));
+
+        $this->assertStringContainsString('Baxi ECO Nova 24F', $chat->messages()->reorder('id', 'desc')->value('body'));
+        $this->assertNotNull($chat->fresh()->ai_handoff_at, 'The promised call hands the chat over to the manager.');
+        $entry = ContactRequest::query()->where('external_source', ContactRequest::SITE_CHAT_SOURCE)->where('external_id', $chat->public_id)->sole();
+        $this->assertSame('2026-12-17 09:00', $entry->next_follow_up_at->setTimezone('Europe/Minsk')->format('Y-m-d H:i'));
+        $this->assertStringContainsString('Ночной AI-консультант: перезвонить 17.12.2026 с 09:00', $entry->admin_notes);
+    }
+
+    public function test_night_consultant_talks_longer_than_the_daytime_assistant_and_hands_off_with_the_morning_time(): void
+    {
+        $this->travelTo(Carbon::parse('2026-12-19 11:00', 'Europe/Minsk')); // Saturday: shop closed
+        SupportChatSetting::current();
+        [$chat] = $this->conversationWithVisitorMessage();
+        foreach (range(1, 3) as $i) {
+            $chat->messages()->createMany([
+                ['sender_type' => 'assistant', 'body' => 'Уточнение '.$i],
+                ['sender_type' => 'visitor', 'body' => 'Ответ '.$i],
+            ]);
+        }
+        Http::fake(['api.deepseek.test/*' => Http::response(['choices' => [['message' => ['content' => 'Подскажите, какой у вас дымоход?']]]])]);
+
+        (new SupportChatAutoResponder)->reply($chat->id, $chat->messages()->reorder('id', 'desc')->value('id'));
+        $this->assertSame('Подскажите, какой у вас дымоход?', $chat->messages()->reorder('id', 'desc')->value('body'));
+        $this->assertNull($chat->fresh()->ai_handoff_at);
+
+        foreach (range(4, 7) as $i) {
+            $chat->messages()->createMany([['sender_type' => 'assistant', 'body' => 'Уточнение '.$i]]);
+        }
+        $last = $chat->messages()->create(['sender_type' => 'visitor', 'body' => 'Хорошо']);
+        (new SupportChatAutoResponder)->reply($chat->id, $last->id);
+
+        $handoff = $chat->messages()->reorder('id', 'desc')->value('body');
+        $this->assertStringContainsString('позвонит вам в понедельник', mb_strtolower($handoff));
+        $this->assertNotNull($chat->fresh()->ai_handoff_at);
+    }
+
+    public function test_switched_off_night_consultant_stays_silent_after_hours(): void
+    {
+        $this->travelTo(Carbon::parse('2026-12-16 23:00', 'Europe/Minsk'));
+        SupportChatSetting::current()->update(['ai_enabled' => false, 'night_ai_enabled' => false]);
+        [$chat, $visitor] = $this->conversationWithVisitorMessage();
+
+        (new SupportChatAutoResponder)->reply($chat->id, $visitor->id);
+
+        Http::assertNothingSent();
+        $this->assertFalse(SupportChatAutoResponder::shouldReply());
+        $this->assertSame(1, $chat->messages()->count());
     }
 
     public function test_enabled_ai_sends_restricted_context_and_saves_assistant_reply(): void
