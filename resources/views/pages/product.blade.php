@@ -2,6 +2,14 @@
 
 @section('body-class', 'product-detail-page')
 
+{{-- Умный подбор знает, какой товар открыт: «Подобрать похожие» ищет в его разделе. --}}
+@section('ai-selector-context', json_encode(array_filter([
+    'id' => (int) $product->id,
+    'name' => (string) ($product->h1 ?: $product->name),
+    'category_id' => $product->category?->is_active ? (int) $product->category->id : null,
+    'category_name' => $product->category?->is_active ? (string) $product->category->name : null,
+], fn ($value) => $value !== null), JSON_UNESCAPED_UNICODE))
+
 @if($product->is_archived)
 @section('robots', 'noindex, follow')
 @endif

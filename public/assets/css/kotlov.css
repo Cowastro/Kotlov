@@ -3680,7 +3680,15 @@ body:has(.support-chat:not([hidden])) .regional-store-contact { visibility: hidd
 .ai-selector-product__confirmed strong { color: #258446; }
 .ai-selector-product__verify strong { color: #b26a00; }
 .ai-selector-product ul { margin: 5px 0 0; padding-left: 17px; }
+.ai-selector-product__cart { width: 100%; margin-top: auto; padding: 9px 10px; }
+.ai-selector-product__cart + .ai-selector-product__link { margin-top: 8px; }
 .ai-selector-product__link { width: 100%; margin-top: auto; padding: 9px 10px; }
+.ai-selector__page-context { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 18px; padding: 12px 14px; border-radius: 14px; background: #f6f6f6; }
+.ai-selector__page-context[hidden] { display: none !important; }
+.ai-selector__page-context small { display: block; color: #7b7f84; font-size: 11px; }
+.ai-selector__page-context strong { display: block; font-size: 14px; line-height: 1.35; }
+.ai-selector__page-context .tf-btn { flex: 0 0 auto; padding: 8px 14px; white-space: nowrap; }
+@media (max-width: 575px) { .ai-selector__page-context { flex-direction: column; align-items: stretch; } }
 .ai-selector__human-help { display: flex; align-items: center; gap: 12px; margin-top: 18px; padding: 16px; border-radius: 14px; background: #f6f6f6; }
 .ai-selector__human-help span { flex: 1; color: #666; font-size: 12px; }
 .ai-selector__human-help .tf-btn { white-space: nowrap; }

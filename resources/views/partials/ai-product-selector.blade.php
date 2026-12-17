@@ -4,7 +4,8 @@
      data-categories-url="{{ route('ai-selection.categories') }}"
      data-recommend-url="{{ route('ai-selection.recommend') }}"
      data-event-url="{{ route('ai-selection.event') }}"
-     data-contact-url="{{ route('ai-selection.contact') }}">
+     data-contact-url="{{ route('ai-selection.contact') }}"
+     data-page-context="@yield('ai-selector-context')">
     <button class="ai-selector__launcher" type="button" data-ai-selector-launcher data-assistance-toggle
         aria-haspopup="menu" aria-controls="assistanceMenu" aria-expanded="false" aria-label="Открыть помощь" hidden>
         <span class="ai-selector__help-icon" aria-hidden="true">
@@ -33,7 +34,7 @@
                 <strong data-quick-callback-label>Перезвоним за 5 минут</strong>
                 <small class="ai-selector__consultant-status is-online" data-consultant-status>
                     <span class="ai-selector__consultant-dot" aria-hidden="true"></span>
-                    <span data-consultant-status-text>Консультант онлайн до 20:00</span>
+                    <span data-consultant-status-text>Консультант онлайн до 18:00</span>
                 </small>
             </span>
             <i class="icon icon-CaretRightThin" aria-hidden="true"></i>
@@ -74,6 +75,10 @@
             </div>
             <div class="modal-body">
                 <div data-ai-selector-step="intent">
+                    <div class="ai-selector__page-context" data-ai-page-context hidden>
+                        <div><small>Сейчас вы смотрите</small><strong data-ai-page-context-name></strong></div>
+                        <button type="button" class="tf-btn btn-outline-dark" data-ai-page-context-use>Подобрать похожие</button>
+                    </div>
                     <p class="ai-selector-modal__lead">Выберите раздел большого каталога или опишите задачу своими словами. Помощник уточнит важные параметры и будет искать только в выбранной категории.</p>
                     <div class="ai-selector__catalog-picker">
                         <label class="ai-selector__label" for="aiSelectorCategorySearch">Категория каталога</label>

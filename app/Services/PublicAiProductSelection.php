@@ -133,6 +133,8 @@ class PublicAiProductSelection
                     'availability' => $product->publicAvailabilityLabel(),
                     'image' => $product->image_url,
                     'url' => '/'.($product->category?->slug ?: 'catalog').'/'.$product->slug,
+                    // Same rule as the catalog card's «В корзину» button.
+                    'can_add_to_cart' => $product->canBeAddedToCart(),
                     'role' => $this->safeRole($match['role'] ?? null),
                     'reason' => $this->publicText($match['reason'] ?? 'Подходит по выбранной категории и параметрам.', 240),
                     'confirmed' => $this->stringList($match['confirmed'] ?? [], 3),

@@ -64,6 +64,57 @@ class PublicAiProductSelectionTest extends TestCase
         $this->assertStringNotContainsString('ID 123', $result['products'][1]['reason']);
         $this->assertArrayNotHasKey('supplier', $result['products'][0]);
         $this->assertArrayNotHasKey('purchase_byn', $result['products'][0]);
+        // No assigned supplier → the card must not offer «В корзину», same as the catalog card.
+        $this->assertFalse($result['products'][0]['can_add_to_cart']);
+        $this->assertSame($active->canBeAddedToCart(), $result['products'][0]['can_add_to_cart']);
+    }
+
+    public function test_adding_a_recommended_product_to_cart_is_recorded_and_survives_later_events(): void
+    {
+        $category = $this->category('nasosy', 'Насосы');
+        $product = $this->product($category, 'Насос в корзину', 'cart-pump', 800);
+        $other = $this->product($category, 'Чужой насос', 'foreign-pump', 900);
+        $runToken = 'cart-run-token-that-is-long-and-random-enough';
+        $run = PublicAiSelectionRun::query()->create([
+            'session_hash' => hash('sha256', $runToken),
+            'intent' => 'Нужен насос',
+            'category' => 'pump',
+            'result_product_ids' => [$product->id],
+            'result_count' => 1,
+            'status' => 'completed',
+            'current_step' => 'results',
+        ]);
+        $event = fn (string $name, ?int $productId = null) => $this->postJson(route('ai-selection.event'), array_filter([
+            'run_id' => $run->id, 'run_token' => $runToken, 'event' => $name, 'product_id' => $productId, 'step' => 'results',
+        ]))->assertOk();
+
+        $event('cart_added', $other->id);
+        $this->assertNull($run->fresh()->cart_added_at, 'Only a product from this run’s results counts.');
+
+        $event('cart_added', $product->id);
+        $fresh = $run->fresh();
+        $this->assertSame('cart_added', $fresh->status);
+        $this->assertSame($product->id, $fresh->selected_product_id);
+        $this->assertNotNull($fresh->cart_added_at);
+
+        $event('product_opened', $product->id);
+        $event('abandoned');
+        $fresh = $run->fresh();
+        $this->assertSame('cart_added', $fresh->status);
+        $this->assertNotNull($fresh->product_opened_at);
+        $this->assertNull($fresh->abandoned_at);
+    }
+
+    public function test_product_page_tells_the_selector_which_product_is_open(): void
+    {
+        $category = $this->category('nasosy', 'Насосы');
+        $product = $this->product($category, 'Насос на странице', 'page-pump', 800);
+
+        $html = $this->get('/'.$category->slug.'/'.$product->slug)->assertOk()->getContent();
+
+        $this->assertMatchesRegularExpression('/data-page-context="[^"]*&quot;id&quot;:'.$product->id.'/', $html);
+        $this->assertStringContainsString('&quot;category_id&quot;:'.$category->id, $html);
+        $this->assertStringContainsString('Подобрать похожие', $html);
     }
 
     public function test_it_falls_back_to_catalog_when_ai_is_unavailable(): void
@@ -440,7 +491,13 @@ class PublicAiProductSelectionTest extends TestCase
         $this->assertStringContainsString('data-bs-target="#quickCallback"', $html);
         $this->assertStringContainsString('data-quick-callback-icon', $html);
         $this->assertStringContainsString('data-consultant-status', $html);
-        $this->assertStringContainsString('Консультант онлайн до 20:00', $html);
+        $this->assertStringContainsString('Консультант онлайн до 18:00', $html);
+        $this->assertStringNotContainsString('20:00', $html);
+        $this->assertStringContainsString('minutes < 18 * 60', $script);
+        $this->assertStringContainsString('btn-add-to-cart ai-selector-product__cart', $script);
+        $this->assertStringContainsString("trackEvent('cart_added'", $script);
+        $this->assertStringContainsString('data-ai-page-context', $html);
+        $this->assertStringContainsString('.ai-selector-product__cart', $styles);
         $this->assertStringContainsString('Умный подбор', $html);
         $this->assertStringContainsString('Написать консультанту', $html);
         $this->assertStringContainsString('Онлайн-чат', $html);
