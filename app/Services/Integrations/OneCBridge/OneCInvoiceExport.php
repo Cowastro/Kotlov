@@ -291,8 +291,11 @@ final class OneCInvoiceExport
         $body['Статус'] = $form['status'];
         $body['СпособДоставки'] = $delivery;
         $body[OneCOrderProfiles::ADDRESS_FIELD] = $address;
-        if (array_key_exists('Согласован', $body)) {
+        if (in_array('Согласован', $profile->meta['keys'] ?? [], true) || array_key_exists('Согласован', $body)) {
             $body['Согласован'] = true;
+            if (in_array('ДатаСогласования', $profile->meta['keys'] ?? [], true)) {
+                $body['ДатаСогласования'] = $body['Date'];
+            }
         }
         if ($pickup && array_key_exists('ДополнительнаяИнформацияПоДоставке', $body)) {
             $body['ДополнительнаяИнформацияПоДоставке'] = 'Самовывоз';
@@ -371,7 +374,12 @@ final class OneCInvoiceExport
                 '$select' => 'Ref_Key,Number', '$top' => '1']);
 
             return app(OneCAgentTasks::class)->enqueue(OrderTaskHandler::TYPE, $document, 'Счёт '.$document->number.' → 1С (заказ клиента)', $actor,
-                ['invoice' => true, 'live_supply' => true, 'invoice_item_ids' => $document->items->pluck('id')->all(), 'body' => $preview['body'], 'find' => $find, 'profile_id' => $profileId,
+                // Ordinary writes reset Согласован on drafts. Use the existing order import mode only
+                // for a supported, explicitly agreed draft. The agent still checks live supply.
+                ['invoice' => true, 'load' => ($preview['body']['Согласован'] ?? null) === true
+                    && $preview['body']['Posted'] === false && ($preview['body']['ЭтоЗаказКакСчет'] ?? null) === false
+                    && $preview['body']['Статус'] === 'КОбеспечению',
+                    'live_supply' => true, 'invoice_item_ids' => $document->items->pluck('id')->all(), 'body' => $preview['body'], 'find' => $find, 'profile_id' => $profileId,
                     'invoice_totals' => collect($preview)->only(['net_total', 'vat_total', 'total'])->all()]);
         });
     }

@@ -77,6 +77,7 @@ final class OneCInvoiceSync
         $state = ['supply' => ['total' => $actions->count(), 'ready' => $actions->filter(fn ($v) => $v === OneCOrderExport::SHIP)->count(), 'waiting' => $actions->filter(fn ($v) => in_array($v, [OneCOrderExport::PROVIDE, 'РезервироватьПоМереПоступления'], true))->count()],
             'delivery' => $row['СпособДоставки'] ?? null, 'order_state' => $register->count() === 1 ? $register->first() : null,
             'checked_at' => $observedAt->toIso8601String(), 'posted' => (bool) ($row['Posted'] ?? false),
+            'agreed' => is_bool($row['Согласован'] ?? null) ? $row['Согласован'] : null,
             'deleted' => (bool) ($row['DeletionMark'] ?? false), 'status' => $row['Статус'] ?? null,
             'total' => $row['СуммаДокумента'] ?? null, 'matches' => $matches] + ($document->onec_invoice_state ?? []);
         $document->forceFill(['onec_invoice_state' => $state, 'onec_invoice_number' => ($row['Number'] ?? '') ?: $document->onec_invoice_number])->saveQuietly();

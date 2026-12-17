@@ -178,6 +178,7 @@ class InvoiceAccountingTest extends TestCase
         $invoice = $this->calculate($this->invoice(), $user);
         $this->mappings($invoice, $user);
         $profile = $this->profile();
+        $profile->update(['meta' => [...$profile->meta, 'keys' => [...$profile->meta['keys'], 'Согласован', 'ДатаСогласования']]]);
         $export = app(OneCInvoiceExport::class);
         $preview = $export->preview($invoice->fresh('items'), $profile->id, $user);
         $body = $preview['body'];
@@ -206,7 +207,9 @@ class InvoiceAccountingTest extends TestCase
         $this->assertSame($task->id, $claimed->id);
         $wire = app(OneCAgentTasks::class)->handler($task->type)->lines($claimed);
         $this->assertContains('supply|live', $wire);
-        $this->assertNotContains('mode|load', $wire);
+        $this->assertContains('mode|load', $wire);
+        $this->assertTrue($task->payload['body']['Согласован']);
+        $this->assertSame($task->payload['body']['Date'], $task->payload['body']['ДатаСогласования']);
         $this->assertStringContainsString('find|', implode("\n", $wire));
         app(OneCAgentTasks::class)->finish($claimed, ['ok' => true, 'data' => [
             'document_key' => '00000000-0000-4000-8000-000000000999', 'document_number' => 'TEST-2503',
@@ -428,6 +431,7 @@ class InvoiceAccountingTest extends TestCase
         $profile = $this->profile();
         $task = app(OneCInvoiceExport::class)->enqueue($invoice, $profile->id, $user);
         $tasks = app(OneCAgentTasks::class);
+        $this->assertNotContains('mode|load', $tasks->handler($task->type)->lines($task));
         $claimed = $tasks->claimNext(['onec_order'], 21);
         $guid = '00000000-0000-4000-8000-000000000999';
         $tasks->finish($claimed, ['ok' => true, 'data' => ['document_key' => $guid, 'document_number' => 'TEST-2503']]);
@@ -443,8 +447,18 @@ class InvoiceAccountingTest extends TestCase
         $this->assertStringContainsString('Ожидается обеспечение (4)', app(InvoiceAccounting::class)->reconciliationStatus($invoice->fresh()));
         $periodic = app(DocumentStatusTaskHandler::class)->enqueueCheck(null);
         $this->assertArrayHasKey('invoices_1', $periodic->payload['queries']);
+        $sync = app(OneCInvoiceSync::class);
+        $draft = [...$row, 'Posted' => false, 'Согласован' => false, 'ДатаСогласования' => '2026-12-17T00:00:00'];
+        $sync->apply($draft, now()->addSeconds(5));
+        $this->assertTrue($invoice->fresh()->onec_invoice_state['matches']);
+        $this->assertFalse($invoice->fresh()->onec_invoice_state['agreed']);
+        $this->assertStringContainsString('К обеспечению · согласование не подтверждено в 1С', app(InvoiceAccounting::class)->exportStatus($invoice->fresh()));
+        $sync->apply([...$draft, 'Согласован' => true], now()->addSeconds(10));
+        $this->assertStringContainsString('согласован в 1С', app(InvoiceAccounting::class)->exportStatus($invoice->fresh()));
+        unset($row['Согласован']);
         $row['Товары'][0]['Цена'] = 999;
         app(OneCInvoiceSync::class)->apply($row, now()->addMinute());
+        $this->assertNull($invoice->fresh()->onec_invoice_state['agreed']);
         $this->assertFalse($invoice->fresh()->onec_invoice_state['matches']);
         $this->assertSame('2632.20', $invoice->fresh()->total);
         $this->assertStringContainsString('расхождение с 1С', app(InvoiceAccounting::class)->exportStatus($invoice->fresh()));
