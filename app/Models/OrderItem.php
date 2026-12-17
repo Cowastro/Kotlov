@@ -238,6 +238,14 @@ class OrderItem extends Model
             : null;
     }
 
+    public function isOrderedFromSupplier(): bool
+    {
+        return $this->fulfillment_confirmed_at !== null
+            && $this->fulfillment_supplier_id
+            && in_array($this->fulfillment_route, ['supplier_purchase', 'direct_supplier'], true)
+            && $this->fulfillment_availability_status === 'ordered';
+    }
+
     public function fulfillmentAvailabilityLabel(): ?string
     {
         return $this->fulfillment_availability_status

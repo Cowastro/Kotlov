@@ -61,11 +61,49 @@ class OneCSupplierOrderExport
             $groups[$id]['total'] += (float) $line['purchase_price'] * $line['qty'];
         }
         foreach ($groups as $id => &$group) {
-            $group['counterparty'] = $group['tax_id'] !== '' ? $this->orders->counterpartyByTaxId($group['tax_id']) : null;
+            $group['counterparty'] = $this->supplierCounterparty($group['supplier']);
             $group['record'] = OneCSupplierOrder::query()->where('order_id', $order->id)->where('supplier_id', $id)->first();
         }
 
         return $groups;
+    }
+
+    private function supplierCounterparty(Supplier $supplier): ?OneCReference
+    {
+        $crm = $supplier->crmCounterparty;
+        $taxId = trim((string) $crm?->unp);
+        $key = strtolower(trim((string) $crm?->external_1c_id));
+        if (Str::isUuid($key) && $key !== OneCReferences::ZERO) {
+            $linked = $this->refs->find('counterparty', $key);
+
+            return $linked && ! $linked->deletion_mark && ($taxId === '' || $taxId === trim((string) $linked->inn))
+                ? $linked : null;
+        }
+        if ($taxId !== '') {
+            return $this->orders->counterpartyByTaxId($taxId);
+        }
+
+        // Reuse a manual choice only after 1C has confirmed the posted supplier order.
+        $keys = OneCSupplierOrder::query()->where('supplier_id', $supplier->id)
+            ->where('onec_posted', true)->where('onec_deleted', false)
+            ->whereNotNull('onec_order_guid')->where('onec_order_guid', '!=', OneCReferences::ZERO)
+            ->whereNotNull('counterparty_key')->distinct()->limit(2)->pluck('counterparty_key');
+        if ($keys->count() !== 1 || ! Str::isUuid($keys->first()) || $keys->first() === OneCReferences::ZERO) {
+            return null;
+        }
+        $linked = $this->refs->find('counterparty', $keys->first());
+
+        return $linked && ! $linked->deletion_mark ? $linked : null;
+    }
+
+    public function singleContract(?string $counterparty, ?string $organization): ?string
+    {
+        if (! $counterparty || ! $organization) {
+            return null;
+        }
+        $contracts = $this->orders->contracts($counterparty, strtolower($organization));
+
+        return count($contracts) === 1 ? array_key_first($contracts) : null;
     }
 
     /** @return array<int, string> */
@@ -235,7 +273,12 @@ class OneCSupplierOrderExport
         if ($problems !== []) {
             throw new DomainException($group['supplier']->name.': '.implode('; ', $problems));
         }
-        $body = $this->body($order, $group, $profile, $counterparty, $form['contract'] ?? null, (bool) ($form['prices_with_vat'] ?? true));
+        $contract = $form['contract'] ?? null;
+        $org = strtolower((string) ($profile->header['Организация_Key'] ?? ''));
+        if ($contract && (! $org || ! isset($this->orders->contracts($counterparty, $org)[$contract]))) {
+            throw new DomainException('Договор не относится к выбранному поставщику и организации. Обновите выбор.');
+        }
+        $body = $this->body($order, $group, $profile, $counterparty, $contract, (bool) ($form['prices_with_vat'] ?? true));
         $record = OneCSupplierOrder::query()->updateOrCreate(['order_id' => $order->id, 'supplier_id' => $supplierId], [
             'profile_id' => $profile->id, 'status' => OneCSupplierOrder::QUEUED, 'counterparty_key' => $counterparty, 'total' => $body['СуммаДокумента'],
             'onec_order_guid' => null, 'onec_order_number' => null, 'onec_posted' => null, 'onec_deleted' => false, 'onec_doc_status' => null,

@@ -78,7 +78,10 @@ class OrderNextStep
     {
         if (! OrderResource::canEdit($order)
             || ! in_array($order->status, ['new', 'checking', 'confirmed', 'processing'], true)
-            || ! $order->availabilityConfirmedForAllItems()
+            || $order->items->isEmpty()
+            || ! $order->items->every(fn (OrderItem $item): bool => $item->isOrderedFromSupplier()
+                || ($item->fulfillment_confirmed_at && in_array($item->fulfillment_route, ['own_stock', 'supplier_purchase', 'direct_supplier'], true)
+                    && in_array($item->fulfillment_availability_status, ['available', 'reserved'], true)))
             || (FinshopApplication::supports($order) && $order->payment_status === 'pending'
                 && in_array($order->status, ['checking', 'confirmed', 'processing'], true)
                 && app(FinshopPortal::class)->enabled())) {

@@ -190,7 +190,9 @@ class OrderItemSupplyContextResolver
         $minimumMarginPercent = (float) config('shop.order_management.minimum_margin_percent', 10);
         // A confirmed external purchase supersedes the captured catalogue stock.
         // Own-stock shortages still need a physical reservation and remain visible.
-        $availabilityContexts = $contexts->map(function (array $context, int $key) use ($order): array {
+        $availabilityContexts = $contexts->reject(fn (array $context, int $key): bool =>
+            $order->items[$key]->isOrderedFromSupplier()
+        )->map(function (array $context, int $key) use ($order): array {
             $item = $order->items[$key];
             if ($item->fulfillment_confirmed_at
                 && in_array($item->fulfillment_route, ['supplier_purchase', 'direct_supplier'], true)

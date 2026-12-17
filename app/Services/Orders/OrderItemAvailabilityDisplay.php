@@ -16,6 +16,10 @@ class OrderItemAvailabilityDisplay
 
     public function label(OrderItem $item): string
     {
+        if ($item->isOrderedFromSupplier()) {
+            return OrderItem::FULFILLMENT_AVAILABILITY_STATUSES['ordered'];
+        }
+
         $current = $this->current($item);
         if (($current['stock_source'] ?? null) === 'onec' && ($current['stock_quantity'] ?? null) !== null) {
             $quantity = rtrim(rtrim(number_format((float) $current['stock_quantity'], 3, '.', ' '), '0'), '.');
@@ -28,6 +32,13 @@ class OrderItemAvailabilityDisplay
 
     public function details(OrderItem $item): string
     {
+        if ($item->isOrderedFromSupplier()) {
+            return collect([
+                $item->fulfillment_expected_date ? 'Ожидаем '.$item->fulfillment_expected_date->format('d.m.Y') : 'Ожидаем поступление',
+                $item->fulfillment_confirmed_at->timezone('Europe/Minsk')->format('d.m.Y H:i'),
+            ])->implode(' · ');
+        }
+
         $current = $this->current($item);
         $at = $current['source_updated_at'] ?? $current['stock_updated_at'] ?? null;
         $decision = $item->fulfillment_confirmed_at
@@ -112,6 +123,10 @@ class OrderItemAvailabilityDisplay
 
     public function color(OrderItem $item): string
     {
+        if ($item->isOrderedFromSupplier()) {
+            return 'info';
+        }
+
         $current = $this->current($item);
         if (($current['is_available'] ?? null) === true) {
             return isset($current['stock_quantity']) && (float) $current['stock_quantity'] < (float) $item->quantity ? 'warning' : 'success';
@@ -122,6 +137,12 @@ class OrderItemAvailabilityDisplay
 
     public function history(OrderItem $item): ?string
     {
+        if ($item->isOrderedFromSupplier()) {
+            $stock = $this->current($item);
+
+            return isset($stock['stock_quantity']) ? 'По данным склада: '.$stock['stock_quantity'].' шт.' : null;
+        }
+
         return $item->supply_captured_at ? 'При оформлении заказа: '.$item->supplyContext()['stock_label'] : null;
     }
 }
