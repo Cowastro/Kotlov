@@ -3,6 +3,7 @@
 namespace App\Filament\Resources\CommercialDocuments\Actions;
 
 use App\Filament\Resources\OneCOrderProfiles\OneCOrderProfileResource;
+use App\Filament\Resources\Products\ProductResource;
 use App\Models\CommercialDocument;
 use App\Models\IntegrationProduct;
 use App\Models\OneCOrderProfile;
@@ -158,12 +159,18 @@ final class InvoiceAccountingActions
 
     public static function export(): Action
     {
-        return Action::make('invoice_export')->label('Отправить заказ в 1С')->icon('heroicon-o-arrow-up-tray')
+        return Action::make('invoice_export')->label('Создать заказ в 1С')->icon('heroicon-o-arrow-up-tray')
             ->visible(fn (CommercialDocument $record): bool => $record->type === 'invoice'
-                && $record->calculation_method === InvoiceCalculator::METHOD && ! $record->onec_invoice_guid
+                && ($record->calculation_method === InvoiceCalculator::METHOD || (! $record->calculation_method && in_array($record->status, ['sent', 'accepted', 'paid'], true))) && ! $record->onec_invoice_guid
                 && ! app(InvoiceAccounting::class)->hasExport($record))
-            ->modalHeading('Передать счёт в 1С — заказ клиента')
-            ->modalDescription('В действующем обмене 1С счёт передаётся как непроведённый «Заказ клиента». Проверьте суммы и реквизиты. Отправка клиенту и резервирование не выполняются.')
+            ->fillForm(function (CommercialDocument $record): array {
+                $profiles = OneCOrderProfile::where('document', OneCOrderProfile::INVOICE)->where('is_active', true)->pluck('id');
+
+                return ['profile_id' => $profiles->count() === 1 ? $profiles->first() : null,
+                    'choices' => app(OneCInvoiceExport::class)->suggestions($record)];
+            })
+            ->modalHeading('Создать заказ в 1С')
+            ->modalDescription('Проверьте подбор по артикулам и суммы. При подтверждении выбранные карточки привяжутся к товарам сайта. Заказ создаётся без проведения и резерва.')
             ->modalWidth('5xl')->modalSubmitActionLabel('Передать в 1С')
             ->schema([
                 Placeholder::make('missing_profile')->hiddenLabel()
@@ -175,25 +182,48 @@ final class InvoiceAccountingActions
                 Select::make('contract_key')->label('Договор покупателя')->live()
                     ->options(fn (CommercialDocument $record, Get $get): array => app(OneCInvoiceExport::class)->contracts($record, (int) $get('profile_id')))
                     ->helperText('Если у покупателя несколько договоров, выберите нужный. Единственный договор подставляется автоматически.'),
+                Group::make()->schema(function (CommercialDocument $record): array {
+                    $missing = app(OneCInvoiceExport::class)->unresolved($record);
+                    $fields = [];
+                    foreach ($missing as $item) {
+                        $field = Select::make('choices.'.$item->id)->label(trim($item->name.' '.$item->sku))
+                            ->required()->live()->searchable()->placeholder('Найти по коду, артикулу или названию')
+                            ->getSearchResultsUsing(fn (string $search): array => $item->product_id
+                                ? app(OneCOrderExport::class)->searchItems($search)
+                                : IntegrationProduct::whereHas('source', fn ($q) => $q->where('code', 'onec'))
+                                    ->where(fn ($q) => $q->whereNull('match_status')->orWhere('match_status', '!=', 'ignored'))
+                                    ->where(fn ($q) => OneCSearch::constrain($q, $search))->limit(30)->get()
+                                    ->mapWithKeys(fn ($row) => [$row->id => $row->external_code.' · '.$row->name])->all())
+                            ->getOptionLabelUsing(fn ($value) => app(OneCOrderExport::class)->itemLabel($value ? (int) $value : null));
+                        if ($item->product_id) {
+                            $url = ProductResource::getUrl('edit', ['record' => $item->product_id, 'action' => 'onecItem']);
+                            $field->helperText(new HtmlString('<a style="text-decoration:underline" target="_blank" rel="noopener" href="'.e($url).'">Нет карточки? Создать в 1С</a> · после создания откройте счёт заново'));
+                        }
+                        $fields[] = $field;
+                    }
+
+                    return $fields;
+                }),
                 Placeholder::make('preview')->label('Проверка выгрузки')->content(function (CommercialDocument $record, Get $get): HtmlString|string {
                     if (! $get('profile_id')) {
                         return 'Выберите схему 1С для проверки.';
                     }
                     try {
-                        $preview = app(OneCInvoiceExport::class)->preview($record->fresh(), (int) $get('profile_id'), auth()->user(), $get('contract_key'));
+                        $preview = app(OneCInvoiceExport::class)->preview($record->fresh(), (int) $get('profile_id'), auth()->user(), $get('contract_key'), $get('choices') ?? []);
 
                         return new HtmlString(view('filament.commercial-documents.invoice-export-preview', ['preview' => $preview])->render());
                     } catch (DomainException $exception) {
                         return $exception->getMessage();
                     }
                 }),
-            ])->action(function (CommercialDocument $record, array $data, $livewire): void {
+            ])->action(function (CommercialDocument $record, array $data, $livewire, Action $action): void {
                 try {
-                    $task = app(OneCInvoiceExport::class)->enqueue($record, (int) $data['profile_id'], auth()->user(), $data['contract_key'] ?? null);
+                    $task = app(OneCInvoiceExport::class)->enqueue($record, (int) $data['profile_id'], auth()->user(), $data['contract_key'] ?? null, $data['choices'] ?? []);
                     $livewire->record->refresh();
                     Notification::make()->success()->title('Счёт в очереди 1С')->body('Задача №'.$task->id.'. Результат появится в «Мост 1С».')->send();
                 } catch (DomainException $exception) {
                     Notification::make()->warning()->title($exception->getMessage())->send();
+                    $action->halt();
                 }
             });
     }

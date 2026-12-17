@@ -326,6 +326,49 @@ class InvoiceAccountingTest extends TestCase
         $service->preview($invoice, $profile->id, $manager);
     }
 
+    public function test_sent_invoice_suggests_only_unique_cards_and_exports_exact_total_without_rewriting_history(): void
+    {
+        $user = User::factory()->create(['role' => 'admin', 'is_active' => true, 'onec_user_key' => '00000000-0000-4000-8000-000000000099']);
+        $this->actingAs($user);
+        $invoice = CommercialDocument::create(['type' => 'invoice', 'status' => 'draft', 'currency' => 'BYN', 'client_name' => 'Покупатель']);
+        foreach ([[2, '69.32'], [10, '1.04']] as $i => [$qty, $price]) {
+            $invoice->items()->create(['name' => 'Кран '.$i, 'sku' => 'BEREG-0008346'.$i, 'unit' => 'шт', 'quantity' => $qty, 'unit_price' => $price, 'vat_rate' => 20, 'discount_percent' => 0]);
+        }
+        $invoice = $invoice->fresh('items');
+        $invoice->forceFill(['status' => 'sent'])->saveQuietly();
+        $export = app(OneCInvoiceExport::class);
+        try {
+            $export->accountingCopy($invoice);
+            $this->fail('Mismatch must block export');
+        } catch (DomainException $e) {
+            $this->assertStringContainsString('149.09', $e->getMessage());
+        }
+        $first = $invoice->items->first();
+        $first->forceFill(['net_unit_price' => '57.75'])->saveQuietly();
+        foreach ($invoice->items as $item) {
+            $item->accounting_unit = 'шт';
+        }
+        $this->mappings($invoice, $user);
+        $row = IntegrationProduct::findOrFail($first->onec_integration_product_id);
+        $row->update(['name' => 'Кран (00083460)']);
+        $first->refresh()->forceFill(['onec_integration_product_id' => null])->saveQuietly();
+        $invoice = $invoice->fresh('items');
+        $profile = $this->profile();
+        $this->assertSame([$first->id => $row->id], $export->suggestions($invoice));
+        $this->assertSame('149.04', $export->preview($invoice, $profile->id, $user, null, $export->suggestions($invoice))['total']);
+        $page = Livewire::test(ViewCommercialDocument::class, ['record' => $invoice->id])
+            ->assertActionVisible('invoice_export')->mountAction('invoice_export')->assertActionMounted('invoice_export');
+        $this->assertDatabaseCount('onec_agent_tasks', 0);
+        $page->callMountedAction()->assertHasNoActionErrors();
+        $this->assertDatabaseCount('onec_agent_tasks', 1);
+        $this->assertSame('149.04', $invoice->fresh()->total);
+        $this->assertSame('138.64', $first->fresh()->line_total);
+        $this->assertNull($invoice->fresh()->calculation_method);
+        $this->assertDatabaseCount('orders', 0);
+        $row->replicate()->forceFill(['external_id' => 'another'])->save();
+        $this->assertSame([], $export->suggestions($invoice));
+    }
+
     public function test_manager_can_open_export_preview_and_explicitly_queue_invoice(): void
     {
         $user = User::factory()->create(['role' => 'admin', 'is_active' => true, 'onec_user_key' => '00000000-0000-4000-8000-000000000099']);

@@ -15,16 +15,101 @@ use App\Services\CommercialDocuments\InvoiceCalculator;
 use Brick\Math\BigDecimal;
 use DomainException;
 use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 
 /** Invoice accounting adapter for the verified UT customer-order endpoint, never a stock/posting action. */
 final class OneCInvoiceExport
 {
-    public function preview(CommercialDocument $document, int $profileId, User $actor, ?string $contractKey = null): array
+    public function mappings(CommercialDocument $document): array
+    {
+        $items = $document->items;
+        $rows = IntegrationProduct::whereHas('source', fn ($q) => $q->where('code', 'onec'))
+            ->where(fn ($q) => $q->whereNull('match_status')->orWhere('match_status', '!=', 'ignored'))
+            ->where(fn ($q) => $q->whereIn('id', $items->pluck('onec_integration_product_id')->filter())
+                ->orWhereIn('product_id', $items->pluck('product_id')->filter()))->get();
+        $result = [];
+        foreach ($items as $item) {
+            $matches = $item->onec_integration_product_id ? $rows->where('id', $item->onec_integration_product_id)
+                : ($item->product_id ? $rows->where('product_id', $item->product_id)->unique('external_id') : collect());
+            if ($matches->count() === 1) {
+                $result[$item->id] = $matches->first();
+            }
+        }
+
+        return $result;
+    }
+
+    public function unresolved(CommercialDocument $document): Collection
+    {
+        $known = $this->mappings($document);
+
+        return $document->items->reject(fn ($item) => isset($known[$item->id]));
+    }
+
+    public function suggestions(CommercialDocument $document): array
+    {
+        $choices = [];
+        foreach ($this->unresolved($document) as $item) {
+            if (! preg_match('/^(?:BEREG|TDK)-(\d{6,})$/iD', trim((string) $item->sku), $m)) {
+                continue;
+            }
+            $rows = IntegrationProduct::whereHas('source', fn ($q) => $q->where('code', 'onec'))
+                ->where(fn ($q) => $q->where('name', 'like', '%'.$m[1].'%')->orWhereIn('external_sku', [$m[0], $m[1]]))
+                ->limit(21)->get();
+            if ($rows->count() > 20) {
+                continue;
+            }
+            $matches = $rows->filter(fn ($row) => in_array($row->external_sku, [$m[0], $m[1]], true)
+                || preg_match('/(?<![\pL\d])'.$m[1].'(?![\pL\d])/u', $row->name));
+            if ($matches->count() === 1 && ! $matches->first()->product_id && $matches->first()->match_status !== 'ignored') {
+                $card = OneCItem::fromExchangeKey($matches->first()->external_id);
+                if ($card && ! $card->deletion_mark && ! $card->is_folder) {
+                    $choices[$item->id] = $matches->first()->id;
+                }
+            }
+        }
+
+        return $choices;
+    }
+
+    /** Build the accounting rows without changing the invoice already delivered to the buyer. */
+    public function accountingCopy(CommercialDocument $document): CommercialDocument
+    {
+        if ($document->type !== 'invoice' || $document->calculation_method || ! in_array($document->status, ['sent', 'accepted', 'paid'], true)) {
+            return $document;
+        }
+
+        $copy = clone $document;
+        $calculator = app(InvoiceCalculator::class);
+        $lines = [];
+        $items = $document->items->map(function ($original) use ($calculator, &$lines) {
+            $item = clone $original;
+            $price = $item->net_unit_price ?? $calculator->netPrice($item->unit_price, $item->vat_rate);
+            $qty = $item->accounting_quantity ?? $item->quantity;
+            $line = $calculator->line($qty, $price, $item->vat_rate, $item->discount_percent);
+            $lines[] = $line;
+            $item->forceFill(['accounting_quantity' => $qty, 'accounting_unit' => $item->accounting_unit ?: $item->unit,
+                'net_unit_price' => $price, 'net_total' => $line['net_total'], 'vat_amount' => $line['vat_amount'], 'line_total' => $line['line_total']]);
+
+            return $item;
+        });
+        $totals = $calculator->totals($lines);
+        if ($totals['total'] !== (string) $document->total) {
+            throw new DomainException("По строкам 1С {$totals['total']} BYN, в счёте {$document->total} BYN. Согласуйте расхождение до отправки.");
+        }
+        $copy->setRelation('items', $items);
+        $copy->forceFill(['calculation_method' => InvoiceCalculator::METHOD, 'net_total' => $totals['net_total'], 'vat_total' => $totals['vat_total']]);
+
+        return $copy;
+    }
+
+    public function preview(CommercialDocument $document, int $profileId, User $actor, ?string $contractKey = null, array $choices = []): array
     {
         $document->loadMissing('items', 'manager');
+        $document = $this->accountingCopy($document);
         if ($document->type !== 'invoice' || $document->calculation_method !== InvoiceCalculator::METHOD
-            || ! in_array($document->status, ['draft', 'sent', 'accepted'], true)) {
+            || ! in_array($document->status, ['draft', 'sent', 'accepted', 'paid'], true)) {
             throw new DomainException('Сначала подготовьте расчёт счёта по строкам без НДС.');
         }
         if ($document->currency !== 'BYN' || (float) $document->discount_total !== 0.0 || (float) $document->delivery_price !== 0.0) {
@@ -65,6 +150,7 @@ final class OneCInvoiceExport
         $order->setRelation('user', null);
         $items = collect();
         $details = [];
+        $links = [];
         foreach ($document->items as $item) {
             $amounts = $calculator->line($item->accounting_quantity, $item->net_unit_price, $item->vat_rate, $item->discount_percent);
             foreach (['net_total', 'vat_amount', 'line_total'] as $field) {
@@ -76,6 +162,31 @@ final class OneCInvoiceExport
                 ->where(fn ($q) => $q->whereNull('match_status')->orWhere('match_status', '!=', 'ignored'));
             $matches = $item->onec_integration_product_id ? $query->whereKey($item->onec_integration_product_id)->get()
                 : ($item->product_id ? $query->where('product_id', $item->product_id)->get()->unique('external_id') : collect());
+            $chosen = $choices[$item->id] ?? null;
+            if (filled($chosen)) {
+                if (! is_scalar($chosen) || ! ctype_digit((string) $chosen) || $matches->count() > 1 || ($item->onec_integration_product_id && ! $matches->count())) {
+                    throw new DomainException('Проверьте связи товара в 1С: '.$item->name);
+                }
+                if ($matches->count() === 1 && (int) $matches->first()->id !== (int) $chosen) {
+                    throw new DomainException('Связь с 1С изменилась. Откройте счёт заново.');
+                }
+                $matches = IntegrationProduct::whereHas('source', fn ($q) => $q->where('code', 'onec'))
+                    ->where(fn ($q) => $q->whereNull('match_status')->orWhere('match_status', '!=', 'ignored'))
+                    ->whereKey((int) $chosen)->get();
+                $selection = $matches->first();
+                if ($item->product_id && $selection && $selection->product_id && (int) $selection->product_id !== (int) $item->product_id) {
+                    throw new DomainException('Номенклатура связана с другим товаром: '.$item->name);
+                }
+                if ($item->product_id && $selection && ! $selection->product_id) {
+                    foreach ($links as $otherId => $selectedId) {
+                        $sameProduct = $document->items->find($otherId)->product_id === $item->product_id;
+                        if ($sameProduct !== ($selectedId === $selection->id)) {
+                            throw new DomainException('Противоречивый выбор карточек 1С: '.$item->name);
+                        }
+                    }
+                    $links[$item->id] = $selection->id;
+                }
+            }
             if ($matches->count() !== 1) {
                 throw new DomainException('Выберите одну номенклатуру 1С для строки: '.$item->name);
             }
@@ -84,7 +195,7 @@ final class OneCInvoiceExport
             $unit = $oneCItem ? OneCReference::query()->where('kind', 'unit')->where('ref_key', $oneCItem->unit_key)
                 ->where('deletion_mark', false)->first() : null;
             if (! $oneCItem || $oneCItem->is_folder || $oneCItem->deletion_mark || ! $unit
-                || $this->unit($unit->description) !== $this->unit($item->accounting_unit)) {
+                || $this->unit($unit->description) !== $this->unit((string) $item->accounting_unit)) {
                 throw new DomainException('Учётная единица «'.$item->accounting_unit.'» не подтверждена в 1С для '.$item->name.'. Обновите справочник или исправьте единицу.');
             }
             $vat = OneCReference::query()->where('kind', 'vat_rate')->where('deletion_mark', false)->get()
@@ -102,7 +213,7 @@ final class OneCInvoiceExport
                 'quantity' => $item->accounting_quantity, 'price' => 0, 'total' => $item->line_total]);
             $virtualItem->setRelation('integrationProduct', $mapping);
             $items->push($virtualItem);
-            $details[] = [...$amounts, 'name' => $item->name, 'unit' => $item->accounting_unit,
+            $details[] = [...$amounts, 'name' => $item->name, 'mapping' => $oneCItem->code.' · '.$oneCItem->description, 'unit' => $item->accounting_unit,
                 'vat_key' => $vat->sole()->ref_key, 'unit_key' => $oneCItem->unit_key];
         }
         if ($details === [] || $calculator->totals($details)['total'] !== (string) $document->total
@@ -192,7 +303,7 @@ final class OneCInvoiceExport
         }
 
         return ['manager' => app(OneCReferences::class)->label('user', $body['Менеджер_Key'] ?? null),
-            'body' => $body, 'lines' => $details, 'profile_id' => $profile->id,
+            'body' => $body, 'links' => $links, 'lines' => $details, 'profile_id' => $profile->id,
             'buyer' => app(OneCReferences::class)->label('counterparty', $body['Контрагент_Key']) ?: $document->client_legal_name ?: $document->client_company ?: $document->client_name,
             'organization' => app(OneCReferences::class)->label('organization', $body['Организация_Key']),
             'contract' => app(OneCReferences::class)->label('contract', $body['Договор_Key'] ?? null),
@@ -208,21 +319,25 @@ final class OneCInvoiceExport
         return $profile && $counterparty ? $export->contracts($counterparty->ref_key, $profile->header['Организация_Key'] ?? null) : [];
     }
 
-    public function enqueue(CommercialDocument $document, int $profileId, User $actor, ?string $contractKey = null): OneCAgentTask
+    public function enqueue(CommercialDocument $document, int $profileId, User $actor, ?string $contractKey = null, array $choices = []): OneCAgentTask
     {
-        return DB::transaction(function () use ($document, $profileId, $actor, $contractKey): OneCAgentTask {
+        return DB::transaction(function () use ($document, $profileId, $actor, $contractKey, $choices): OneCAgentTask {
             $document = CommercialDocument::lockForUpdate()->findOrFail($document->id);
             $this->linkedOrders($document)->lockForUpdate()->get();
             // A failed/cancelled send may have reached 1C: retry the same frozen task, never prepare another body.
             if (OneCAgentTask::query()->whereMorphedTo('subject', $document)->where('type', OrderTaskHandler::TYPE)->exists()) {
                 throw new DomainException('Выгрузка уже создана. Проверьте или повторите её в «Мост 1С»; второй счёт не отправляется.');
             }
-            $preview = $this->preview($document, $profileId, $actor, $contractKey);
+            $preview = $this->preview($document, $profileId, $actor, $contractKey, $choices);
+            foreach ($preview['links'] as $id => $rowId) {
+                $line = $document->items->find($id);
+                app(OneCOrderExport::class)->link(new OrderItem(['product_id' => $line->product_id, 'product_name' => $line->name]), $rowId);
+            }
             $find = ODataReadTaskHandler::path('Document_ЗаказКлиента', ['$filter' => "НомерПоДаннымКлиента eq '".self::clientNumber($document)."'",
                 '$select' => 'Ref_Key,Number', '$top' => '1']);
 
             return app(OneCAgentTasks::class)->enqueue(OrderTaskHandler::TYPE, $document, 'Счёт '.$document->number.' → 1С (заказ клиента)', $actor,
-                ['invoice' => true, 'body' => $preview['body'], 'find' => $find, 'profile_id' => $profileId,
+                ['invoice' => true, 'invoice_item_ids' => $document->items->pluck('id')->all(), 'body' => $preview['body'], 'find' => $find, 'profile_id' => $profileId,
                     'invoice_totals' => collect($preview)->only(['net_total', 'vat_total', 'total'])->all()]);
         });
     }
