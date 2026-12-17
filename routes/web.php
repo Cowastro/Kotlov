@@ -782,6 +782,10 @@ Route::get('/otoplenie/{any}', fn () => redirect('/komplektuyushhie-dlya-otoplen
 // ===== Каталог =====
 Route::get('/catalog', [CatalogIndexController::class, 'index'])->name('catalog');
 Route::get('/podbor-dymohoda', ChimneySelectorController::class)->name('chimney-selector');
+Route::get('/kotelnaya-pod-klyuch', [\App\Http\Controllers\BoilerRoomKitController::class, 'show'])->name('boiler-room-kit');
+Route::post('/kotelnaya-pod-klyuch/podbor', [\App\Http\Controllers\BoilerRoomKitController::class, 'build'])
+    ->middleware('throttle:6,1')
+    ->name('boiler-room-kit.build');
 Route::post('/chimney-calculation-requests', [ChimneyCalculationRequestController::class, 'store'])
     ->middleware('throttle:4,1')
     ->name('chimney-calculation-requests.store');

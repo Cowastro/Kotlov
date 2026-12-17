@@ -54,6 +54,25 @@ class ListContactRequests extends ListRecords
     protected function getHeaderActions(): array
     {
         return [
+            Action::make('boilerRoomInstallPrices')
+                ->visible(fn (): bool => auth()->user()?->isManager() ?? false)
+                ->label('Котельная под ключ: монтаж')
+                ->icon('heroicon-o-wrench-screwdriver')
+                ->color('gray')
+                ->modalHeading('Цены монтажа «от» для /kotelnaya-pod-klyuch')
+                ->modalDescription('Пустое поле — клиент видит «Монтаж — посчитает монтажник». Заполненное — «Монтаж от … BYN» и итог «под ключ от …».')
+                ->fillForm(fn (): array => collect(\App\Services\BoilerRoomKitBuilder::FUELS)
+                    ->mapWithKeys(fn (string $label, string $fuel): array => [$fuel => \App\Models\Setting::get(\App\Services\BoilerRoomKitBuilder::INSTALL_SETTING.$fuel, '')])
+                    ->all())
+                ->schema(collect(\App\Services\BoilerRoomKitBuilder::FUELS)
+                    ->map(fn (string $label, string $fuel) => \Filament\Forms\Components\TextInput::make($fuel)->label($label.', BYN')->numeric()->minValue(0)->maxValue(100000))
+                    ->values()->all())
+                ->action(function (array $data): void {
+                    foreach (array_keys(\App\Services\BoilerRoomKitBuilder::FUELS) as $fuel) {
+                        \App\Models\Setting::set(\App\Services\BoilerRoomKitBuilder::INSTALL_SETTING.$fuel, filled($data[$fuel] ?? null) ? (string) $data[$fuel] : '');
+                    }
+                    Notification::make()->success()->title('Цены монтажа сохранены')->send();
+                }),
             Action::make('channelSettings')
                 ->label('Каналы обращений')
                 ->icon('heroicon-o-cog-6-tooth')

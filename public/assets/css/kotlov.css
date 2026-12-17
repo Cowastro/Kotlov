@@ -4415,3 +4415,4 @@ button.icon-close-popup { border: 0; background: transparent; padding: 0; min-wi
 .tf-product-info-wrap .product-stock .in-stock .icon { color: #1d770b; }
 .tf-product-info-wrap .product-stock .check-stock .icon { color: var(--primary, #DC4646); }
 .tf-product-info-wrap .product-stock .out-stock .icon { color: var(--text-2, #696E73); animation: none; }
+a.ai-selector__assistance-option { color: inherit; text-decoration: none; }
