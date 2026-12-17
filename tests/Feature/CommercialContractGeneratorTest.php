@@ -94,16 +94,28 @@ class CommercialContractGeneratorTest extends TestCase
         }
 
         $generator = app(CommercialContractGenerator::class);
-        foreach ([false, true] as $regulated) {
+        $input['buyer_okpo'] = '00123456';
+        $input['buyer_signature_position'] = 'Директор';
+        $input['buyer_signature'] = '/ И. И. Иванов /';
+        foreach ([[false, false], [false, true], [true, true], [true, false]] as [$regulated, $include]) {
+            $input['include_resale_clause'] = $include;
             $input['purchase_purpose'] = 'resale';
             $input['regulated_goods'] = $regulated;
             $resale = $generator->create($quote, $input);
-            $this->assertSame(2, (int) $resale->template_version);
+            $this->assertSame(3, (int) $resale->template_version);
             $this->assertTrue($zip->open(Storage::disk('local')->path($resale->generated_docx_path)));
             $word = $zip->getFromName('word/document.xml');
             $zip->close();
             $data = $generator->data($resale);
             foreach ([$word, view('pdf.commercial-contract', $data)->render()] as $content) {
+                $this->assertStringContainsString('ОКПО: 00123456', $content);
+                $this->assertSame(2, substr_count($content, '/ И. И. Иванов /'));
+                if (! $include) {
+                    $this->assertStringNotContainsString('07.10.2026 № 85', $content);
+                    $this->assertStringNotContainsString('19.12.2023 № 125', $content);
+
+                    continue;
+                }
                 $this->assertStringContainsString(($regulated ? '1.5. ' : '1.4. ').$data['resaleClause'], $content);
                 $this->assertSame(1, substr_count($content, '07.10.2026 № 85'));
                 $this->assertStringContainsString('19.12.2023 № 125', $content);

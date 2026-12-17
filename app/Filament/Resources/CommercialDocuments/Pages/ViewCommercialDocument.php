@@ -316,6 +316,7 @@ class ViewCommercialDocument extends ViewRecord
                         'buyer_email' => $this->record->client_email,
                         'purchase_purpose' => 'own_use',
                         'regulated_goods' => false,
+                        'include_resale_clause' => false,
                         'payment_type' => 'prepayment',
                         'prepayment_percent' => 100,
                         'payment_days' => 3,
@@ -332,6 +333,9 @@ class ViewCommercialDocument extends ViewRecord
                         DatePicker::make('valid_until')->label('Действует до')->required()->native(false),
                         TextInput::make('buyer_name')->label('Юридическое наименование покупателя')->required()->columnSpanFull(),
                         TextInput::make('buyer_unp')->label('УНП покупателя')->required(),
+                        TextInput::make('buyer_okpo')->label('ОКПО покупателя')->maxLength(16),
+                        TextInput::make('buyer_signature_position')->label('Должность в подписи')->placeholder('Директор')->maxLength(150),
+                        TextInput::make('buyer_signature')->label('Расшифровка подписи')->placeholder('/ И. И. Иванов /')->maxLength(150),
                         TextInput::make('buyer_representative')->label('ФИО подписанта')->required(),
                         TextInput::make('buyer_position')->label('Должность')->required(),
                         TextInput::make('buyer_authority_basis')->label('Действует на основании')->required(),
@@ -350,10 +354,12 @@ class ViewCommercialDocument extends ViewRecord
                                 'repair' => 'Ремонт / благоустройство',
                                 'mixed' => 'Продажа, ремонт и благоустройство',
                                 'other' => 'Другая цель',
-                            ])->required()->live()
-                            ->helperText(fn (Get $get): ?string => $get('purchase_purpose') === 'resale'
-                                ? 'Для товаров из перечня № 85 договор ограничит цели перепродажи. Выбирайте только при подтверждении покупателем.'
-                                : null),
+                            ])->required()->live(),
+                        Checkbox::make('include_resale_clause')
+                            ->label('Включить пункт о постановлениях № 85 и № 125')
+                            ->helperText('Для товаров из перечня № 85 ограничивает цели перепродажи. Без отметки пункт в Word и PDF не включается.')
+                            ->default(false)
+                            ->visible(fn (Get $get): bool => $get('purchase_purpose') === 'resale'),
                         TextInput::make('purpose_custom')
                             ->label('Другая цель приобретения')
                             ->visible(fn (Get $get): bool => $get('purchase_purpose') === 'other')

@@ -25,7 +25,7 @@ class CommercialContractGenerator
                 'created_by' => auth()->id(),
                 'status' => 'generated',
                 'template_mode' => 'standard',
-                'template_version' => 2,
+                'template_version' => 3,
                 'contract_date' => $input['contract_date'] ?? today(),
                 'valid_until' => $input['valid_until'] ?? now()->endOfYear()->toDateString(),
                 'seller_snapshot' => (array) config('legal.commercial_documents', []),
@@ -82,8 +82,13 @@ class CommercialContractGenerator
             'buyer' => (array) $contract->buyer_snapshot,
             'terms' => $terms,
             'purposeText' => $this->purposeText((string) ($terms['purchase_purpose'] ?? 'own_use'), (string) ($terms['purpose_custom'] ?? '')),
-            'resaleClause' => (int) $contract->template_version >= 2 && ($terms['purchase_purpose'] ?? null) === 'resale'
+            'resaleClause' => ($terms['purchase_purpose'] ?? null) === 'resale'
+                && ((int) $contract->template_version === 2 || ((int) $contract->template_version >= 3 && ($terms['include_resale_clause'] ?? false)))
                 ? 'Если по настоящему договору поставляются товары из перечня согласно приложению к постановлению Министерства архитектуры и строительства Республики Беларусь от 07.10.2026 № 85 «О нормативах рентабельности и надбавках», Покупатель обязуется использовать такие товары исключительно для последующей розничной торговли, а также для реализации в магазинах, павильонах, киосках юридическим лицам и индивидуальным предпринимателям, приобретающим товары для целей текущего ремонта и (или) благоустройства собственных территорий, в том числе через субъектов, осуществляющих оптовую торговлю (пункт 7 постановления Министерства архитектуры и строительства Республики Беларусь от 19.12.2023 № 125 «О порядке регулирования цен»).'
+                : null,
+            'roundingNote' => (int) $contract->template_version >= 3 && $contract->commercialDocument->type === 'invoice'
+                && $contract->commercialDocument->calculation_method && $contract->commercialDocument->items->contains(fn ($item) => round($item->unit_price * $item->quantity, 2) !== (float) $item->line_total)
+                ? 'Цены за единицу округлены до копеек. Суммы с НДС рассчитаны по строкам счёта '.$contract->commercialDocument->number.' и могут отличаться от произведения округлённой цены на количество.'
                 : null,
             'paymentText' => $this->paymentText($terms),
             'deliveryText' => $this->deliveryText($terms),
@@ -160,6 +165,9 @@ class CommercialContractGenerator
             'unp' => trim((string) ($input['buyer_unp'] ?? $document->client_unp)),
             'legal_address' => trim((string) ($input['buyer_address'] ?? $document->client_address)),
             'postal_address' => trim((string) ($input['buyer_postal_address'] ?? $input['buyer_address'] ?? $document->client_address)),
+            'okpo' => trim((string) ($input['buyer_okpo'] ?? '')),
+            'signature' => trim((string) ($input['buyer_signature'] ?? '')),
+            'signature_position' => trim((string) ($input['buyer_signature_position'] ?? '')),
             'representative' => trim((string) ($input['buyer_representative'] ?? $document->client_name)),
             'position' => trim((string) ($input['buyer_position'] ?? 'Директор')),
             'authority_basis' => trim((string) ($input['buyer_authority_basis'] ?? 'Устава')),
@@ -177,7 +185,7 @@ class CommercialContractGenerator
     private function termsSnapshot(array $input): array
     {
         return Arr::only($input, [
-            'purchase_purpose', 'purpose_custom', 'regulated_goods', 'payment_type',
+            'purchase_purpose', 'purpose_custom', 'regulated_goods', 'include_resale_clause', 'payment_type',
             'prepayment_percent', 'payment_days', 'delivery_method', 'delivery_days',
             'delivery_day_type', 'delivery_start_event', 'auto_renew',
         ]);
@@ -275,12 +283,15 @@ class CommercialContractGenerator
         $body .= $this->heading('8. РЕКВИЗИТЫ И ПОДПИСИ СТОРОН');
         $body .= $this->requisitesTable($seller, $buyer);
         $body .= '<w:p><w:r><w:br w:type="page"/></w:r></w:p>';
-        $body .= $this->paragraph('ПРИЛОЖЕНИЕ № 1. СПЕЦИФИКАЦИЯ К ДОГОВОРУ', true, true, 24);
+        $body .= $this->paragraph('ПРИЛОЖЕНИЕ № 1. СПЕЦИФИКАЦИЯ К ДОГОВОРУ № '.$contract->number.' от '.$contract->contract_date->format('d.m.Y'), true, true, 24);
         $body .= $this->itemsTable($document->items->all(), (float) $document->total, (string) $document->currency);
+        if (filled($data['roundingNote'] ?? null)) {
+            $body .= $this->paragraph($data['roundingNote'], false, false, 20);
+        }
         $body .= $this->paragraph('Настоящая спецификация является неотъемлемой частью договора.', false, false, 20);
         $body .= '<w:tbl><w:tblGrid><w:gridCol w:w="4800"/><w:gridCol w:w="4800"/></w:tblGrid><w:tr><w:trPr><w:cantSplit/></w:trPr>'
             .$this->cell("ПОСТАВЩИК\n".($seller['name'] ?? '')."\n\nПодпись: ________________ ".($seller['director'] ?? '')."\n\nМ.П. (при наличии)", 4800)
-            .$this->cell("ПОКУПАТЕЛЬ\n".($buyer['name'] ?? '')."\n\nПодпись: ________________ ".($buyer['representative'] ?? '')."\n\nМ.П. (при наличии)", 4800)
+            .$this->cell("ПОКУПАТЕЛЬ\n".($buyer['name'] ?? '')."\n\n".(filled($buyer['signature_position'] ?? null) ? $buyer['signature_position']."\n" : 'Подпись: ').'________________ '.(($buyer['signature'] ?? '') ?: ($buyer['representative'] ?? ''))."\n\nМ.П. (при наличии)", 4800)
             .'</w:tr></w:tbl>';
 
         return '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
@@ -306,7 +317,7 @@ class CommercialContractGenerator
         $alignment = $center ? '<w:jc w:val="center"/>' : ($justify ? '<w:jc w:val="both"/>' : '');
         $boldXml = $bold ? '<w:b/>' : '';
 
-        return '<w:p><w:pPr>'.$alignment.'<w:spacing w:after="100" w:line="276" w:lineRule="auto"/></w:pPr><w:r><w:rPr>'.$boldXml.'<w:sz w:val="'.$size.'"/><w:szCs w:val="'.$size.'"/></w:rPr><w:t xml:space="preserve">'.$this->xml($text).'</w:t></w:r></w:p>';
+        return '<w:p><w:pPr>'.$alignment.'<w:spacing w:after="75" w:line="256" w:lineRule="auto"/></w:pPr><w:r><w:rPr>'.$boldXml.'<w:sz w:val="'.$size.'"/><w:szCs w:val="'.$size.'"/></w:rPr><w:t xml:space="preserve">'.$this->xml($text).'</w:t></w:r></w:p>';
     }
 
     private function twoColumnLine(string $left, string $right): string
@@ -332,7 +343,7 @@ class CommercialContractGenerator
         ]));
         $buyerText = implode("\n", array_filter([
             (string) ($buyer['name'] ?? ''),
-            'УНП: '.($buyer['unp'] ?? ''),
+            'УНП: '.($buyer['unp'] ?? '').(filled($buyer['okpo'] ?? null) ? ', ОКПО: '.$buyer['okpo'] : ''),
             'Юридический адрес: '.($buyer['legal_address'] ?? ''),
             'IBAN: '.($buyer['iban'] ?? ''),
             (string) ($buyer['bank'] ?? ''),
@@ -340,7 +351,8 @@ class CommercialContractGenerator
             'Тел.: '.($buyer['phone'] ?? ''),
             'Email: '.($buyer['email'] ?? ''),
             '',
-            '________________ '.($buyer['representative'] ?? ''),
+            $buyer['signature_position'] ?? '',
+            '________________ '.(($buyer['signature'] ?? '') ?: ($buyer['representative'] ?? '')),
         ]));
 
         return '<w:tbl><w:tblPr><w:tblW w:w="0" w:type="auto"/><w:tblBorders><w:top w:val="single" w:sz="4"/><w:left w:val="single" w:sz="4"/><w:bottom w:val="single" w:sz="4"/><w:right w:val="single" w:sz="4"/><w:insideH w:val="single" w:sz="4"/><w:insideV w:val="single" w:sz="4"/></w:tblBorders></w:tblPr>'
