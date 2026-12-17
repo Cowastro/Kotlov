@@ -86,8 +86,10 @@ class CommercialDocumentResource extends Resource
 
     public static function canEdit($record): bool
     {
+        // A reviewed accounting calculation does not lock the draft: saving the edit form resets it
+        // (EditCommercialDocument::beforeSave). Only a 1C export freezes the invoice.
         return parent::canEdit($record) && $record->status === 'draft'
-            && ! $record->calculation_method && ! app(InvoiceAccounting::class)->hasExport($record);
+            && ! $record->onec_invoice_guid && ! app(InvoiceAccounting::class)->hasExport($record);
     }
 
     public static function canDelete($record): bool
