@@ -55,10 +55,20 @@ class BoilerRoomKitBuilder
         $intent = $this->intent($input, $power);
         $boilers = $this->selection->recommend($intent, $input['fuel'] === 'gas' ? 'gas_boiler' : 'boiler', $this->boilerAnswers($input))['products'] ?? [];
 
+        // Labelled by price so «Эконом» is always the cheapest kit.
         $variants = collect($boilers)
             ->map(fn (array $boiler): array => $this->variant($boiler, $input, $power))
-            ->values()
-            ->all();
+            ->sortBy('equipment_total')
+            ->values();
+        $labels = match ($variants->count()) {
+            1 => [['optimal', 'Оптимум']],
+            2 => [['economy', 'Эконом'], ['optimal', 'Оптимум']],
+            default => [['economy', 'Эконом'], ['optimal', 'Оптимум'], ['premium', 'Премиум']],
+        };
+        $variants = $variants->map(fn (array $variant, int $index): array => array_replace($variant, [
+            'role' => $labels[min($index, count($labels) - 1)][0],
+            'label' => $labels[min($index, count($labels) - 1)][1],
+        ]))->all();
 
         return [
             'intent' => $intent,
@@ -139,13 +149,18 @@ class BoilerRoomKitBuilder
             }
         }
 
-        if (! $input['has_chimney']) {
+        $chimneyIncluded = $boilerProduct && preg_match('/(с|в комплекте с|комплект[а-я]*\s+с)\s+дымоход/iu', $boilerProduct->name);
+        if (! $input['has_chimney'] && $chimneyIncluded) {
+            $notes[] = ['title' => 'Дымоход', 'text' => 'Уже входит в комплект котла.', 'url' => null];
+        } elseif (! $input['has_chimney']) {
             if ($wallHung) {
                 $brand = mb_strtolower((string) ($boilerProduct?->brand?->name ?? ''));
                 $coax = $this->pick(['koaxial-dymoxod'], '/(коаксиальн|60\/100).*(комплект|универсальн|оригинальн)|(комплект|универсальн).*60\/100/iu', $brand);
                 if ($coax) {
                     $items[] = $this->line('Коаксиальный дымоход 60/100', $coax, 'Комплект для вывода через стену для турбированного котла.');
                 }
+            } elseif ($input['fuel'] === 'gas') {
+                $notes[] = ['title' => 'Дымоход', 'text' => 'Для напольного или парапетного газового котла дымоход зависит от его типа — подберите в калькуляторе или уточните у монтажника.', 'url' => '/podbor-dymohoda'];
             } elseif ($input['fuel'] !== 'electric') {
                 $notes[] = ['title' => 'Дымоход', 'text' => 'Зависит от высоты дома и места выхода — соберите в калькуляторе дымохода.', 'url' => '/podbor-dymohoda'];
             }
@@ -255,11 +270,20 @@ class BoilerRoomKitBuilder
         return $this->categoryIds[$key];
     }
 
+    /**
+     * Wall-hung (turbo, with built-in pump and tank) vs floor-standing / parapet gas boilers such as
+     * «Житомир АДГВ», «АОГВ», «КС-Г…» that need the full set of piping parts.
+     */
     private function isWallHung(Product $product): bool
     {
-        $text = mb_strtolower($product->name.' '.($product->category?->slug ?? ''));
+        $name = mb_strtolower($product->name);
+        $slug = mb_strtolower((string) ($product->category?->slug ?? ''));
+        if (str_contains($slug, 'napol') || str_contains($slug, 'parapet')
+            || preg_match('/напольн|парапетн|аогв|адгв|кс-г|житомир|атмосферн/u', $name)) {
+            return false;
+        }
 
-        return str_contains($text, 'настенн') || str_contains($text, 'nasten') || ! (str_contains($text, 'напольн') || str_contains($text, 'napol'));
+        return true;
     }
 
     /** @param array<string, mixed> $input */
