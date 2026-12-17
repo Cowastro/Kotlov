@@ -4,6 +4,7 @@ namespace App\Services\Integrations\OneCBridge;
 
 use App\Models\CommercialDocument;
 use App\Models\OneCAgentTask;
+use App\Models\OneCItem;
 use App\Models\User;
 use App\Services\CommercialDocuments\InvoiceCalculator;
 use Illuminate\Support\Carbon;
@@ -54,6 +55,7 @@ final class OneCInvoiceSync
                 $matches = $matches && strtolower((string) ($row[$field] ?? '')) === strtolower((string) $expected[$field]);
             }
         }
+        $units = null;
         foreach (is_array($actualLines) ? $actualLines : [] as $i => $line) {
             if (! is_array($line)) {
                 $matches = false;
@@ -66,7 +68,17 @@ final class OneCInvoiceSync
             foreach (['Количество' => 3, 'Цена' => 2, 'Сумма' => 2, 'СуммаНДС' => 2, 'СуммаСНДС' => 2] as $key => $scale) {
                 $matches = $matches && $this->same($line[$key] ?? null, $target[$key] ?? null, $scale);
             }
-            foreach (['Упаковка_Key', 'Характеристика_Key', 'СтавкаНДС_Key'] as $key) {
+            if ($matches && array_key_exists('Упаковка_Key', $target)
+                && strtolower((string) ($line['Упаковка_Key'] ?? '')) !== strtolower((string) $target['Упаковка_Key'])) {
+                // Older invoice exports sent the base unit GUID as a package. Only accept its
+                // correction to the empty package when the item and both quantities prove 1:1.
+                $units ??= OneCItem::query()->where('is_folder', false)->where('deletion_mark', false)
+                    ->whereIn('ref_key', collect($expectedLines)->pluck('Номенклатура_Key')->filter()->map(fn ($key) => strtolower($key))->unique())
+                    ->pluck('unit_key', 'ref_key');
+                $unit = $units->get(strtolower((string) ($line['Номенклатура_Key'] ?? '')));
+                $matches = $this->correctedBaseUnit($target, $line, $unit);
+            }
+            foreach (['Характеристика_Key', 'СтавкаНДС_Key'] as $key) {
                 if (array_key_exists($key, $target)) {
                     $matches = $matches && strtolower((string) ($line[$key] ?? '')) === strtolower((string) $target[$key]);
                 }
@@ -81,6 +93,22 @@ final class OneCInvoiceSync
             'deleted' => (bool) ($row['DeletionMark'] ?? false), 'status' => $row['Статус'] ?? null,
             'total' => $row['СуммаДокумента'] ?? null, 'matches' => $matches] + ($document->onec_invoice_state ?? []);
         $document->forceFill(['onec_invoice_state' => $state, 'onec_invoice_number' => ($row['Number'] ?? '') ?: $document->onec_invoice_number])->saveQuietly();
+
+        return true;
+    }
+
+    private function correctedBaseUnit(array $target, array $line, ?string $unit): bool
+    {
+        if (! $unit || $unit === OneCReferences::ZERO || ($line['Упаковка_Key'] ?? null) !== OneCReferences::ZERO
+            || strtolower((string) $target['Упаковка_Key']) !== strtolower($unit)) {
+            return false;
+        }
+        foreach ([$target, $line] as $row) {
+            if (! $this->same($row['КоличествоУпаковок'] ?? null, $row['Количество'] ?? null, 3)
+                || (array_key_exists('ЕдиницаИзмерения_Key', $row) && strtolower((string) $row['ЕдиницаИзмерения_Key']) !== strtolower($unit))) {
+                return false;
+            }
+        }
 
         return true;
     }

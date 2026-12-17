@@ -422,6 +422,40 @@ class InvoiceAccountingTest extends TestCase
         $this->assertDatabaseCount('onec_agent_tasks', 1);
     }
 
+    public function test_only_verified_legacy_base_packages_match_an_empty_package_without_rewriting_the_snapshot(): void
+    {
+        $user = User::factory()->create(['role' => 'admin', 'onec_user_key' => '00000000-0000-4000-8000-000000000099']);
+        $invoice = $this->calculate($this->invoice(), $user);
+        $this->mappings($invoice, $user);
+        $expected = app(OneCInvoiceExport::class)->preview($invoice->fresh('items'), $this->profile()->id, $user)['body'];
+        $guid = '00000000-0000-4000-8000-000000000999';
+        $row = [...$expected, 'Ref_Key' => $guid];
+        $units = OneCItem::pluck('unit_key', 'ref_key');
+        foreach ($expected['Товары'] as $i => $line) {
+            $expected['Товары'][$i]['Упаковка_Key'] = $units[$line['Номенклатура_Key']];
+        }
+        $invoice->forceFill(['onec_invoice_guid' => $guid, 'onec_invoice_state' => ['expected' => $expected]])->saveQuietly();
+        $sync = app(OneCInvoiceSync::class);
+        $time = now();
+        $check = function (array $actual, bool $matches) use ($sync, $invoice, $time): void {
+            $this->assertTrue($sync->apply($actual, $time->addSecond()));
+            $this->assertSame($matches, $invoice->fresh()->onec_invoice_state['matches']);
+        };
+        $check($row, true);
+        $this->assertSame($expected['Товары'][0]['Упаковка_Key'], $invoice->fresh()->onec_invoice_state['expected']['Товары'][0]['Упаковка_Key']);
+        foreach (['КоличествоУпаковок' => 2, 'ЕдиницаИзмерения_Key' => 'other', 'Упаковка_Key' => 'other',
+            'Количество' => 99, 'Цена' => 999, 'СуммаНДС' => 0, 'Характеристика_Key' => 'other'] as $field => $value) {
+            $changed = $row;
+            $changed['Товары'][0][$field] = $value;
+            $check($changed, false);
+        }
+        $missing = $row;
+        unset($missing['Товары'][0]['Упаковка_Key']);
+        $check($missing, false);
+        OneCItem::where('ref_key', $row['Товары'][0]['Номенклатура_Key'])->update(['unit_key' => $expected['Товары'][1]['Упаковка_Key']]);
+        $check($row, false);
+    }
+
     public function test_bridge_reads_back_posting_and_detects_price_changes_without_rewriting_invoice(): void
     {
         Storage::fake('local');
