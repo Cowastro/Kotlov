@@ -350,7 +350,10 @@ class ViewCommercialDocument extends ViewRecord
                                 'repair' => 'Ремонт / благоустройство',
                                 'mixed' => 'Продажа, ремонт и благоустройство',
                                 'other' => 'Другая цель',
-                            ])->required()->live(),
+                            ])->required()->live()
+                            ->helperText(fn (Get $get): ?string => $get('purchase_purpose') === 'resale'
+                                ? 'Для товаров из перечня № 85 договор ограничит цели перепродажи. Выбирайте только при подтверждении покупателем.'
+                                : null),
                         TextInput::make('purpose_custom')
                             ->label('Другая цель приобретения')
                             ->visible(fn (Get $get): bool => $get('purchase_purpose') === 'other')

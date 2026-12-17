@@ -25,7 +25,7 @@ class CommercialContractGenerator
                 'created_by' => auth()->id(),
                 'status' => 'generated',
                 'template_mode' => 'standard',
-                'template_version' => 1,
+                'template_version' => 2,
                 'contract_date' => $input['contract_date'] ?? today(),
                 'valid_until' => $input['valid_until'] ?? now()->endOfYear()->toDateString(),
                 'seller_snapshot' => (array) config('legal.commercial_documents', []),
@@ -82,6 +82,9 @@ class CommercialContractGenerator
             'buyer' => (array) $contract->buyer_snapshot,
             'terms' => $terms,
             'purposeText' => $this->purposeText((string) ($terms['purchase_purpose'] ?? 'own_use'), (string) ($terms['purpose_custom'] ?? '')),
+            'resaleClause' => (int) $contract->template_version >= 2 && ($terms['purchase_purpose'] ?? null) === 'resale'
+                ? 'Если по настоящему договору поставляются товары из перечня согласно приложению к постановлению Министерства архитектуры и строительства Республики Беларусь от 07.10.2026 № 85 «О нормативах рентабельности и надбавках», Покупатель обязуется использовать такие товары исключительно для последующей розничной торговли, а также для реализации в магазинах, павильонах, киосках юридическим лицам и индивидуальным предпринимателям, приобретающим товары для целей текущего ремонта и (или) благоустройства собственных территорий, в том числе через субъектов, осуществляющих оптовую торговлю (пункт 7 постановления Министерства архитектуры и строительства Республики Беларусь от 19.12.2023 № 125 «О порядке регулирования цен»).'
+                : null,
             'paymentText' => $this->paymentText($terms),
             'deliveryText' => $this->deliveryText($terms),
         ];
@@ -148,7 +151,7 @@ class CommercialContractGenerator
     }
 
     /** @param array<string, mixed> $input
-     *  @return array<string, mixed>
+     * @return array<string, mixed>
      */
     private function buyerSnapshot(CommercialDocument $document, array $input): array
     {
@@ -169,7 +172,7 @@ class CommercialContractGenerator
     }
 
     /** @param array<string, mixed> $input
-     *  @return array<string, mixed>
+     * @return array<string, mixed>
      */
     private function termsSnapshot(array $input): array
     {
@@ -244,6 +247,10 @@ class CommercialContractGenerator
         $body .= $this->paragraph('1.3. Общая сумма договора определяется стоимостью всех партий товара, поставленных в течение срока его действия.', false, false, 24, true);
         if ((bool) ($terms['regulated_goods'] ?? false)) {
             $body .= $this->paragraph('1.4. В отношении товаров, для которых законодательством Республики Беларусь установлено регулирование цен или ограничения по цели приобретения, Покупатель обязуется использовать и реализовывать их только в заявленных целях и соблюдать применимые требования законодательства.', false, false, 24, true);
+        }
+        if ($data['resaleClause'] !== null) {
+            $number = ($terms['regulated_goods'] ?? false) ? '1.5. ' : '1.4. ';
+            $body .= $this->paragraph($number.$data['resaleClause'], false, false, 24, true);
         }
         $body .= $this->heading('2. УСЛОВИЯ ПОСТАВКИ И ОБЯЗАТЕЛЬСТВА СТОРОН');
         $body .= $this->paragraph('2.1. Поставщик обеспечивает соответствие качества товара требованиям изготовителя и передаёт относящиеся к товару документы, если их наличие обязательно.', false, false, 24, true);
