@@ -31,7 +31,7 @@
         .product-card { margin-top: 6px; width: 90px; text-align: center; page-break-inside: avoid; }
         .product-card img { width: 76px; height: 76px; }
         .product-card a { color: #525252; text-decoration: none; font-size: 7px; line-height: 1.2; }
-        .summary { width: 310px; margin-left: auto; border-collapse: collapse; margin-top: 10px; }
+        .summary { page-break-inside: avoid; width: 310px; margin-left: auto; border-collapse: collapse; margin-top: 10px; }
         .summary td { padding: 4px 6px; border-bottom: 1px solid #e5e5e5; }
         .summary td:last-child { text-align: right; font-weight: bold; }
         .summary .total td { font-size: 13px; color: #B63434; border-top: 2px solid #DC4646; border-bottom: 0; }
@@ -144,7 +144,7 @@
     </tbody>
 </table>
 
-<table class="summary" style="page-break-inside:avoid">
+<table class="summary">
     <tr><td>Товары:</td><td>{{ number_format((float)$document->subtotal, 2, ',', ' ') }} BYN</td></tr>
     @if((float)$document->discount_total > 0)<tr><td>Дополнительная скидка:</td><td>- {{ number_format((float)$document->discount_total, 2, ',', ' ') }} BYN</td></tr>@endif
     @if($accounting)
