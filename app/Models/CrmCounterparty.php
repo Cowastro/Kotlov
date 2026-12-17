@@ -100,6 +100,11 @@ class CrmCounterparty extends Model
         return $this->hasMany(CrmMailThread::class, 'crm_counterparty_id');
     }
 
+    public function frameworkContracts(): HasMany
+    {
+        return $this->hasMany(CommercialContract::class)->latest('contract_date')->latest('id');
+    }
+
     public function commercialDocuments(): HasMany
     {
         return $this->hasMany(CommercialDocument::class, 'crm_counterparty_id')->latest('issued_at');

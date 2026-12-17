@@ -8,6 +8,7 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
 class CommercialContract extends Model
 {
     public const STATUSES = [
+        'draft' => 'Проект',
         'generated' => 'Сформирован',
         'sent' => 'Отправлен',
         'signed' => 'Подписан',
@@ -15,7 +16,7 @@ class CommercialContract extends Model
     ];
 
     protected $fillable = [
-        'commercial_document_id', 'created_by', 'number', 'status', 'template_mode',
+        'crm_counterparty_id', 'commercial_document_id', 'created_by', 'number', 'status', 'template_mode',
         'template_version', 'contract_date', 'valid_until', 'seller_snapshot',
         'buyer_snapshot', 'terms_snapshot', 'source_template_path', 'generated_docx_path',
         'generated_pdf_path', 'content_checksum', 'generated_at',
@@ -33,6 +34,10 @@ class CommercialContract extends Model
     protected static function booted(): void
     {
         static::creating(function (self $contract): void {
+            if ((bool) $contract->crm_counterparty_id === (bool) $contract->commercial_document_id) {
+                throw new \InvalidArgumentException('Укажите либо клиента, либо документ для договора.');
+            }
+
             $contract->contract_date ??= today();
             $contract->created_by ??= auth()->id();
             $contract->number ??= self::nextNumber();
@@ -47,6 +52,11 @@ class CommercialContract extends Model
     public function commercialDocument(): BelongsTo
     {
         return $this->belongsTo(CommercialDocument::class);
+    }
+
+    public function counterparty(): BelongsTo
+    {
+        return $this->belongsTo(CrmCounterparty::class, 'crm_counterparty_id');
     }
 
     public function creator(): BelongsTo

@@ -315,6 +315,21 @@ class CommercialDocument extends Model
         return $this->hasMany(CommercialDocumentPortalEvent::class);
     }
 
+    public function availableContracts(): \Illuminate\Database\Eloquent\Builder
+    {
+        return CommercialContract::query()->where(function ($query): void {
+            $query->where('commercial_document_id', $this->getKey())->whereNotNull('commercial_document_id');
+            if ($this->crm_counterparty_id && $this->type === 'invoice') {
+                $query->orWhere(function ($framework): void {
+                    $framework->whereNull('commercial_document_id')
+                        ->where('crm_counterparty_id', $this->crm_counterparty_id)
+                        ->whereHas('counterparty')
+                        ->when(filled($this->client_unp), fn ($q) => $q->where('buyer_snapshot->unp', $this->client_unp));
+                });
+            }
+        })->latest('id');
+    }
+
     public function contracts(): HasMany
     {
         return $this->hasMany(CommercialContract::class)->latest('id');

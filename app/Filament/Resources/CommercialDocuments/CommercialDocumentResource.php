@@ -987,12 +987,12 @@ class CommercialDocumentResource extends Resource
                 Section::make('Договоры')
                     ->icon('heroicon-o-document-check')
                     ->columnSpanFull()
-                    ->visible(fn (CommercialDocument $record): bool => $record->contracts()->exists())
+                    ->visible(fn (CommercialDocument $record): bool => $record->availableContracts()->exists())
                     ->schema([
                         ViewEntry::make('contracts_history')
                             ->hiddenLabel()
                             ->view('filament.commercial-documents.contracts-history', fn (CommercialDocument $record): array => [
-                                'contracts' => $record->contracts()->with('creator')->get(),
+                                'contracts' => $record->availableContracts()->with('creator')->get(),
                             ])
                             ->columnSpanFull(),
                     ]),

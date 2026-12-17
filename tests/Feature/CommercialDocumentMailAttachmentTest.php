@@ -22,6 +22,32 @@ class CommercialDocumentMailAttachmentTest extends TestCase
 {
     use RefreshDatabase;
 
+    public function test_frameworks_belong_to_one_client_and_drafts_are_not_attachable(): void
+    {
+        Storage::fake('local');
+        $this->actingAs(User::factory()->create(['role' => 'manager', 'is_active' => true]));
+        $client = \App\Models\CrmCounterparty::create(['name' => 'Клиент', 'unp' => '600421503']);
+        $invoice = $client->commercialDocuments()->create(['type' => 'invoice', 'client_unp' => $client->unp]);
+        $other = \App\Models\CrmCounterparty::create(['name' => 'Другой']);
+        $second = $other->commercialDocuments()->create(['type' => 'invoice']);
+        $page = Livewire::test(\App\Filament\Resources\CrmCounterparties\Pages\ViewCrmCounterparty::class, ['record' => $client->id]);
+        foreach (['ДГ-1', 'ДГ-2'] as $name) {
+            $page->callAction('addFramework', [
+                'number' => $name, 'contract_date' => '2026-12-15',
+                'pdf' => \Illuminate\Http\UploadedFile::fake()->create('contract.pdf', 5, 'application/pdf'),
+            ])->assertHasNoActionErrors()->assertSee($name);
+        }
+        $this->assertSame(2, $invoice->availableContracts()->count());
+        $this->assertSame(0, $second->availableContracts()->count());
+        $this->assertSame(0, $invoice->contracts()->count());
+        $first = $client->frameworkContracts()->firstOrFail();
+        Storage::disk('local')->assertExists($first->generated_pdf_path);
+        $first->update(['status' => 'draft']);
+        $this->assertSame(1, $invoice->availableContracts()->whereIn('status', ['generated', 'sent', 'signed'])->count());
+        $invoice->client_unp = '123456789';
+        $this->assertSame(0, $invoice->availableContracts()->count());
+    }
+
     public function test_invoice_can_include_its_own_contract_and_remove_it_on_refresh(): void
     {
         Storage::fake('local');

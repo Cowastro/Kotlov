@@ -8,6 +8,9 @@ use App\Models\CrmCounterparty;
 use App\Services\Crm\CrmClientTimeline;
 use Filament\Actions\Action;
 use Filament\Actions\EditAction;
+use Filament\Forms\Components\DatePicker;
+use Filament\Forms\Components\FileUpload;
+use Filament\Forms\Components\TextInput;
 use Filament\Resources\Pages\ViewRecord;
 use Illuminate\Support\Collection;
 
@@ -56,6 +59,43 @@ class ViewCrmCounterparty extends ViewRecord
         return [
             CrmCounterpartyResource::createB2bClientAction(),
             CrmCounterpartyResource::openB2bClientAction(),
+            Action::make('addFramework')
+                ->label('Добавить договор')
+                ->icon('heroicon-o-document-plus')
+                ->visible(fn (): bool => auth()->user()?->isManager() && ! $this->record->trashed())
+                ->modalDescription('Договор сохранится в карточке клиента и будет доступен для выбора в его счетах.')
+                ->schema([
+                    TextInput::make('number')->label('Номер договора')->required()->maxLength(100)
+                        ->regex('/^[\pL\pN ._№()–-]+$/u')->unique('commercial_contracts', 'number', ignoreRecord: false),
+                    DatePicker::make('contract_date')->label('Дата договора')->required(),
+                    FileUpload::make('pdf')->label('Договор в PDF')->storeFiles(false)
+                        ->acceptedFileTypes(['application/pdf'])->maxSize(10240)->required(),
+                ])
+                ->action(function (array $data): void {
+                    $client = $this->record;
+                    abort_unless(auth()->user()?->isManager() && ! $client->trashed(), 403);
+                    $path = $data['pdf']->store('commercial-contracts/framework/'.$client->id, 'local');
+                    if (! $path) {
+                        throw new \RuntimeException('Не удалось сохранить договор.');
+                    }
+                    try {
+                        $client->frameworkContracts()->create([
+                            'number' => $data['number'],
+                            'contract_date' => $data['contract_date'],
+                            'template_mode' => 'framework',
+                            'status' => 'generated',
+                            'buyer_snapshot' => ['name' => $client->name, 'unp' => $client->unp],
+                            'seller_snapshot' => [],
+                            'terms_snapshot' => [],
+                            'generated_pdf_path' => $path,
+                            'generated_at' => now(),
+                        ]);
+                    } catch (\Throwable $e) {
+                        \Illuminate\Support\Facades\Storage::disk('local')->delete($path);
+                        throw $e;
+                    }
+                    \Filament\Notifications\Notification::make()->title('Договор добавлен')->success()->send();
+                }),
             Action::make('create_commercial_document')
                 ->label('Создать КП')
                 ->icon('heroicon-o-document-plus')
