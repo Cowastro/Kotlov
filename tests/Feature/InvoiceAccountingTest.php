@@ -193,11 +193,14 @@ class InvoiceAccountingTest extends TestCase
         $this->assertSame($user->onec_user_key, $body['Автор']);
         $task = $export->enqueue($invoice, $profile->id, $user);
         $this->assertSame('onec_order', $task->type);
-        $this->assertFalse(data_get($task->payload, 'live_supply', false));
+        $this->assertTrue($task->payload['live_supply']);
+        $this->assertNull(app(OneCAgentTasks::class)->claimNext(['onec_order'], 10));
         $this->assertFalse(app(InvoiceAccounting::class)->editable($invoice));
         $claimed = app(OneCAgentTasks::class)->claimNext(['onec_order'], 21);
         $this->assertSame($task->id, $claimed->id);
         $wire = app(OneCAgentTasks::class)->handler($task->type)->lines($claimed);
+        $this->assertContains('supply|live', $wire);
+        $this->assertNotContains('mode|load', $wire);
         $this->assertStringContainsString('find|', implode("\n", $wire));
         app(OneCAgentTasks::class)->finish($claimed, ['ok' => true, 'data' => [
             'document_key' => '00000000-0000-4000-8000-000000000999', 'document_number' => 'TEST-2503',
