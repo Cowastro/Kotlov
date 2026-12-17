@@ -29,7 +29,8 @@ class PublicAiProductSelection
     public function __construct(private AiContentEnricher $ai) {}
 
     /** @return array<string, mixed> */
-    public function start(string $intent, ?string $categoryHint = null, ?int $catalogCategoryId = null): array
+    /** @param array<string, string> $extraKnown parameters already known from elsewhere (a recognised nameplate photo) */
+    public function start(string $intent, ?string $categoryHint = null, ?int $catalogCategoryId = null, array $extraKnown = []): array
     {
         $intent = trim($intent);
         $analysis = $this->analyseIntent($intent, $categoryHint);
@@ -45,7 +46,7 @@ class PublicAiProductSelection
             $analysis['summary'] = 'Уточним параметры и подберём подходящие варианты.';
             $analysis['known'] = [];
         }
-        $known = $this->sanitizeKnown($category, $analysis['known'] ?? []);
+        $known = $this->sanitizeKnown($category, array_merge($analysis['known'] ?? [], $extraKnown));
         if ($category === 'boiler' && ($forcedFuel = $this->forcedFuel($intent))) {
             $known['fuel'] = $forcedFuel;
         }
