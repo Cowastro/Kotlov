@@ -120,7 +120,7 @@ class CreateKgElektronikCardsCommand extends Command
         $specs = array_merge($row['specs'], array_values(array_filter([
             ['key' => 'Модель', 'value' => $row['model']],
             $manufacturer ? ['key' => 'Производитель', 'value' => $manufacturer] : null,
-            ['key' => 'Страна производства', 'value' => 'Польша'],
+            ['key' => 'Страна производства', 'value' => $this->data['brand']['country'] ?? 'Польша'],
         ])));
         $fields = [
             'category_id' => $categoryId, 'brand_id' => $brandId, 'name' => $row['name'], 'h1' => $row['name'],
@@ -144,16 +144,22 @@ class CreateKgElektronikCardsCommand extends Command
 
     private function offer(Supplier $supplier, Product $product, array $row, int $days): void
     {
-        $article = $row['sku'];
+        // A supplier that keeps the goods in stock (e.g. ФАЭКС cabinets of «Качественные решения») says so in «stock».
+        $stock = $this->data['stock'] ?? null;
+        $article = $row['supplier_article'] ?? $row['sku'];
         $offer = SupplierProduct::query()->firstOrNew(['supplier_id' => $supplier->id, 'supplier_article' => $article]);
         $offer->fill([
             'product_id' => $product->id, 'product_sku' => $product->sku, 'supplier_article_normalized' => $article,
             'supplier_name' => $row['supplier_name'] ?? $this->data['brand']['name'].' '.$row['model'], 'source_url' => $row['source_url'],
             'price' => $row['cost_byn'], 'currency' => 'BYN', 'currency_rate' => 1, 'price_byn' => $row['cost_byn'],
-            'in_stock' => false, 'stock_quantity' => null, 'stock_status' => 'preorder', 'delivery_days' => $days,
-            'stock_text' => 'Под заказ', 'warehouse_name' => 'ООО «СанБизнесГруп»',
+            'in_stock' => (bool) ($stock['in_stock'] ?? false), 'stock_quantity' => $stock['quantity'] ?? null,
+            'stock_status' => $stock ? ($stock['in_stock'] ? 'in_stock' : 'out_of_stock') : 'preorder', 'delivery_days' => $days,
+            'stock_text' => $stock['text'] ?? 'Под заказ', 'warehouse_name' => $stock['warehouse'] ?? 'ООО «СанБизнесГруп»',
+            'last_stock_synced_at' => $stock ? now() : null,
             'match_status' => 'matched', 'match_confidence' => 'manual_price_list',
-            'raw' => ['brand' => $this->data['brand']['name'], 'catalogue' => $this->data['catalogue'] ?? 'CENNIK 2027', 'price_pln' => $row['price_pln'], 'discount' => $this->data['discount'] ?? 0.3, 'retail_byn' => $row['price']],
+            'raw' => array_filter(['brand' => $this->data['brand']['name'], 'catalogue' => $this->data['catalogue'] ?? 'CENNIK 2027',
+                'price_pln' => $row['price_pln'] ?? null, 'price_net_byn' => $row['price_net_byn'] ?? null,
+                'discount' => $this->data['discount'] ?? ($stock ? null : 0.3), 'retail_byn' => $row['price']], fn ($value) => $value !== null),
             'last_synced_at' => now(),
         ])->save();
     }
