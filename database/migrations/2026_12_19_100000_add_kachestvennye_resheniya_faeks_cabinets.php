@@ -11,7 +11,7 @@ use Illuminate\Support\Facades\Schema;
  * ООО «Качественные решения» (official dealer of ООО «ФАЭКС», CRM mail thread 1354): the supplier, its CRM card
  * (requisites from the offer of 27.11.2026, the personal manager Екатерина) and the 14 ФАЭКС collector cabinets
  * ШРН-1…7 / ШРВ-1…7 of database/data/faeks_kollektornye_shkafy_2026_11.json — in stock (more than 50 of each),
- * purchase = price without VAT × 1.2, retail = their recommended price. Cards stay hidden until they have photos.
+ * purchase = price without VAT × 1.2, retail = their recommended price. Photos come from the supplier's archives (public/img/products/faeks).
  */
 return new class extends Migration
 {
@@ -19,7 +19,9 @@ return new class extends Migration
 
     public function up(): void
     {
-        if (! Schema::hasTable('suppliers') || ! Schema::hasTable('crm_counterparties')) {
+        // Other tests count counterparties and contacts: a test database gets this data only when a test asks for it.
+        if (! Schema::hasTable('suppliers') || ! Schema::hasTable('crm_counterparties')
+            || (app()->runningUnitTests() && ! config('testing.faeks_supplier_migration'))) {
             return;
         }
         $now = now();

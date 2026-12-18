@@ -16,11 +16,7 @@ class FaeksCabinetsSupplierTest extends TestCase
 
     public function test_supplier_contact_and_fourteen_in_stock_cabinets_with_vat_purchase_and_recommended_retail(): void
     {
-        // The test database ran the migration already: start from production's state (counterparty from mail, no UNP).
-        DB::table('suppliers')->where('code', 'kachestvennye-resheniya')->delete();
-        DB::table('crm_contact_points')->delete();
-        DB::table('crm_contacts')->delete();
-        DB::table('crm_counterparties')->delete();
+        config(['testing.faeks_supplier_migration' => true]);
         Category::query()->create(['name' => 'Коллекторные шкафы', 'slug' => 'kollektornye-shkafy', 'is_active' => true]);
         $counterparty = DB::table('crm_counterparties')->insertGetId([
             'type' => 'organization', 'classification' => 'unclassified', 'status' => 'lead', 'name' => 'ООО "Качественные решения"',
@@ -42,7 +38,9 @@ class FaeksCabinetsSupplierTest extends TestCase
         $this->assertSame(14, SupplierProduct::query()->where('supplier_id', $supplier->id)->count());
         $card = Product::query()->where('sku', 'FAEKS-SHRN-1')->firstOrFail();
         $this->assertSame(132.0, (float) $card->price);
-        $this->assertFalse((bool) $card->is_active, 'Hidden until it has photos.');
+        $this->assertTrue((bool) $card->is_active, 'Photos from the supplier archives: on the site at once.');
+        $this->assertSame('img/products/faeks/faeks-shrn-1.webp', $card->images[0]);
+        $this->assertFileExists(public_path($card->images[0]));
         $this->assertStringContainsString('ФАЭКС', $card->name);
         $offer = SupplierProduct::query()->where('supplier_id', $supplier->id)->where('supplier_article', 'ШРН-1')->firstOrFail();
         $this->assertSame(79.2, (float) $offer->price_byn);
