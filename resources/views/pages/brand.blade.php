@@ -7,7 +7,7 @@
         $brandWordmarkLength = mb_strlen($brandName);
         $brandWordmarkSize = $brandWordmarkLength <= 6 ? 'lg' : ($brandWordmarkLength <= 12 ? 'md' : 'sm');
         $series = $series ?? null;
-        $cleanContent = ! $series && $brand->content
+        $cleanContent = ! $series && ($brand->slug !== 'ecokamin' || $products->onFirstPage()) && $brand->content
             ? preg_replace(['/<h1([^>]*)>/i', '/<\/h1>/i'], ['<h2$1>', '</h2>'], $brand->content)
             : null;
 

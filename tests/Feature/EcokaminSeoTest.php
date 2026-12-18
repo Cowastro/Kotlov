@@ -41,6 +41,13 @@ final class EcokaminSeoTest extends TestCase
         $this->assertStringContainsString('купить в Минске', $seo->productTitle($p, 'в Минске'));
         $this->assertStringNotContainsString('России', $seo->productDescription($p, 'в Минске'));
         $this->assertStringNotContainsString('999', $seo->productDescription($p, 'в Минске'));
+        $this->get('/brands/ecokamin?page=2')->assertNotFound();
+        foreach (range(1, 21) as $i) {
+            $p->replicate()->forceFill(['name' => 'Другая модель '.$i, 'slug' => 'other-eco-'.$i, 'sku' => 'OTHER-'.$i])->save();
+        }
+        $second = $this->get('/brands/ecokamin?page=2')->assertOk();
+        $second->assertSee('rel="canonical" href="https://kotlov.by/brands/ecokamin?page=2"', false);
+        $second->assertDontSee('/topki/eco-test-alfa', false);
         $p->update(['is_archived' => true]);
         $this->assertArrayNotHasKey('alfa', EcokaminSeries::groups($brand));
         $this->get('/brands/ecokamin/alfa')->assertNotFound();

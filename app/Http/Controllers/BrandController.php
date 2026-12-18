@@ -118,6 +118,13 @@ class BrandController extends Controller
             }
         }
 
+        if ($brand->slug === 'ecokamin' && $products->currentPage() > 1) {
+            abort_if($products->currentPage() > $products->lastPage(), 404);
+            $canonical .= '?page='.$products->currentPage();
+            $title = $h1.' — страница '.$products->currentPage().' | KOTLOV.BY';
+            $description = 'Страница '.$products->currentPage().'. '.$description;
+        }
+
         $schemaJson = json_encode([
             '@context'        => 'https://schema.org',
             '@type'           => 'BreadcrumbList',
