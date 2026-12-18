@@ -567,18 +567,30 @@ class ViewCommercialDocument extends ViewRecord
                     if ($this->record->type !== 'invoice' || ! auth()->user()?->isManager()) {
                         return [];
                     }
-                    $contracts = $this->record->availableContracts()->whereIn('status', ['generated', 'sent', 'signed'])
-                        ->whereNotNull('generated_pdf_path')->get();
+                    $invoice = $this->record;
+                    $options = ['invoice' => 'Счёт '.$invoice->number.' от '.$invoice->issued_at?->format('d.m.Y')];
+                    $names = ['invoice' => 'Счет-'.$invoice->number.'.pdf'];
+                    $specs = $invoice->specifications()->get()->keyBy('commercial_contract_id');
+                    $contracts = $invoice->availableContracts()->whereIn('status', ['generated', 'sent', 'signed'])
+                        ->whereNotNull('generated_pdf_path')->get()->sortByDesc(fn ($c) => $specs->has($c->id));
+                    foreach ($contracts as $contract) {
+                        $options['contract-'.$contract->id] = 'Договор '.$contract->number.' от '.$contract->contract_date->format('d.m.Y');
+                        $names['contract-'.$contract->id] = 'Договор-'.$contract->number.'.pdf';
+                        if ($spec = $specs->get($contract->id)) {
+                            $options['spec-'.$spec->id] = 'Спецификация №'.$spec->number.' от '.$spec->issued_at->format('d.m.Y').' к '.$contract->number;
+                            $names['spec-'.$spec->id] = $spec->pdfName();
+                        }
+                    }
+                    $selected = [];
+                    if ($invoice->mailThread?->mailbox?->isVisibleTo(auth()->user())) {
+                        $draft = $invoice->mailThread->messages()->where('direction', 'draft')->latest('id')->first();
+                        $selected = array_keys(array_intersect($names, array_column($draft?->metadata['attachments'] ?? [], 'name')));
+                    }
 
                     return [
-                        Select::make('mail_contract')->label('Вложения')->required()->native(false)
-                            ->options(['none' => 'Только счёт (PDF)'] + $contracts->mapWithKeys(fn ($contract) => [
-                                $contract->id => 'Счёт и договор '.$contract->number.' от '.$contract->contract_date->format('d.m.Y').' (два PDF)',
-                            ])->all())
-                            ->default($contracts->count() === 1 && $contracts->first()->commercial_document_id ? $contracts->first()->id : 'none')
-                            ->helperText($contracts->isEmpty()
-                                ? 'К счёту пока нет договора в PDF. Если он нужен, сначала сформируйте его в разделе «Документы».'
-                                : 'Перед отправкой вы сможете проверить текст и вложения.'),
+                        \Filament\Forms\Components\CheckboxList::make('mail_files')->label('Вложения (PDF)')
+                            ->options($options)->default($selected ?: ['invoice'])->required()->minItems(1)
+                            ->helperText('Отметьте нужные документы. Для одного письма выберите один договор и его спецификацию.'),
                     ];
                 })
                 ->modalSubmitActionLabel('Подготовить письмо')
@@ -595,8 +607,10 @@ class ViewCommercialDocument extends ViewRecord
                     }
 
                     try {
-                        $choice = $data['mail_contract'] ?? 'none';
-                        $thread = app(CommercialDocumentWorkflow::class)->createMailDraft($this->record, auth()->user(), $choice === 'none' ? null : (int) $choice);
+                        $workflow = app(CommercialDocumentWorkflow::class);
+                        $thread = $this->record->type === 'invoice' && auth()->user()->isManager()
+                            ? $workflow->prepareSelectedFiles($this->record, auth()->user(), $data['mail_files'] ?? [])
+                            : $workflow->createMailDraft($this->record, auth()->user());
                         Notification::make()->success()->title('Письмо с PDF готово')->body('Проверьте текст и отправьте письмо клиенту.')->send();
                         $this->redirect(CrmMailThreadResource::getUrl('view', ['record' => $thread]));
                     } catch (Throwable $exception) {

@@ -1066,7 +1066,10 @@ class CommercialDocumentResource extends Resource
                 TextColumn::make('onec_invoice_number')->label('Заказ 1С')
                     ->visible(fn ($livewire): bool => $livewire->activeTab === 'invoices')
                     ->searchable()->sortable()->placeholder('Не связан')
+                    ->width('14rem')
                     ->description(fn (CommercialDocument $record): ?string => $record->onec_invoice_guid
+                        ? app(InvoiceAccounting::class)->shipmentSummary($record) : null)
+                    ->tooltip(fn (CommercialDocument $record): ?string => $record->onec_invoice_guid
                         ? app(InvoiceAccounting::class)->reconciliationStatus($record) : null)
                     ->color(fn (CommercialDocument $record): string => app(InvoiceAccounting::class)->shipmentColor($record)),
                 TextColumn::make('follow_up_stage')->label('Стадия')->badge()->placeholder('—')

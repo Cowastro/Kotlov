@@ -87,7 +87,7 @@ class CommercialDocumentMailAttachmentTest extends TestCase
         ]);
         Storage::disk('local')->put($contract->generated_pdf_path, '%PDF-test');
         Livewire::test(\App\Filament\Resources\CommercialDocuments\Pages\ViewCommercialDocument::class, ['record' => $document->id])
-            ->mountAction('mail')->assertActionDataSet(['mail_contract' => $contract->id]);
+            ->mountAction('mail')->assertActionDataSet(['mail_files' => ['invoice']]);
         $workflow = app(CommercialDocumentWorkflow::class);
         $thread = $workflow->createMailDraft($document, $manager, $contract->id);
         $data = CrmMailThreadResource::draftData($thread);
@@ -97,6 +97,22 @@ class CommercialDocumentMailAttachmentTest extends TestCase
         $updated = $workflow->createMailDraft($document->fresh(), $manager);
         $this->assertSame($thread->id, $updated->id);
         $this->assertCount(1, CrmMailThreadResource::draftData($updated->fresh())['attachments']);
+        $spec = $document->specifications()->create([
+            'commercial_contract_id' => $contract->id, 'issued_at' => today(), 'number' => 3,
+            'snapshot' => ['contract' => $contract->number, 'date' => '15.12.2026', 'invoice' => $document->number,
+                'seller' => 'Компания', 'buyer' => 'Анна', 'sellerSign' => '', 'buyerSign' => '', 'rows' => [],
+                'total' => '350', 'net' => '300', 'vat' => '50'],
+        ]);
+        $selection = ['invoice', 'contract-'.$contract->id, 'spec-'.$spec->id];
+        $all = $workflow->prepareSelectedFiles($document->fresh(), $manager, $selection);
+        $this->assertCount(3, CrmMailThreadResource::draftData($all->fresh())['attachments']);
+        Livewire::test(\App\Filament\Resources\CommercialDocuments\Pages\ViewCommercialDocument::class, ['record' => $document->id])
+            ->mountAction('mail')->assertActionDataSet(['mail_files' => $selection]);
+        $only = $workflow->prepareSelectedFiles($document->fresh(), $manager, ['spec-'.$spec->id]);
+        $draft = $only->messages()->where('direction', 'draft')->sole();
+        $this->assertSame([$spec->pdfName()], array_column($draft->metadata['attachments'], 'name'));
+        $this->assertSame(0, app(CrmMailSender::class)->markCommercialDocumentsSent($only, $draft->metadata));
+        $this->assertSame('draft', $document->fresh()->status);
         $contract->update(['status' => 'cancelled']);
         $this->expectException(\RuntimeException::class);
         $workflow->createMailDraft($document->fresh(), $manager, $contract->id);

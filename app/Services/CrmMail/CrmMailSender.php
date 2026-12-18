@@ -233,7 +233,7 @@ class CrmMailSender
                     ]);
             }
 
-            $commercialDocuments = $this->markCommercialDocumentsSent($thread);
+            $commercialDocuments = $this->markCommercialDocumentsSent($thread, $draft->metadata ?? []);
 
             if ($commercialDocuments > 0) {
                 $thread->markProposalSent($user->id);
@@ -243,9 +243,15 @@ class CrmMailSender
         });
     }
 
-    public function markCommercialDocumentsSent(CrmMailThread $thread): int
+    public function markCommercialDocumentsSent(CrmMailThread $thread, array $metadata = []): int
     {
+        $invoiceId = $metadata['invoice_id'] ?? null;
+        if ($invoiceId && (empty($metadata['invoice_pdf']) || ! in_array($metadata['invoice_pdf'], array_column($metadata['attachments'] ?? [], 'path'), true))) {
+            return 0;
+        }
+
         $documents = CommercialDocument::query()
+            ->when($invoiceId, fn ($query) => $query->whereKey($invoiceId))
             ->where('crm_mail_thread_id', $thread->id)
             ->where('status', 'draft')
             ->get();

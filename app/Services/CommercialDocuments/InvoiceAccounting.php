@@ -91,6 +91,26 @@ final class InvoiceAccounting
         };
     }
 
+    public function shipmentSummary(CommercialDocument $document): string
+    {
+        $state = $document->onec_invoice_state ?? [];
+        if ($state['deleted'] ?? false) {
+            return 'Помечен на удаление';
+        }
+        if (! isset($state['matches'])) {
+            return 'Сверка ожидается';
+        }
+        if (! $state['matches']) {
+            return 'Расхождение с 1С';
+        }
+
+        $stage = $this->shipmentStage($state) ?: (($state['posted'] ?? false) ? 'Проведён' : 'Не проведён');
+        $supply = $state['supply'] ?? [];
+        $count = $stage === 'Ожидается обеспечение' ? ($supply['covered'] ?? null) : ($supply['ready'] ?? null);
+
+        return $stage.($count !== null && ($supply['total'] ?? 0) > 0 ? ' · '.$count.'/'.$supply['total'] : '');
+    }
+
     public function reconciliationStatus(CommercialDocument $document): string
     {
         $state = $document->onec_invoice_state;

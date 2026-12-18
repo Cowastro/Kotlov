@@ -561,6 +561,9 @@ class InvoiceAccountingTest extends TestCase
         $this->assertSame('КОбеспечению', $body['Статус']);
         $invoice->forceFill(['onec_invoice_state' => ['posted' => true, 'matches' => true, 'deleted' => false, 'order_state' => ['Состояние' => 'ВПроцессеОтгрузки'], 'supply' => ['ready' => 4, 'total' => 4, 'waiting' => 0]]]);
         $this->assertStringContainsString('В процессе отгрузки', app(InvoiceAccounting::class)->reconciliationStatus($invoice));
+        $this->assertSame('В процессе отгрузки · 4/4', app(InvoiceAccounting::class)->shipmentSummary($invoice));
+        $invoice->onec_invoice_state = ['matches' => false];
+        $this->assertSame('Расхождение с 1С', app(InvoiceAccounting::class)->shipmentSummary($invoice));
     }
 
     public function test_invoice_scheme_is_isolated_from_regular_orders_and_wrong_seller_is_rejected(): void
