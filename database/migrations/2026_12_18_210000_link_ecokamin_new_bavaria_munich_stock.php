@@ -10,7 +10,7 @@ use Illuminate\Support\Facades\Schema;
 /**
  * Stock of 18.12.2026 for three ЭкоКамин stoves that had no card, by the manager's decision:
  *  - PK007N «Бавария с плитой NEW» and PK145N «Бавария угловая 145 NEW» go to the cards of their predecessors
- *    PK007 and PK145;
+ *    PK007 and PK145 as their versions: the stock of both articles adds up on the card;
  *  - PK177 «Мюнхен угловой графит» has its own card, archived for want of a supplier: it comes back with its price.
  */
 return new class extends Migration
@@ -26,10 +26,10 @@ return new class extends Migration
         $card = fn (string $slug) => Product::query()->where('slug', $slug)->whereNull('merged_into_product_id')->first();
 
         if ($plate = $card('pech-kamin-ecokamin-bavariya-s-plitoy')) {
-            $importer->link('PK007N', $plate, 'Печь-камин БАВАРИЯ с плитой NEW');
+            $importer->link('PK007N', $plate, 'Печь-камин БАВАРИЯ с плитой NEW', version: true);
         }
         if ($corner = $card('pech-kamin-ecokamin-bavariya-uglovaya')) {
-            $importer->link('PK145N', $corner, 'Печь-камин БАВАРИЯ УГЛОВАЯ 145 NEW');
+            $importer->link('PK145N', $corner, 'Печь-камин БАВАРИЯ УГЛОВАЯ 145 NEW', version: true);
         }
         if ($munich = $card('kamin-ecokamin-myunhen-uglovoy-grafit-bez-peremyichki')) {
             $munich->forceFill(['is_archived' => false, 'is_active' => true])->save();

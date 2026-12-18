@@ -21,8 +21,9 @@ class EcokaminNewBavariaMunichLinkMigrationTest extends TestCase
         $card = fn (string $slug, string $name, array $extra = []) => Product::create($extra + [
             'category_id' => $category->id, 'brand_id' => $brand->id, 'name' => $name, 'slug' => $slug, 'sku' => 'PS-'.$slug, 'price' => 2568.16, 'is_active' => true,
         ]);
-        $plate = $card('pech-kamin-ecokamin-bavariya-s-plitoy', 'Печь-камин ЭкоКамин Бавария с плитой');
-        $corner = $card('pech-kamin-ecokamin-bavariya-uglovaya', 'Печь-камин ЭкоКамин Бавария угловая');
+        // The old articles are still in stock (PK007 6, PK145 36): the NEW rows add to them, not block the snapshot.
+        $plate = $card('pech-kamin-ecokamin-bavariya-s-plitoy', 'Печь-камин ЭкоКамин Бавария с плитой', ['sku' => 'PK007']);
+        $corner = $card('pech-kamin-ecokamin-bavariya-uglovaya', 'Печь-камин ЭкоКамин Бавария угловая', ['sku' => 'PK145']);
         $munich = $card('kamin-ecokamin-myunhen-uglovoy-grafit-bez-peremyichki', 'Камин ЭкоКамин Мюнхен угловой графит без перемычки', ['price' => 3663, 'is_active' => false, 'is_archived' => true]);
 
         (require database_path('migrations/2026_12_18_210000_link_ecokamin_new_bavaria_munich_stock.php'))->up();
@@ -31,8 +32,8 @@ class EcokaminNewBavariaMunichLinkMigrationTest extends TestCase
         $this->assertFalse((bool) $munich->is_archived);
         $this->assertTrue((bool) $munich->is_active);
         $this->assertSame(3663.0, (float) $munich->price);
-        foreach ([$plate, $corner, $munich] as $product) {
-            $this->assertDatabaseHas('product_warehouse_stocks', ['product_id' => $product->id, 'supplier_id' => $supplier->id, 'available_quantity' => 1]);
-        }
+        $this->assertDatabaseHas('product_warehouse_stocks', ['product_id' => $plate->id, 'supplier_id' => $supplier->id, 'available_quantity' => 7, 'total_quantity' => 7, 'external_article' => 'PK007']);
+        $this->assertDatabaseHas('product_warehouse_stocks', ['product_id' => $corner->id, 'supplier_id' => $supplier->id, 'available_quantity' => 37, 'total_quantity' => 38]);
+        $this->assertDatabaseHas('product_warehouse_stocks', ['product_id' => $munich->id, 'supplier_id' => $supplier->id, 'available_quantity' => 1]);
     }
 }
