@@ -11,6 +11,7 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\Relations\HasOne;
 use Illuminate\Database\Eloquent\Relations\MorphMany;
 use Illuminate\Support\Collection;
+use Illuminate\Support\Facades\DB;
 
 class Product extends Model
 {
@@ -57,7 +58,7 @@ class Product extends Model
     protected $fillable = [
         'category_id', 'brand_id', 'supplier_id',
         'name', 'slug', 'h1', 'sku',
-        'price', 'price_old', 'manual_purchase_price_byn', 'manual_price_updated_by', 'manual_price_updated_at', 'currency',
+        'price', 'price_old', 'retail_supplier_id', 'manual_purchase_price_byn', 'manual_price_updated_by', 'manual_price_updated_at', 'currency',
         'content', 'short_description',
         'images', 'specs', 'service_info', 'documents', 'drawings', 'promo_flags', 'video_url', 'content_source_url',
         'weight', 'unit', 'warranty', 'shipping_parcel',
@@ -313,6 +314,17 @@ class Product extends Model
             ->groupBy('supplier_id')->map(fn ($items) => (float) $items->max('stock_quantity'));
 
         return $quantities->isNotEmpty() ? $quantities->sum() : null;
+    }
+
+    /**
+     * Another supplier owns this card's retail price (its RRP is the storefront price),
+     * so a sync of $supplierId must not overwrite products.price.
+     */
+    public static function retailOwnedByOtherSupplier(int $productId, int $supplierId): bool
+    {
+        $owner = (int) (DB::table('products')->where('id', $productId)->value('retail_supplier_id') ?? 0);
+
+        return $owner > 0 && $owner !== $supplierId;
     }
 
     public function canBeOrdered(): bool

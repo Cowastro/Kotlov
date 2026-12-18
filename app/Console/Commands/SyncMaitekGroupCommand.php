@@ -1102,7 +1102,7 @@ class SyncMaitekGroupCommand extends Command
         $now = now();
         $supplierId = $this->ensureSupplier($now);
         $syncId = $this->ensureSync($now);
-        $stats = array_fill_keys(['matched', 'created', 'updated_retail', 'retail_left_to_other', 'skipped', 'skipped_reseller', 'detached_reseller', 'errors'], 0);
+        $stats = array_fill_keys(['matched', 'created', 'updated_retail', 'shared_other_cheaper', 'skipped', 'errors'], 0);
         $touchedProductIds = [];
         $keptProductIds = [];
 
@@ -1123,28 +1123,20 @@ class SyncMaitekGroupCommand extends Command
                     continue;
                 }
 
+                // The owner's rule: where Maitek is the supplier (the only one or the cheapest), its RRP is the
+                // storefront price and the other syncs leave products.price alone; where another supplier buys
+                // cheaper, that supplier keeps the retail.
+                $this->syncRetail($row, $productId, $supplierId, $now, $stats, $created || ! $this->isResold($row, $productId));
+
+                // Maitek is a regular supplier: its price, quantity and stock are kept for every card of its price,
+                // also when another supplier carries the card cheaper (the cheaper one still wins the purchase).
                 if (! $created && $this->isResold($row, $productId)) {
-                    // Another supplier sells this card cheaper: Maitek only resells it, so it is not needed here.
-                    $keptProductIds[] = $productId;
-                    $stats['skipped_reseller']++;
-                    $stats['detached_reseller'] += DB::table('supplier_products')->where('supplier_id', $supplierId)->where('product_id', $productId)->delete();
-                    continue;
+                    $stats['shared_other_cheaper']++;
                 }
 
                 $this->upsertSupplierProduct($row, $productId, $supplierId, $syncId, $now);
                 $touchedProductIds[] = $productId;
                 $stats['matched']++;
-
-                if ((bool) $this->option('sync-retail-prices') && $row['retail_byn'] !== null && isset($this->sharedProductIds[$productId])) {
-                    // The other supplier of the card sets its retail; two would overwrite each other every run.
-                    $stats['retail_left_to_other']++;
-                } elseif ((bool) $this->option('sync-retail-prices') && $row['retail_byn'] !== null) {
-                    DB::table('products')->where('id', $productId)->update([
-                        'price' => $row['retail_byn'],
-                        'updated_at' => $now,
-                    ]);
-                    $stats['updated_retail']++;
-                }
 
                 if ($created && (bool) $this->option('enrich-created') && ! empty($row['source_url'])) {
                     $product = \App\Models\Product::find($productId);
@@ -1363,6 +1355,35 @@ class SyncMaitekGroupCommand extends Command
         return (int) DB::table('supplier_syncs')->where('key', self::SYNC_KEY)->value('id');
     }
 
+    /** @param array<string,int> $stats */
+    private function syncRetail(array $row, int $productId, int $supplierId, $now, array &$stats, bool $maitekSupplies): void
+    {
+        if (! (bool) $this->option('sync-retail-prices')) {
+            return;
+        }
+        $card = DB::table('products')->where('id', $productId)->first(['price', 'retail_supplier_id']);
+        if (! $card) {
+            return;
+        }
+        if (! $maitekSupplies || $row['retail_byn'] === null || (float) $row['retail_byn'] <= 0) {
+            if ((int) $card->retail_supplier_id === $supplierId) {
+                // Another supplier became cheaper: hand the retail back to it.
+                DB::table('products')->where('id', $productId)->update(['retail_supplier_id' => null, 'updated_at' => $now]);
+            }
+            $stats['retail_left_to_other'] = ($stats['retail_left_to_other'] ?? 0) + (int) ! $maitekSupplies;
+
+            return;
+        }
+        $update = ['retail_supplier_id' => $supplierId];
+        if (abs((float) $card->price - (float) $row['retail_byn']) > 0.005) {
+            $update['price'] = $row['retail_byn'];
+            $stats['updated_retail']++;
+        }
+        if ((int) $card->retail_supplier_id !== $supplierId || isset($update['price'])) {
+            DB::table('products')->where('id', $productId)->update($update + ['updated_at' => $now]);
+        }
+    }
+
     /** Maitek is a reseller of a card when another supplier carries it at a lower (or equal) cost. */
     private function isResold(array $row, int $productId): bool
     {
@@ -1443,7 +1464,7 @@ class SyncMaitekGroupCommand extends Command
         return array_values(array_unique($result));
     }
 
-    private function fetch(string $url): ?string
+    protected function fetch(string $url): ?string
     {
         $context = stream_context_create([
             'http' => [

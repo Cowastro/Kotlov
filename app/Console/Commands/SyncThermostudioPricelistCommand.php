@@ -781,7 +781,8 @@ class SyncThermostudioPricelistCommand extends Command
                 }
                 $stats['matched']++;
 
-                if ((bool) $this->option('sync-retail-prices') && $this->canSyncRetailPrice($row)) {
+                if ((bool) $this->option('sync-retail-prices') && $this->canSyncRetailPrice($row)
+                    && ! \App\Models\Product::retailOwnedByOtherSupplier($productId, $supplierId)) {
                     DB::table('products')->where('id', $productId)->update([
                         'price' => $row['retail_byn'],
                         'updated_at' => $now,
