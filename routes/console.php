@@ -221,9 +221,9 @@ Schedule::command('supplier:sync-rn-profi-chunks --apply --sync-retail-prices --
     ->runInBackground()
     ->appendOutputTo(storage_path('logs/rn-profi-price-stock-sync.log'));
 
-// Майтек Групп: каждый час, как остальные прайсы — закупка, количество, наличие и РРЦ (розница сайта = РРЦ Майтека).
-// Новые товары и обогащение карточек запускаются отдельно после проверки.
-Schedule::command('supplier:sync-maitek-group --apply --sync-retail-prices')
+// Майтек Групп: каждый час, как остальные прайсы — закупка, количество, наличие и РРЦ (розница сайта = РРЦ Майтека
+// там, где Майтек поставщик, и у всех ТЭНов). Новые ТЭНы создаются скрытыми до фото; остальные новинки — после проверки.
+Schedule::command('supplier:sync-maitek-group --apply --sync-retail-prices --create-new-teny')
     ->hourlyAt(40)
     ->timezone($supplierSyncTimezone)
     ->withoutOverlapping()
