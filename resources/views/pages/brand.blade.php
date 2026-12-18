@@ -6,7 +6,8 @@
         $brandName = trim((string) ($brand->name ?: $brand->slug));
         $brandWordmarkLength = mb_strlen($brandName);
         $brandWordmarkSize = $brandWordmarkLength <= 6 ? 'lg' : ($brandWordmarkLength <= 12 ? 'md' : 'sm');
-        $cleanContent = $brand->content
+        $series = $series ?? null;
+        $cleanContent = ! $series && $brand->content
             ? preg_replace(['/<h1([^>]*)>/i', '/<\/h1>/i'], ['<h2$1>', '</h2>'], $brand->content)
             : null;
 
@@ -24,7 +25,13 @@
                 <i class="icon icon-CaretRightThin cl-text-3"></i>
                 <a href="/brands" class="text-caption-01 cl-text-3 link">Бренды</a>
                 <i class="icon icon-CaretRightThin cl-text-3"></i>
-                <p class="text-caption-01">{{ $brandName }}</p>
+                @if ($series)
+                    <a href="/brands/ecokamin" class="text-caption-01 link">{{ $brandName }}</a>
+                    <i class="icon icon-CaretRightThin cl-text-3"></i>
+                    <p class="text-caption-01">{{ $h1 }}</p>
+                @else
+                    <p class="text-caption-01">{{ $brandName }}</p>
+                @endif
             </div>
 
             <div class="brand-detail-card">
@@ -32,7 +39,9 @@
                     <p class="brand-detail-eyebrow">Официальный каталог бренда</p>
                     <h1>{{ $h1 }}</h1>
 
-                    @if ($brand->producer)
+                    @if ($series)
+                        <p class="brand-detail-lead">{{ $intro }}</p>
+                    @elseif ($brand->producer)
                         <div class="brand-detail-producer">
                             {!! $brand->producer !!}
                         </div>
@@ -45,7 +54,7 @@
 
                     <div class="brand-detail-meta" aria-label="Информация о бренде">
                         <span><strong>{{ $products->total() }}</strong> товаров</span>
-                        @if ($brandCategories->isNotEmpty())
+                        @if (! $series && $brandCategories->isNotEmpty())
                             <span><strong>{{ $brandCategories->count() }}</strong> разделов</span>
                         @endif
                         @if ($brand->country)
@@ -55,7 +64,11 @@
 
                     <div class="brand-detail-actions">
                         <a href="#brand-products" class="tf-btn btn-primary radius-3">Перейти к товарам</a>
-                        <a href="#brand-about" class="brand-detail-text-link">О бренде <span aria-hidden="true">→</span></a>
+                        @if ($series)
+                            <a href="/brands/ecokamin" class="brand-detail-text-link">Все товары ЭкоКамин</a>
+                        @elseif ($cleanContent)
+                            <a href="#brand-about" class="brand-detail-text-link">О бренде <span aria-hidden="true">→</span></a>
+                        @endif
                     </div>
                 </div>
 
@@ -75,7 +88,7 @@
         </div>
     </section>
 
-    @if ($brandCategories->isNotEmpty())
+    @if (! $series && $brandCategories->isNotEmpty())
         <section class="brand-detail-categories">
             <div class="container">
                 <div class="brand-detail-section-head">
@@ -91,6 +104,28 @@
                             <span class="brand-category-chip__body">
                                 <strong>{{ $category->name }}</strong>
                                 <small>{{ $category->products_count }} товаров</small>
+                            </span>
+                            <span class="brand-category-chip__arrow" aria-hidden="true">→</span>
+                        </a>
+                    @endforeach
+                </div>
+            </div>
+        </section>
+    @endif
+
+    @if (! empty($groups))
+        <section class="brand-detail-categories">
+            <div class="container">
+                <div class="brand-detail-section-head">
+                    <h2>{{ $series ? 'Другие серии ЭкоКамин' : 'Выберите серию ЭкоКамин' }}</h2>
+                </div>
+                <div class="brand-category-grid">
+                    @foreach (\App\Support\Catalog\EcokaminSeries::SERIES as $key => [$name, $category])
+                        @continue($key === $series || empty($groups[$key]))
+                        <a class="brand-category-chip" href="/brands/ecokamin/{{ $key }}">
+                            <span class="brand-category-chip__body">
+                                <strong>{{ $name }}</strong>
+                                <small>{{ $category === 'topki' ? 'Каминные топки' : ($key === 'rio' ? 'Камины' : 'Печи-камины') }} · {{ count($groups[$key]) }}</small>
                             </span>
                             <span class="brand-category-chip__arrow" aria-hidden="true">→</span>
                         </a>
@@ -135,7 +170,7 @@
                 <div class="brand-products-head">
                     <div>
                         <p class="brand-detail-kicker">Товары бренда</p>
-                        <h2>{{ $brandName }} в наличии и под заказ</h2>
+                        <h2>{{ $series ? $h1 : $brandName }} в наличии и под заказ</h2>
                     </div>
                     <p class="text-body-1 cl-text-2">
                         Найдено товаров: <strong>{{ $products->total() }}</strong>

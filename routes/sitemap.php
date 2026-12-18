@@ -94,7 +94,7 @@ Route::get('/sitemap.xml', function (Request $request) {
             ->header('Cache-Control', 'public, max-age=3600');
     }
 
-    $xml = Cache::remember('sitemap.xml.v7', 3600, function () {
+    $xml = Cache::remember('sitemap.xml.v8', 3600, function () {
         $baseUrl = 'https://kotlov.by';
         $urls = [];
 
@@ -180,6 +180,13 @@ Route::get('/sitemap.xml', function (Request $request) {
             ->whereHas('products', fn ($q) => $q->orderable())
             ->orderBy('name')
             ->get(['slug', 'updated_at'])->each(fn ($b) => $addUrl('brands/'.strtolower($b->slug), $b->updated_at));
+
+        $ecokamin = Brand::active()->where('slug', 'ecokamin')->first();
+        if ($ecokamin) {
+            foreach (array_keys(\App\Support\Catalog\EcokaminSeries::groups($ecokamin)) as $slug) {
+                $addUrl('brands/ecokamin/'.$slug);
+            }
+        }
 
         BlogPost::published()->general()->whereNotNull('slug')->orderByDesc('published_at')
             ->get(['slug', 'updated_at'])->each(fn ($p) => $addUrl('blog/'.$p->slug, $p->updated_at));

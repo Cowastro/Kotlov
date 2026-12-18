@@ -776,6 +776,9 @@ Route::get('/search/suggest', [SearchController::class, 'suggest'])->name('searc
 // ===== Редиректы старых URL =====
 Route::get('/pechi-dlya-bani/pechi-drovyanye', fn () => redirect('/drovyanye-pechi-dlya-bani', 301));
 Route::get('/pechi-dlya-bani/{any}', fn () => redirect('/bani-i-sauny', 301))->where('any', '.*');
+Route::get('/brands/ecokamin/{series}', [BrandController::class, 'ecokamin'])
+    ->whereIn('series', array_keys(\App\Support\Catalog\EcokaminSeries::SERIES))
+    ->name('ecokamin.series');
 Route::get('/brands/{brand}/{category}', fn () => redirect('/brands', 301))->where('brand', '[a-z0-9\-]+')->where('category', '[a-z0-9\-]+');
 Route::get('/aktsiiiskidki', fn () => redirect('/akcii', 301));
 

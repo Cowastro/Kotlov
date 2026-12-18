@@ -190,6 +190,10 @@
                                     {{ $product->h1 ?: $product->name }}
                                 </h1>
 
+                                @if ($ecoSeries = \App\Support\Catalog\EcokaminSeries::identify($product))
+                                    <p class="mb-3"><a class="link fw-semibold" href="/brands/ecokamin/{{ $ecoSeries }}">Все модели ЭкоКамин {{ \App\Support\Catalog\EcokaminSeries::SERIES[$ecoSeries][0] }} →</a></p>
+                                @endif
+
                                 @if (! empty($productCardSpecs))
                                     <div class="mb-3">
                                         @include('partials.fireplace-card-specs', ['fireplaceCardSpecs' => $productCardSpecs])

@@ -3,6 +3,7 @@
 namespace App\Http\Controllers;
 
 use App\Models\Brand;
+use App\Support\Catalog\EcokaminSeries;
 use App\Services\SeoMetadataBuilder;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -35,7 +36,12 @@ class BrandController extends Controller
         return view('pages.brands', compact('brands', 'letters', 'totalCount', 'canonical'));
     }
 
-    public function show(string $slug)
+    public function ecokamin(string $series)
+    {
+        return $this->show('ecokamin', $series);
+    }
+
+    public function show(string $slug, ?string $series = null)
     {
         // Редирект uppercase → lowercase
         if ($slug !== strtolower($slug)) {
@@ -44,14 +50,18 @@ class BrandController extends Controller
 
         $brand = Brand::whereRaw('LOWER(slug) = ?', [strtolower($slug)])->firstOrFail();
 
+        $groups = EcokaminSeries::groups($brand);
+        abort_if($series !== null && ! isset($groups[$series]), 404);
         $products = $brand->products()
+            ->when($series, fn ($q) => $q->whereIn('products.id', $groups[$series]))
             ->orderable()
             ->withSupplierChannels()
             ->with(['category', 'brand:id,name,slug'])
             ->when($brand->slug === 'ecokamin', fn ($query) => $query->with('warehouseStocks.supplier.crmCounterparty.contactPoints'))
             ->orderByDesc('is_featured')
             ->orderByDesc('rating')
-            ->paginate(24);
+            ->when($brand->slug === 'ecokamin', fn ($q) => $q->orderBy('products.id'))
+            ->paginate($series ? 60 : 24);
 
         $brandCategories = DB::table('products as p')
             ->join('categories as c', 'c.id', '=', 'p.category_id')
@@ -91,19 +101,37 @@ class BrandController extends Controller
         $canonicalBase = 'https://kotlov.by';
         $canonical = $canonicalBase . '/brands/' . strtolower($brand->slug);
 
+        $intro = null;
+        $breadcrumbs = [];
+        if ($brand->slug === 'ecokamin') {
+            $h1 = 'ЭкоКамин — каминные топки и печи-камины';
+            $title = 'ЭкоКамин — купить топки и печи-камины в Минске | KOTLOV.BY';
+            $description = 'Цены на топки и печи-камины ЭкоКамин в Беларуси. Сравните модели по размерам и остеклению, посмотрите фото проектов. Подбор дымохода, монтаж и доставка.';
+            if ($series) {
+                [$name, $category, $intro] = EcokaminSeries::SERIES[$series];
+                $kind = $category === 'topki' ? 'Каминные топки' : ($series === 'rio' ? 'Камины' : 'Печи-камины');
+                $h1 = "$kind ЭкоКамин $name";
+                $title = "$h1 — купить в Минске, цены | KOTLOV.BY";
+                $description = $seo->description("$h1 с доставкой по Беларуси. ".$intro, $h1);
+                $canonical .= '/'.$series;
+                $breadcrumbs[] = ['@type' => 'ListItem', 'position' => 4, 'name' => $h1, 'item' => $canonical];
+            }
+        }
+
         $schemaJson = json_encode([
             '@context'        => 'https://schema.org',
             '@type'           => 'BreadcrumbList',
             'itemListElement' => [
                 ['@type' => 'ListItem', 'position' => 1, 'name' => 'Главная', 'item' => $canonicalBase . '/'],
                 ['@type' => 'ListItem', 'position' => 2, 'name' => 'Бренды',  'item' => $canonicalBase . '/brands'],
-                ['@type' => 'ListItem', 'position' => 3, 'name' => $brandName, 'item' => $canonical],
+                ['@type' => 'ListItem', 'position' => 3, 'name' => $brandName, 'item' => $canonicalBase.'/brands/'.strtolower($brand->slug)],
+                ...$breadcrumbs,
             ],
         ], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
 
         // Link previews (Telegram, Viber, social) show the brand logo, not the generic site picture.
         $ogImage = filled($brand->logo) ? url($brand->image_url) : null;
 
-        return view('pages.brand', compact('brand', 'products', 'brandCategories', 'h1', 'title', 'description', 'canonical', 'schemaJson', 'ogImage'));
+        return view('pages.brand', compact('brand', 'groups', 'series', 'intro', 'products', 'brandCategories', 'h1', 'title', 'description', 'canonical', 'schemaJson', 'ogImage'));
     }
 }
