@@ -446,7 +446,9 @@ class SyncThermokraftCommand extends Command
                         $stats['archived_duplicates']++;
                     }
                 }
-                if ($this->option('sync-retail-prices') && $row['retail'] !== null) {
+                if ($this->option('sync-retail-prices') && $row['retail'] !== null && Product::retailOwnedByOtherSupplier((int) $product->id, (int) $supplier->id)) {
+                    $stats['retail_owned_by_other'] = ($stats['retail_owned_by_other'] ?? 0) + 1;
+                } elseif ($this->option('sync-retail-prices') && $row['retail'] !== null) {
                     if (abs((float) $product->price - $row['retail']) > 0.005) {
                         $product->forceFill(['price' => $row['retail']])->save();
                         $stats['retail_updated']++;
