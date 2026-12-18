@@ -13,6 +13,9 @@ use Illuminate\Support\Facades\DB;
 
 class EcokaminWarehouseStockImporter
 {
+    /** A stock article linked as another version of a card (PK007N of PK007): its stock adds to the card. */
+    public const VERSION_LINK = 'stock_version';
+
     /** Partial mode upserts only proven rows; skipped rows retain all values and dates. */
     public function importPayload(array $payload, bool $partial = false): array
     {
@@ -52,7 +55,9 @@ class EcokaminWarehouseStockImporter
                     'as_of_date' => $payload['as_of_date'] ?? null, 'source_file' => $payload['source_file'] ?? null,
                     'last_synced_at' => now(), 'raw' => $item];
                 foreach (['total' => 'total_quantity', 'reserved' => 'reserved_quantity', 'shipping' => 'shipping_quantity'] as $input => $field) {
-                    if (! ($payload['available_only'] ?? false) && isset($item[$input]) && is_numeric($item[$input]) && (float) $item[$input] >= 0) {
+                    if (! ($payload['available_only'] ?? false) && isset($row['summed'][$input])) {
+                        $values[$field] = $row['summed'][$input];
+                    } elseif (! ($payload['available_only'] ?? false) && isset($item[$input]) && is_numeric($item[$input]) && (float) $item[$input] >= 0) {
                         $values[$field] = (float) $item[$input];
                     }
                 }
@@ -80,10 +85,32 @@ class EcokaminWarehouseStockImporter
     public function plan(array $payload, bool $partial = false): array
     {
         $payload['strict_articles'] = $partial || ($payload['strict_articles'] ?? false);
-        $rows = $this->preview($payload);
-        $duplicates = collect($rows)->filter(fn ($r) => $r['product_id'] !== null)->groupBy('product_id')->filter(fn ($r) => $r->count() > 1)->keys()->all();
+        $preview = $this->preview($payload);
+        $rows = array_map(fn ($row, $i) => $row + ['index' => $i], $preview, array_keys($preview));
+        // An article linked as «another version of this card» (match_confidence stock_version, e.g. PK007N for PK007)
+        // adds its stock to the card; any other second row on one card stays a duplicate and blocks a full snapshot.
+        $versions = [];
+        foreach (collect($rows)->filter(fn ($r) => $r['product_id'] !== null && $r['by'] === 'article')->groupBy('product_id') as $productId => $group) {
+            $own = $group->filter(fn ($r) => ! $r['version_link']);
+            if ($group->count() > 1 && $own->count() === 1 && $group->every(fn ($r) => $r['available'] !== null)) {
+                $versions[$productId] = $group;
+            }
+        }
+        $duplicates = collect($rows)->filter(fn ($r) => $r['product_id'] !== null && ! isset($versions[$r['product_id']]))
+            ->groupBy('product_id')->filter(fn ($r) => $r->count() > 1)->keys()->all();
         foreach ($rows as $i => &$row) {
             $row['index'] = $i;
+            if (isset($versions[$row['product_id']])) {
+                $group = $versions[$row['product_id']];
+                if ($row['version_link']) {
+                    $row['reason'] = 'version_added_to_card';
+
+                    continue;
+                }
+                $row['available'] = (float) $group->sum('available');
+                $row['summed'] = collect(['total', 'reserved', 'shipping'])->mapWithKeys(fn ($field) => [$field => (float) $group->sum(
+                    fn ($r) => is_numeric($payload['items'][$r['index']][$field] ?? null) ? (float) $payload['items'][$r['index']][$field] : 0)])->all();
+            }
             $row['reason'] = match (true) {
                 $row['article'] === '' => 'missing_article',
                 $row['available'] === null => 'unknown_quantity',
@@ -121,7 +148,7 @@ class EcokaminWarehouseStockImporter
         if (! $brand) {
             throw new \RuntimeException('Не найден бренд ЭкоКамин.');
         }
-        $products = Product::query()->where('brand_id', $brand->id)->with('supplierProducts:id,supplier_id,product_id,supplier_article,supplier_name,match_status')->get();
+        $products = Product::query()->where('brand_id', $brand->id)->with('supplierProducts:id,supplier_id,product_id,supplier_article,supplier_name,match_status,match_confidence')->get();
         [$articleIndex, $nameIndex] = $this->indexes($products, (bool) ($payload['strict_articles'] ?? false));
         $rows = [];
         foreach ((array) ($payload['items'] ?? []) as $item) {
@@ -136,6 +163,8 @@ class EcokaminWarehouseStockImporter
             };
             $rows[] = ['article' => $article, 'name' => $name, 'available' => isset($item['available']) && is_numeric($item['available']) && (float) $item['available'] >= 0 ? (float) $item['available'] : null,
                 'product_id' => $product?->id, 'by' => $by,
+                'version_link' => $by === 'article' && $product->supplierProducts->contains(fn ($link) => $link->match_confidence === self::VERSION_LINK
+                    && (int) $link->supplier_id === (int) EcokaminChannel::supplierId() && $this->key($link->supplier_article) === $this->key($article)),
                 'unit_matches' => ! $product || rtrim(mb_strtolower(trim((string) ($item['unit'] ?? $product->unit))), '.') === rtrim(mb_strtolower(trim((string) $product->unit)), '.'),
                 'candidates' => $byArticle->merge($byName)->pluck('id')->unique()->map(fn ($id): int => (int) $id)->values()->all()];
         }
@@ -149,7 +178,7 @@ class EcokaminWarehouseStockImporter
      *
      * @return string «moved» or «created»
      */
-    public function link(string $article, Product $product, string $name = ''): string
+    public function link(string $article, Product $product, string $name = '', bool $version = false): string
     {
         $supplierId = EcokaminChannel::supplierId();
         if (! $supplierId) {
@@ -160,12 +189,12 @@ class EcokaminWarehouseStockImporter
             ->where(fn ($query) => $query->where('supplier_article', $article)->orWhere('supplier_article_normalized', $normalized))->get();
         if ($rows->isEmpty()) {
             SupplierProduct::query()->create(['supplier_id' => $supplierId, 'product_id' => $product->id, 'supplier_article' => $article,
-                'supplier_article_normalized' => $normalized, 'supplier_name' => $name ?: null, 'match_status' => 'matched', 'match_confidence' => 'manual_link']);
+                'supplier_article_normalized' => $normalized, 'supplier_name' => $name ?: null, 'match_status' => 'matched', 'match_confidence' => $version ? self::VERSION_LINK : 'manual_link']);
 
             return 'created';
         }
         foreach ($rows as $row) {
-            $row->update(['product_id' => $product->id, 'match_status' => 'matched', 'match_confidence' => 'manual_link']);
+            $row->update(['product_id' => $product->id, 'match_status' => 'matched', 'match_confidence' => $version ? self::VERSION_LINK : 'manual_link']);
         }
 
         return 'moved';
