@@ -47,28 +47,52 @@ final class OneCInvoiceSync
         $expected = $document->onec_invoice_state['expected'] ?? $task?->payload['body'] ?? [];
         $actualLines = $row['Товары'] ?? null;
         $expectedLines = $expected['Товары'] ?? [];
-        $matches = is_array($actualLines) && count($actualLines) === count($expectedLines)
-            && ($row['ЦенаВключаетНДС'] ?? null) === false
-            && $this->same($row['СуммаДокумента'] ?? null, $document->total, 2);
-        foreach (['Организация_Key', 'Контрагент_Key', 'Партнер_Key', 'Договор_Key', 'Валюта_Key'] as $field) {
-            if (array_key_exists($field, $expected)) {
-                $matches = $matches && strtolower((string) ($row[$field] ?? '')) === strtolower((string) $expected[$field]);
+        $differences = [];
+        if (! is_array($actualLines)) {
+            $differences[] = 'Не получены строки из 1С';
+        } elseif (count($actualLines) !== count($expectedLines)) {
+            $differences[] = 'Число строк · CRM '.count($expectedLines).' / 1С '.count($actualLines);
+        }
+        if (($row['ЦенаВключаетНДС'] ?? null) !== false) {
+            $differences[] = 'Режим НДС · CRM без НДС / 1С '.(($row['ЦенаВключаетНДС'] ?? null) === true ? 'с НДС' : 'не указан');
+        }
+        if (! $this->same($row['СуммаДокумента'] ?? null, $document->total, 2)) {
+            $differences[] = 'Итого · CRM '.$document->total.' / 1С '.($row['СуммаДокумента'] ?? '—');
+        }
+        foreach (['Организация_Key' => 'Организация', 'Контрагент_Key' => 'Контрагент', 'Партнер_Key' => 'Партнёр', 'Договор_Key' => 'Договор', 'Валюта_Key' => 'Валюта'] as $field => $label) {
+            if (array_key_exists($field, $expected) && strtolower((string) ($row[$field] ?? '')) !== strtolower((string) $expected[$field])) {
+                if ($field === 'Договор_Key') {
+                    $refs = app(OneCReferences::class);
+                    $label .= ' · CRM '.($refs->label('contract', $expected[$field]) ?? '—').' / 1С '.($refs->label('contract', $row[$field] ?? null) ?? '—');
+                }
+                $differences[] = $label;
             }
         }
         $units = null;
         foreach (is_array($actualLines) ? $actualLines : [] as $i => $line) {
+            $prefix = 'Строка '.($i + 1).' · ';
             if (! is_array($line)) {
-                $matches = false;
+                $differences[] = $prefix.'нет данных';
 
                 continue;
             }
-            $target = $expectedLines[$i] ?? [];
-            $matches = $matches && ! ($line['Отменено'] ?? false)
-                && strtolower((string) ($line['Номенклатура_Key'] ?? '')) === strtolower((string) ($target['Номенклатура_Key'] ?? ''));
-            foreach (['Количество' => 3, 'Цена' => 2, 'Сумма' => 2, 'СуммаНДС' => 2, 'СуммаСНДС' => 2] as $key => $scale) {
-                $matches = $matches && $this->same($line[$key] ?? null, $target[$key] ?? null, $scale);
+            if (! isset($expectedLines[$i])) {
+                continue;
             }
-            if ($matches && array_key_exists('Упаковка_Key', $target)
+            $target = $expectedLines[$i];
+            if ($line['Отменено'] ?? false) {
+                $differences[] = $prefix.'отменена в 1С';
+            }
+            if (strtolower((string) ($line['Номенклатура_Key'] ?? '')) !== strtolower((string) ($target['Номенклатура_Key'] ?? ''))) {
+                $differences[] = $prefix.'номенклатура';
+            }
+            foreach (['Количество' => 3, 'Цена' => 2, 'Сумма' => 2, 'СуммаНДС' => 2, 'СуммаСНДС' => 2] as $key => $scale) {
+                if (! $this->same($line[$key] ?? null, $target[$key] ?? null, $scale)) {
+                    $name = ['СуммаНДС' => 'НДС', 'СуммаСНДС' => 'Сумма с НДС'][$key] ?? $key;
+                    $differences[] = $prefix.$name.' · CRM '.($target[$key] ?? '—').' / 1С '.($line[$key] ?? '—');
+                }
+            }
+            if (array_key_exists('Упаковка_Key', $target)
                 && strtolower((string) ($line['Упаковка_Key'] ?? '')) !== strtolower((string) $target['Упаковка_Key'])) {
                 // Older invoice exports sent the base unit GUID as a package. Only accept its
                 // correction to the empty package when the item and both quantities prove 1:1.
@@ -76,11 +100,15 @@ final class OneCInvoiceSync
                     ->whereIn('ref_key', collect($expectedLines)->pluck('Номенклатура_Key')->filter()->map(fn ($key) => strtolower($key))->unique())
                     ->pluck('unit_key', 'ref_key');
                 $unit = $units->get(strtolower((string) ($line['Номенклатура_Key'] ?? '')));
-                $matches = $this->correctedBaseUnit($target, $line, $unit);
+                if (! $this->correctedBaseUnit($target, $line, $unit)) {
+                    $differences[] = $prefix.'упаковка или единица измерения';
+                }
             }
             foreach (['Характеристика_Key', 'СтавкаНДС_Key'] as $key) {
                 if (array_key_exists($key, $target)) {
-                    $matches = $matches && strtolower((string) ($line[$key] ?? '')) === strtolower((string) $target[$key]);
+                    if (strtolower((string) ($line[$key] ?? '')) !== strtolower((string) $target[$key])) {
+                        $differences[] = $prefix.($key === 'СтавкаНДС_Key' ? 'ставка НДС' : 'характеристика');
+                    }
                 }
             }
         }
@@ -91,7 +119,7 @@ final class OneCInvoiceSync
             'checked_at' => $observedAt->toIso8601String(), 'posted' => (bool) ($row['Posted'] ?? false),
             'agreed' => is_bool($row['Согласован'] ?? null) ? $row['Согласован'] : null,
             'deleted' => (bool) ($row['DeletionMark'] ?? false), 'status' => $row['Статус'] ?? null,
-            'total' => $row['СуммаДокумента'] ?? null, 'matches' => $matches] + ($document->onec_invoice_state ?? []);
+            'total' => $row['СуммаДокумента'] ?? null, 'matches' => $differences === [], 'differences' => $differences] + ($document->onec_invoice_state ?? []);
         $document->forceFill(['onec_invoice_state' => $state, 'onec_invoice_number' => ($row['Number'] ?? '') ?: $document->onec_invoice_number])->saveQuietly();
 
         return true;
