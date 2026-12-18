@@ -11,7 +11,7 @@ use Illuminate\Support\Facades\Schema;
  * ООО «Качественные решения» (official dealer of ООО «ФАЭКС», CRM mail thread 1354): the supplier, its CRM card
  * (requisites from the offer of 27.11.2026, the personal manager Екатерина) and the 14 ФАЭКС collector cabinets
  * ШРН-1…7 / ШРВ-1…7 of database/data/faeks_kollektornye_shkafy_2026_11.json — in stock (more than 50 of each),
- * purchase = price without VAT × 1.2, retail = their recommended price. Cards stay hidden until they have photos.
+ * purchase = price without VAT × 1.2, retail = their recommended price. Photos come from the supplier's archives (public/img/products/faeks).
  */
 return new class extends Migration
 {

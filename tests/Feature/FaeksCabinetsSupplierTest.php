@@ -38,7 +38,9 @@ class FaeksCabinetsSupplierTest extends TestCase
         $this->assertSame(14, SupplierProduct::query()->where('supplier_id', $supplier->id)->count());
         $card = Product::query()->where('sku', 'FAEKS-SHRN-1')->firstOrFail();
         $this->assertSame(132.0, (float) $card->price);
-        $this->assertFalse((bool) $card->is_active, 'Hidden until it has photos.');
+        $this->assertTrue((bool) $card->is_active, 'Photos from the supplier archives: on the site at once.');
+        $this->assertSame('img/products/faeks/faeks-shrn-1.webp', $card->images[0]);
+        $this->assertFileExists(public_path($card->images[0]));
         $this->assertStringContainsString('ФАЭКС', $card->name);
         $offer = SupplierProduct::query()->where('supplier_id', $supplier->id)->where('supplier_article', 'ШРН-1')->firstOrFail();
         $this->assertSame(79.2, (float) $offer->price_byn);
