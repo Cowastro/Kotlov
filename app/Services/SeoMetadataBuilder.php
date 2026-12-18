@@ -44,6 +44,24 @@ class SeoMetadataBuilder
 
     public function productTitle(Product $product, string $cityIn): string
     {
+        if ($product->brand?->slug === 'ecokamin') {
+            $name = $this->ecokaminName($product);
+            foreach ([' — купить '.$cityIn, ' — цена в BYN'] as $suffix) {
+                if (mb_strlen($name.$suffix) <= self::TITLE_LIMIT) {
+                    return $name.$suffix;
+                }
+            }
+
+            // Keep long, visually similar firebox variants distinct.
+            if (mb_strlen($name) <= self::TITLE_LIMIT) {
+                return $name;
+            }
+            $code = trim((string) $product->sku);
+            $suffix = $code !== '' && mb_strlen($code) <= 16 ? ' · '.$code : '';
+
+            return $this->truncate($name, self::TITLE_LIMIT - mb_strlen($suffix)).$suffix;
+        }
+
         $stored = $this->replaceCity($product->meta_title, $cityIn);
         $brand = $this->normalize((string) ($product->brand?->name ?? ''));
 
@@ -69,8 +87,31 @@ class SeoMetadataBuilder
         return $this->truncate($name, self::TITLE_LIMIT - mb_strlen($suffix)).$suffix;
     }
 
+    private function ecokaminName(Product $product): string
+    {
+        $name = preg_replace('/\bЭкоКамин\b/ui', 'ЭкоКамин', $this->productName($product));
+
+        $name = preg_replace('/^ЭкоКамин (Печь-камин|Каминная топка|Топка|Камин) /ui', '$1 ЭкоКамин ', $name);
+
+        return preg_replace('/^Каминная топка /ui', 'Топка ', $name);
+    }
+
     public function productDescription(Product $product, string $cityIn, iterable $highlights = []): string
     {
+        if ($product->brand?->slug === 'ecokamin') {
+            $price = $product->hasVerifiedPublicPrice()
+                ? 'Цена '.number_format((float) $product->price, 2, ',', ' ').' BYN.'
+                : 'Цену уточняйте.';
+            $stock = $product->publicAvailabilityStatus() === Product::AVAILABILITY_IN_STOCK
+                ? 'В наличии.' : 'Уточните наличие.';
+            $delivery = in_array($product->category?->slug, ['topki', 'pechi-kaminy'], true)
+                ? 'Подбор, монтаж и доставка по Беларуси.' : 'Доставка по Беларуси.';
+            $suffix = ' '.$price.' '.$stock.' '.$delivery;
+            $name = $this->truncate($this->ecokaminName($product), self::DESCRIPTION_LIMIT - mb_strlen($suffix) - 1);
+
+            return rtrim($name, '.').(str_ends_with($name, '…') ? '' : '.').$suffix;
+        }
+
         $stored = $this->replaceCity($product->meta_description, $cityIn);
 
         if ($stored && $product->price) {

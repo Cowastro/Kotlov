@@ -9,6 +9,8 @@ Disallow: /*pcnt=60
 Disallow: /*pcnt=80
 Disallow: /*pcnt=100
 Disallow: /*?
+Allow: /brands/ecokamin?page=
+Disallow: /brands/ecokamin?page=*&
 Allow: /pechi-kaminy?page=
 Disallow: /pechi-kaminy?page=*&
 Allow: /elektrokamini?page=
