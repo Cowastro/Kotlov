@@ -587,7 +587,26 @@ class CommercialDocumentWorkflow
         });
     }
 
-    public function createMailDraft(CommercialDocument $document, User $user, ?int $contractId = null): CrmMailThread
+    public function prepareSelectedFiles(CommercialDocument $document, User $user, array $choices): CrmMailThread
+    {
+        if (! $user->isManager() || $document->type !== 'invoice' || ! $choices) {
+            throw new RuntimeException('Выберите вложения.');
+        }
+        $ids = [];
+        foreach ($choices as $choice) {
+            if ($choice === 'invoice') {
+                continue;
+            }
+            if (! is_string($choice) || ! preg_match('/^(contract|spec)-([1-9]\d*)$/D', $choice, $match) || isset($ids[$match[1]])) {
+                throw new RuntimeException('Выберите не более одного договора и одной спецификации.');
+            }
+            $ids[$match[1]] = (int) $match[2];
+        }
+
+        return $this->createMailDraft($document, $user, $ids['contract'] ?? null, $ids['spec'] ?? null, in_array('invoice', $choices, true));
+    }
+
+    public function createMailDraft(CommercialDocument $document, User $user, ?int $contractId = null, ?int $specId = null, bool $includeInvoice = true): CrmMailThread
     {
         if (! filter_var((string) $document->client_email, FILTER_VALIDATE_EMAIL)) {
             throw new RuntimeException('Сначала укажите email клиента в карточке документа.');
@@ -609,13 +628,29 @@ class CommercialDocumentWorkflow
             }
         }
 
+        $spec = null;
+        if ($specId !== null) {
+            $spec = $document->specifications()->find($specId);
+            if (! $user->isManager() || $document->type !== 'invoice' || ! $spec
+                || ($contract && $contract->id !== $spec->commercial_contract_id)
+                || ! $document->availableContracts()->whereIn('status', ['generated', 'sent', 'signed'])
+                    ->where('number', $spec->snapshot['contract'])->whereKey($spec->commercial_contract_id)->exists()) {
+                throw new RuntimeException('Выберите спецификацию к соответствующему договору этого счёта.');
+            }
+        }
+        if (! $includeInvoice && ! $contract && ! $spec) {
+            throw new RuntimeException('Выберите вложения.');
+        }
+
         // The create form persists relationship repeaters after the parent
         // document. Always calculate the current item totals immediately
         // before composing the message so its amount and PDF cannot contain
         // the parent's initial zero values. Re-running this method refreshes
         // an existing unsent draft instead of returning stale contents.
-        $document->recalculate();
-        $document->refresh();
+        if ($includeInvoice) {
+            $document->recalculate();
+            $document->refresh();
+        }
 
         $mailbox = CrmMailbox::query()
             ->visibleTo($user)
@@ -630,14 +665,31 @@ class CommercialDocumentWorkflow
         $portalLink = $document->type === 'quote'
             ? app(CommercialDocumentPortal::class)->publish($document, $user)
             : null;
-        $attachment = app(CommercialDocumentPdf::class)->storeForMail($document);
-        $files = [$attachment['path'] => $attachment['name']];
+        $directory = 'crm-mail-attachments/commercial-documents/'.$document->id;
+        $files = [];
+        $labels = [];
+        $attachment = null;
+        if ($includeInvoice) {
+            $attachment = app(CommercialDocumentPdf::class)->storeForMail($document);
+            $files[$attachment['path']] = $attachment['name'];
+            $labels[] = 'счёт '.$document->reference();
+        }
         if ($contract) {
-            $path = dirname($attachment['path']).'/contract-'.$contract->id.'.pdf';
+            $path = $directory.'/contract-'.$contract->id.'.pdf';
             if (! \Illuminate\Support\Facades\Storage::disk('local')->copy($contract->generated_pdf_path, $path)) {
                 throw new RuntimeException('Не удалось приложить PDF договора. Проверьте файл договора.');
             }
             $files[$path] = 'Договор-'.$contract->number.'.pdf';
+            $labels[] = 'договор '.$contract->number;
+        }
+        if ($spec) {
+            $bytes = app(\App\Services\CommercialContracts\InvoiceSpecifications::class)->render($spec, 'pdf');
+            $path = $directory.'/spec-'.$spec->id.'-'.hash('sha256', $bytes).'.pdf';
+            if (! \Illuminate\Support\Facades\Storage::disk('local')->put($path, $bytes)) {
+                throw new RuntimeException('Не удалось сохранить PDF спецификации.');
+            }
+            $files[$path] = $spec->pdfName();
+            $labels[] = 'спецификация №'.$spec->number.' к договору '.$spec->snapshot['contract'];
         }
         $title = CommercialDocument::TYPES[$document->type].' '.$document->reference();
         $body = implode("\n", array_filter([
@@ -652,6 +704,18 @@ class CommercialDocumentWorkflow
             $portalLink ? 'Открыть предложение онлайн: '.app(CommercialDocumentPortal::class)->url($portalLink) : null,
             $portalLink ? 'Регистрация и пароль не требуются. Ссылка действует до '.$portalLink->expires_at->format('d.m.Y H:i').' и защищена подтверждением устройства.' : null,
         ], fn ($line): bool => $line !== null));
+
+        if ($document->type === 'invoice' && ($contract || $spec)) {
+            $greeting = 'Здравствуйте'.($document->client_name ? ', '.$document->client_name : '').'!';
+            $title = $includeInvoice ? $title : \Illuminate\Support\Str::ucfirst(implode(', ', $labels));
+            $body = $greeting."\n\n".'Во вложении '.implode(', ', $labels).'.';
+            if ($includeInvoice) {
+                $body .= "\n".'Сумма по счёту — '.number_format((float) $document->total, 2, ',', ' ').' '.$document->currency.'.';
+                if ($document->valid_until) {
+                    $body .= ' Счёт действителен до '.$document->valid_until->format('d.m.Y').'.';
+                }
+            }
+        }
 
         $drafts = app(SupplierRequestMailDraftService::class);
         $draftArguments = [
@@ -669,6 +733,13 @@ class CommercialDocumentWorkflow
             ? $drafts->createInThread($existingThread, ...$draftArguments)
             : $drafts->create($mailbox, ...$draftArguments);
 
+        if ($document->type === 'invoice') {
+            $draft = $thread->messages()->where('direction', 'draft')->latest('id')->firstOrFail();
+            $draft->forceFill(['metadata' => array_merge($draft->metadata ?? [], [
+                'invoice_id' => $document->id,
+                'invoice_pdf' => $attachment['path'] ?? null,
+            ])])->save();
+        }
         $document->forceFill(['crm_mail_thread_id' => $thread->id])->save();
 
         return $thread;
