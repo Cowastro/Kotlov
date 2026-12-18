@@ -1,12 +1,24 @@
 @extends('layouts.amerce')
 
+@php
+    $winterDate = now('Europe/Minsk')->toDateString();
+    $showWinter = $winterDate >= '2026-12-18' && $winterDate <= '2027-01-07';
+@endphp
+
 @push('preloads')
+@if ($showWinter)
+<link rel="preload" as="image" href="{{ asset('img/banners/kotlov-winter.webp') }}" fetchpriority="high">
+@else
 @unless(isset($primaryBranch))
 <link rel="preload" as="image" href="{{ asset('img/banners/ecokamin-primo/primo-cover.webp') }}" fetchpriority="high">
 @endunless
+@endif
 @endpush
 
 @push('styles')
+@if ($showWinter)
+<link rel="stylesheet" href="{{ asset('css/kotlov-winter.css') }}">
+@endif
 <style>
     .city-home-slide { position: relative; display: flex; align-items: end; min-height: clamp(390px, 38vw, 580px); isolation: isolate; background: #40362d; color: #fff; }
     .city-home-slide > img, .city-home-slide::before { position: absolute; inset: 0; width: 100%; height: 100%; }
@@ -169,6 +181,11 @@
 
             <!-- Banner Slider -->
             <div class="tf-slideshow  tf-btn-swiper-main">
+                @if ($showWinter)
+                    <div class="container-full">
+                        @include('partials.home-winter')
+                    </div>
+                @else
                 <!-- Marketplace Info Line -->
                 <div class="infiniteSlide-text-v03 mb-40">
                     <div class="infiniteSlide infiniteSlide-wrapper" data-clone="5">
@@ -205,6 +222,7 @@
 
                     </div>
                 </div>
+                @endif
                 <div class="container-full">
                     <div dir="ltr" class="swiper tf-swiper sw-slide-show slider_effect_fade home-hero" data-preview="1"
                         data-tablet="1" data-mobile="1" data-auto="true" data-delay="3000" data-loop="true"
