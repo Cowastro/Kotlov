@@ -101,7 +101,14 @@ final class InvoiceAccounting
             return 'Сверка ожидается';
         }
         if (! $state['matches']) {
-            return 'Расхождение с 1С';
+            $issues = $state['differences'] ?? [];
+            if (! $issues) {
+                return 'Расхождение с 1С';
+            }
+
+            $short = explode(' · CRM ', $issues[0])[0];
+
+            return 'Расхождение · '.$short.(count($issues) > 1 ? ' +'.(count($issues) - 1) : '');
         }
 
         $stage = $this->shipmentStage($state) ?: (($state['posted'] ?? false) ? 'Проведён' : 'Не проведён');
@@ -150,7 +157,7 @@ final class InvoiceAccounting
         return match (true) {
             ! isset($state['matches']) => 'сверка ожидается',
             $state['deleted'] => 'помечен на удаление',
-            ! $state['matches'] => 'расхождение с 1С'.$approval,
+            ! $state['matches'] => 'расхождение с 1С'.(empty($state['differences']) ? '' : ' · '.implode(' / ', $state['differences'])).$approval,
             $state['posted'] => 'проведён · суммы совпадают'.($stage ? ' · '.$stage : '').' · '.$payment.$approval.$details,
             default => 'не проведён · суммы совпадают'.($stage ? ' · '.$stage : '').$approval.$details,
         };
