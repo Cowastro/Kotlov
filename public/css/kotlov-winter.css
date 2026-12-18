@@ -1,0 +1,67 @@
+.kt-winter {
+    container-type: inline-size;
+    position: relative;
+    isolation: isolate;
+    overflow: hidden;
+    margin: 0 auto clamp(16px,2vw,32px);
+    max-width: 1800px;
+    background: #00191f;
+    border-radius: 20px;
+    color: #fff9ed;
+    text-align: center;
+}
+.kt-winter-scene { position: absolute; inset: 0; z-index: -1; overflow: hidden }
+.kt-winter-scene img { display: block; width: 100%; height: 100%; max-width: none }
+.kt-winter-copy { margin-left: 52%; padding: 3cqw 2% 2cqw 0; min-height: 42cqw; box-sizing: border-box; display: grid; align-content: center; justify-items: center; gap: 1.15cqw }
+.kt-winter-year { color: #ffda92; font: 600 1.2cqw/1.3 Georgia,serif; letter-spacing: .24em }
+.kt-winter h2 { margin: 0 0 .45cqw; font: 400 4.65cqw/.99 Georgia,"Times New Roman",serif; color: inherit; letter-spacing: -.035em }
+.kt-winter h2 small { display: block; font-size: .59em; letter-spacing: 0; margin-bottom: .6cqw }
+.kt-winter h2 em { color: #ffd58a; font-style: italic; background: linear-gradient(175deg,#fff1bf 20%,#ffc26a 72%,#ffe4a3); background-clip: text; -webkit-text-fill-color: transparent; padding: 0 .1em }
+.kt-winter-copy p { margin: 0; color: inherit; font: 400 clamp(14px,1.31cqw,24px)/1.44 Arial,sans-serif }
+.kt-winter-sign { font: italic 1.42cqw/1.4 Georgia,serif; color: #ffdfa3; margin-top: .45cqw }
+.kt-winter-sign strong { font: bold .85em Arial,sans-serif; letter-spacing: .06em }
+.kt-winter-fire { position: absolute; inset: 42% 57% 23% 26%; background: radial-gradient(ellipse,#ffe478a6, #ff69004a 45%, transparent 70%); animation: kt-hearth 1.65s ease-in-out infinite alternate }
+@keyframes kt-hearth {
+    0%,35%,76% { opacity: .25; transform: scale(.88,.84) }
+    19%,53%,100% { opacity: .8; transform: scale(1,1.16) }
+    62% { opacity: .5 }
+}
+.kt-winter-scene i { position: absolute; width: 3.3%; aspect-ratio: 1; background: radial-gradient(closest-side,#fff,#ffda66aa 27%,transparent); animation: kt-light 3.7s ease-in-out infinite }
+.kt-winter-scene i::before { content: ""; position: absolute; inset: 0; background: #fff9df; clip-path: polygon(50% 0,54% 46%,100% 50%,54% 54%,50% 100%,46% 54%,0 50%,46% 46%) }
+@keyframes kt-light {
+    0%,45%,100% { transform: translate(-50%,-50%) scale(.12); opacity: .2 }
+    66% { transform: translate(-50%,-50%) scale(1); opacity: 1 }
+}
+.kt-winter-snow { position: absolute; inset: 0; mask-image: linear-gradient(to right,#0008,transparent 23%,transparent 42%,black 53%,#0002 62%,#0002 89%,black) }
+.kt-winter-snow::before,.kt-winter-snow::after {
+    content: ""; position: absolute; inset: -240px -50px 0;
+    background: radial-gradient(circle at 20% 30%,white 1px,transparent 2px),
+        radial-gradient(circle at 70% 80%,#fff9 1.5px,transparent 3px),
+        radial-gradient(circle at 60% 10%,#fffc 1px,transparent 1.6px),
+        radial-gradient(circle at 5% 70%,#fff9 1px,transparent 2px);
+    background-size: 154px 240px; animation: kt-fall 10s linear infinite;
+}
+.kt-winter-snow::after { background-size: 107px 120px; animation-duration: 17s; animation-delay: -8s; opacity: .56 }
+@keyframes kt-fall { 0% { transform: translateY(0) } 50% { transform: translate(26px,120px) } 100% { transform: translateY(240px) } }
+.kt-winter input.kt-winter-stop { position: absolute; display: block; right: 10px; bottom: 10px; height: 40px; width: 40px; opacity: 0; cursor: pointer; margin: 0; z-index: 1 }
+.kt-winter-stop + label { position: absolute; bottom: 10px; right: 10px; width: 40px; height: 40px; display: grid; place-items: center; background: #00141788; border: 1px solid #fff5; border-radius: 50%; margin: 0 }
+.kt-winter-stop + label::before { content: ""; width: 10px; height: 13px; border-inline: 3px solid white; box-sizing: border-box }
+.kt-winter-stop:checked + label::before { width: 0; height: 0; border: 7px solid transparent; border-left: 11px solid white; transform: translateX(5px) }
+.kt-winter-stop:focus-visible + label { outline: 2px solid white }
+.kt-winter-stop:checked ~ .kt-winter-scene *,
+.kt-winter-stop:checked ~ .kt-winter-scene *::before,
+.kt-winter-stop:checked ~ .kt-winter-scene *::after { animation-play-state: paused }
+@media (prefers-reduced-motion: reduce) {
+    .kt-winter-scene *, .kt-winter-scene *::before, .kt-winter-scene *::after { animation: none }
+    .kt-winter-scene i, .kt-winter input.kt-winter-stop, .kt-winter-stop + label { display: none }
+}
+@container (max-width: 760px) {
+    .kt-winter-scene { width: 190%; height: 79.7cqw; mask-image: linear-gradient(black 76%, transparent 100%) }
+    .kt-winter-copy { margin: 0; padding: 76cqw 1% 8cqw; gap: 3.5cqw }
+    .kt-winter-year { font-size: 3.8cqw }
+    .kt-winter h2 { font-size: 10.6cqw }
+    .kt-winter h2 small { margin-bottom: 1.6cqw }
+    .kt-winter-copy p { font-size: 4.35cqw }
+    .kt-winter-sign { font-size: 4.25cqw }
+    .kt-winter input.kt-winter-stop, .kt-winter-stop + label { top: 8px; right: 8px; bottom: auto }
+}
