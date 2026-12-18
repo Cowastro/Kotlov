@@ -76,8 +76,48 @@ class SyncMaitekGroupRetailTest extends TestCase
         $this->assertNull($product->fresh()->retail_supplier_id);
     }
 
+    public function test_heating_elements_follow_maitek_one_to_one_and_new_ones_are_created_hidden(): void
+    {
+        $category = Category::query()->create(['name' => 'ТЭНы', 'slug' => 'elektricheskie-teny-dlya-otopleniya', 'is_active' => true]);
+        $brand = Brand::query()->create(['name' => 'СТЭН', 'slug' => 'sten', 'is_active' => true]);
+        $product = Product::query()->create([
+            'category_id' => $category->id, 'brand_id' => $brand->id,
+            'name' => 'ТЭНБ - 3 - 1 1/2" - Ч с колпаком', 'slug' => 'tenb-3', 'sku' => 'TENB-3',
+            'price' => 95, 'is_active' => true, 'is_archived' => false, 'in_stock' => true,
+            'availability_status' => Product::AVAILABILITY_IN_STOCK,
+        ]);
+        $maitek = Supplier::query()->create(['code' => 'maitek-group', 'name' => 'Майтек Групп', 'is_active' => true]);
+        $thermokraft = Supplier::query()->create(['code' => 'thermokraft', 'name' => 'Термокрафт', 'is_active' => true]);
+        SupplierProduct::query()->create([
+            'supplier_id' => $thermokraft->id, 'product_id' => $product->id, 'supplier_article' => 'TK-TENB-3',
+            'price_byn' => 75, 'in_stock' => true, 'stock_status' => 'in_stock',
+        ]);
+        SupplierProduct::query()->create([
+            'supplier_id' => $maitek->id, 'product_id' => $product->id, 'supplier_article' => 'tenb-3-1-12-c-s-kolpakom',
+            'supplier_article_normalized' => 'tenb-3-1-12-c-s-kolpakom', 'price_byn' => 90, 'in_stock' => true, 'stock_status' => 'in_stock',
+        ]);
+
+        $this->csv = implode("\n", [
+            'Модель/ Характеристика,,"ОПТ с НДС, *","РРЦ с НДС, *","ОПТ с НДС, BYN","РРЦ с НДС,BYN","Кол-во, шт","Гарантия, мес",Бренд,Страна,Краткое описание',
+            ',"ТЭНБ - 3 - 1 1/2"" - Ч с колпаком",,,90.00,110,4,12,СТЭН,Россия,',
+            ',"ТЭНБ - 18 - 1 1/2"" - Ч с колпаком",,,150.00,190,2,12,СТЭН,Россия,',
+        ]);
+        $this->runSync(['--create-new-teny' => true]);
+
+        $product->refresh();
+        $this->assertSame(110.0, (float) $product->price, 'Heating element price = Maitek RRP although Thermokraft buys cheaper.');
+        $this->assertSame($maitek->id, (int) $product->retail_supplier_id);
+        $this->assertSame(4, (int) DB::table('supplier_products')->where('supplier_id', $maitek->id)->where('product_id', $product->id)->value('stock_quantity'));
+
+        $new = Product::query()->where('name', 'like', '%ТЭНБ - 18%')->first();
+        $this->assertNotNull($new, 'A new heating element of the price gets a card.');
+        $this->assertFalse((bool) $new->is_active, 'Hidden until a photo is added.');
+        $this->assertSame(190.0, (float) $new->price);
+    }
+
     /** A new command per run, as every scheduled run is a fresh process. */
-    private function runSync(): void
+    /** @param array<string, mixed> $options */
+    private function runSync(array $options = []): void
     {
         $command = new class($this->csv) extends SyncMaitekGroupCommand
         {
@@ -94,7 +134,7 @@ class SyncMaitekGroupRetailTest extends TestCase
         $command->setLaravel($this->app);
         $this->app->make(Kernel::class)->registerCommand($command);
 
-        $this->artisan('supplier:sync-maitek-group', ['--apply' => true, '--sync-retail-prices' => true, '--gid' => ['1']])
+        $this->artisan('supplier:sync-maitek-group', ['--apply' => true, '--sync-retail-prices' => true, '--gid' => ['1']] + $options)
             ->assertSuccessful();
     }
 }

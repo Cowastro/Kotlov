@@ -20,6 +20,7 @@ class SyncMaitekGroupCommand extends Command
         {--all-brands : Read every brand of the price (review of brands not synced yet)}
         {--available-only : Keep only rows with positive stock}
         {--create-new : Create products that do not match existing catalog items}
+        {--create-new-teny : Create hidden cards (until a photo is added) for new heating elements of the price}
         {--enrich-created : Parse source_url after product creation}
         {--sync-retail-prices : Update products.price from retail BYN}
         {--candidate-report= : Write create_candidate review CSV to a path}
@@ -35,6 +36,11 @@ class SyncMaitekGroupCommand extends Command
     private const DEFAULT_SHEET_URL = 'https://docs.google.com/spreadsheets/d/1Cucw7U8f2Qs6U7kcWZvrdwZitXgP17j5W0TcujUFiN8/edit?pli=1&gid=1879571452#gid=1879571452';
 
     private const DEFAULT_BRANDS = ['СТЭН', 'КАРАКАН', 'GREOLIT', 'FERROLI', 'HOTEX', 'SKAT', 'Сангай', 'INNOWARM'];
+
+    /** The «ТЭНы» tab: its prices and stock are kept one to one with Maitek (the owner's rule). */
+    private const TENY_GID = '1999481119';
+
+    private const TENY_NAME_PATTERN = '/(^|[^а-яё])(тэн|тнбр|тэнб|анод|термостат стержнев)/iu';
 
     /** Brands whose missing models are not created from this price (their category cannot be told from the row). */
     private const NO_CREATE_BRANDS = ['ferroli'];
@@ -1110,8 +1116,13 @@ class SyncMaitekGroupCommand extends Command
             try {
                 $productId = (int) ($row['matched_product_id'] ?? 0);
                 $created = false;
-                if ($productId <= 0 && $createNew && $row['action'] === 'create_candidate' && ! in_array($this->brandKey($row['brand']), self::NO_CREATE_BRANDS, true)) {
+                $createTen = (bool) $this->option('create-new-teny') && $this->isTen($row);
+                if ($productId <= 0 && ($createNew || $createTen) && $row['action'] === 'create_candidate' && ! in_array($this->brandKey($row['brand']), self::NO_CREATE_BRANDS, true)) {
                     $productId = $this->createProduct($row, $now);
+                    if ($createTen && ! $createNew) {
+                        // A card without a photo stays hidden (product card standard) until a manager adds one.
+                        DB::table('products')->where('id', $productId)->update(['is_active' => false]);
+                    }
                     $row['matched_product_id'] = $productId;
                     $row['match_confidence'] = 'created_from_price';
                     $stats['created']++;
@@ -1126,7 +1137,7 @@ class SyncMaitekGroupCommand extends Command
                 // The owner's rule: where Maitek is the supplier (the only one or the cheapest), its RRP is the
                 // storefront price and the other syncs leave products.price alone; where another supplier buys
                 // cheaper, that supplier keeps the retail.
-                $this->syncRetail($row, $productId, $supplierId, $now, $stats, $created || ! $this->isResold($row, $productId));
+                $this->syncRetail($row, $productId, $supplierId, $now, $stats, $created || $this->isTen($row) || ! $this->isResold($row, $productId));
 
                 // Maitek is a regular supplier: its price, quantity and stock are kept for every card of its price,
                 // also when another supplier carries the card cheaper (the cheaper one still wins the purchase).
@@ -1382,6 +1393,12 @@ class SyncMaitekGroupCommand extends Command
         if ((int) $card->retail_supplier_id !== $supplierId || isset($update['price'])) {
             DB::table('products')->where('id', $productId)->update($update + ['updated_at' => $now]);
         }
+    }
+
+    /** Heating elements of the «ТЭНы» tab: their storefront price is always Maitek's RRP. */
+    private function isTen(array $row): bool
+    {
+        return (string) ($row['gid'] ?? '') === self::TENY_GID || preg_match(self::TENY_NAME_PATTERN, (string) $row['name']) === 1;
     }
 
     /** Maitek is a reseller of a card when another supplier carries it at a lower (or equal) cost. */
