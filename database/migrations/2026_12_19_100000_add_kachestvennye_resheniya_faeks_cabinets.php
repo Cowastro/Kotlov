@@ -19,7 +19,9 @@ return new class extends Migration
 
     public function up(): void
     {
-        if (! Schema::hasTable('suppliers') || ! Schema::hasTable('crm_counterparties')) {
+        // Other tests count counterparties and contacts: a test database gets this data only when a test asks for it.
+        if (! Schema::hasTable('suppliers') || ! Schema::hasTable('crm_counterparties')
+            || (app()->runningUnitTests() && ! config('testing.faeks_supplier_migration'))) {
             return;
         }
         $now = now();

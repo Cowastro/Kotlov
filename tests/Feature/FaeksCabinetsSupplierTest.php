@@ -16,11 +16,7 @@ class FaeksCabinetsSupplierTest extends TestCase
 
     public function test_supplier_contact_and_fourteen_in_stock_cabinets_with_vat_purchase_and_recommended_retail(): void
     {
-        // The test database ran the migration already: start from production's state (counterparty from mail, no UNP).
-        DB::table('suppliers')->where('code', 'kachestvennye-resheniya')->delete();
-        DB::table('crm_contact_points')->delete();
-        DB::table('crm_contacts')->delete();
-        DB::table('crm_counterparties')->delete();
+        config(['testing.faeks_supplier_migration' => true]);
         Category::query()->create(['name' => 'Коллекторные шкафы', 'slug' => 'kollektornye-shkafy', 'is_active' => true]);
         $counterparty = DB::table('crm_counterparties')->insertGetId([
             'type' => 'organization', 'classification' => 'unclassified', 'status' => 'lead', 'name' => 'ООО "Качественные решения"',
