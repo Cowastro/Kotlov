@@ -45,7 +45,7 @@ class EcokaminWarehouseStockImporter
                 if ($row['reason'] !== null) {
                     continue;
                 }
-                $item = $payload['items'][$row['index']];
+                $item = $row['combined_item'] ?? $payload['items'][$row['index']];
                 $values = ['warehouse_name' => $payload['warehouse_name'] ?? 'Склад Москва',
                     'external_article' => $row['article'], 'source_product_name' => $row['name'],
                     'available_quantity' => $row['available'], 'delivery_days' => $payload['delivery_days'] ?? 7,
@@ -77,10 +77,41 @@ class EcokaminWarehouseStockImporter
         });
     }
 
+    /** Only the two approved NEW variants share a stock card with their predecessor. */
+    private function combineBavariaRows(array $rows, array $items): array
+    {
+        foreach (['PK007', 'PK145'] as $article) {
+            $pair = collect($rows)->filter(fn ($row) => in_array($row['article'], [$article, $article.'N'], true));
+            if ($pair->count() !== 2 || $pair->pluck('article')->unique()->count() !== 2
+                || $pair->pluck('product_id')->unique()->count() !== 1
+                || $pair->contains(fn ($row) => $row['by'] !== 'article' || ! $row['unit_matches'] || $row['available'] === null)) {
+                continue;
+            }
+
+            $base = $pair->search(fn ($row) => $row['article'] === $article);
+            $new = $pair->search(fn ($row) => $row['article'] === $article.'N');
+            $item = $items[$base];
+            $item['components'] = [$items[$base], $items[$new]];
+            $item['available'] = $rows[$base]['available'] = $pair->sum('available');
+            foreach (['total', 'reserved', 'shipping'] as $field) {
+                $values = array_column($item['components'], $field);
+                unset($item[$field]);
+                if (count($values) === 2 && is_numeric($values[0]) && is_numeric($values[1]) && min($values) >= 0) {
+                    $item[$field] = array_sum($values);
+                }
+            }
+            $rows[$base]['combined_item'] = $item;
+            $rows[$base]['candidates'] = $pair->pluck('candidates')->flatten()->unique()->values()->all();
+            unset($rows[$new]);
+        }
+
+        return $rows;
+    }
+
     public function plan(array $payload, bool $partial = false): array
     {
         $payload['strict_articles'] = $partial || ($payload['strict_articles'] ?? false);
-        $rows = $this->preview($payload);
+        $rows = $this->combineBavariaRows($this->preview($payload), $payload['items'] ?? []);
         $duplicates = collect($rows)->filter(fn ($r) => $r['product_id'] !== null)->groupBy('product_id')->filter(fn ($r) => $r->count() > 1)->keys()->all();
         foreach ($rows as $i => &$row) {
             $row['index'] = $i;
@@ -104,7 +135,7 @@ class EcokaminWarehouseStockImporter
                 && ! in_array($this->key($stock->source_product_name), $sourceNames));
         $wouldZero = $zero->where('available_quantity', '>', 0)->count();
 
-        return ['rows' => $rows, 'eligible' => $valid->count(), 'skipped' => count($rows) - $valid->count(),
+        return ['rows' => array_values($rows), 'eligible' => $valid->count(), 'skipped' => count($rows) - $valid->count(),
             'duplicate_targets' => count($duplicates), 'zero_product_ids' => $zero->pluck('product_id')->all(),
             'would_zero_if_complete' => $wouldZero, 'will_zero' => $partial ? 0 : $wouldZero];
     }
