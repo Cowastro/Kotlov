@@ -48,7 +48,7 @@ class EvropochtaOrderShipmentTest extends TestCase
             ->assertActionEnabled('createEvropochtaShipment')
             ->mountAction('createEvropochtaShipment')
             ->assertActionMounted('createEvropochtaShipment')
-            ->assertActionDataSet(['receiver_phone_number' => '+375 (29) 123-45-67', 'receiver_name' => null, 'receiver_surname' => null])
+            ->assertActionDataSet(['receiver_phone_number' => '+375 (29) 123-45-67', 'receiver_name' => 'Иван', 'receiver_surname' => 'Петров'])
             ->unmountAction();
 
         $this->assertSame($before, $order->fresh()->getRawOriginal());

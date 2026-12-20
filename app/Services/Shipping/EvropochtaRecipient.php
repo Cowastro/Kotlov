@@ -30,9 +30,31 @@ class EvropochtaRecipient
 
     public static function defaults(Order $order): array
     {
-        return ($order->evropochta_quote['recipient'] ?? []) + [
-            'receiver_name' => preg_match('/^\S+$/u', trim((string) $order->customer_name)) ? trim($order->customer_name) : null,
-            'receiver_surname' => null, 'receiver_patronymic_name' => null,
+        $saved = $order->evropochta_quote['recipient'] ?? [];
+        // Never mix the buyer's name with a different recipient.
+        $parts = $saved ? [] : preg_split('/\s+/u', (string) $order->customer_name, -1, PREG_SPLIT_NO_EMPTY);
+        if (count($parts) > 3 || preg_grep("/^[\p{L}’'-]+$/u", $parts, PREG_GREP_INVERT)) {
+            $parts = [];
+        }
+
+        $name = $parts[0] ?? null;
+        $surname = $parts[1] ?? null;
+        $patronymic = null;
+        if (isset($parts[2])) {
+            $ending = '/(?:ович|евич|ич|овна|евна|ична|инична)$/iu';
+            if (preg_match($ending, $parts[2])) {
+                [$surname, $name, $patronymic] = $parts;
+            } elseif (preg_match($ending, $parts[1])) {
+                [$name, $patronymic, $surname] = $parts;
+            } else {
+                $name = $surname = null;
+            }
+        }
+
+        return $saved + [
+            'receiver_name' => $name,
+            'receiver_surname' => $surname,
+            'receiver_patronymic_name' => $patronymic,
             'receiver_phone_number' => $order->customer_phone,
         ];
     }

@@ -816,6 +816,26 @@ class OneCOrderExportTest extends TestCase
         $this->assertSame(1, OneCAgentTask::query()->where('type', 'doc_status')->count());
     }
 
+    public function test_same_goods_and_sum_for_another_buyer_do_not_replace_create_order_action(): void
+    {
+        $order = $this->order();
+        $this->syncReferences([
+            ['Ref_Key' => 'aaaa0000-0000-0000-0000-000000000830', 'Number' => 'МПУТ-000830', 'Date' => now()->format('Y-m-d\TH:i:s'),
+                'Партнер_Key' => self::RETAIL, 'СуммаДокумента' => 49.98, 'Posted' => false, 'DeletionMark' => false,
+                'ДополнительнаяИнформацияПоДоставке' => 'Телефон: +375 33 999-88-77',
+                'Товары' => [['Номенклатура_Key' => self::ITEM, 'Количество' => 2, 'СуммаСНДС' => 49.98]]],
+        ]);
+
+        $matcher = app(OneCOrderMatcher::class);
+        $this->assertCount(1, $matcher->candidates($order));
+        $this->assertNull($matcher->found($order));
+        $this->assertNull($order->fresh()->onec_match_number);
+        app(OneCOrderProfiles::class)->fromTemplate(app(OneCReferences::class)->templates()[0], 'Розница', OneCOrderProfile::RETAIL);
+        $this->actingAs($this->admin);
+        Livewire::test(ViewOrder::class, ['record' => $order->getRouteKey()])
+            ->assertActionHidden('onecLink')->assertActionVisible('onecOrder');
+    }
+
     public function test_linking_with_a_closed_1c_order_completes_the_deal(): void
     {
         $order = $this->order();
