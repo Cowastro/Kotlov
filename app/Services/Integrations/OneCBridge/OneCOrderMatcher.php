@@ -16,7 +16,7 @@ use Illuminate\Support\Facades\DB;
  */
 class OneCOrderMatcher
 {
-    /** From this score the order is shown as «найден в 1С» (e.g. phone and sum, or sum and the same items). */
+    /** Minimum score for a suggestion with identifying evidence. */
     public const FOUND = 55;
 
     /** Site order statuses that are not looked for in 1C any more. */
@@ -50,6 +50,7 @@ class OneCOrderMatcher
         $company = $taxId !== '' ? $this->export->counterpartyByTaxId($taxId)?->ref_key : null;
         $clientNumber = OneCOrderExport::clientNumber($order);
 
+        $number = mb_strtolower(trim((string) $order->number));
         $found = [];
         $rows = OneCReference::query()->where('kind', 'order')->where('deletion_mark', false)
             ->whereBetween('code', [$created->copy()->subDays(3)->format('Y-m-d\TH:i:s'), $created->copy()->addDays(21)->format('Y-m-d\TH:i:s')])
@@ -61,14 +62,18 @@ class OneCOrderMatcher
             $d = $ref->data ?? [];
             $score = 0;
             $reasons = [];
-            if (($d['client_number'] ?? null) === $clientNumber || str_contains((string) ($d['text'] ?? ''), 'kotlov.by №'.mb_strtolower((string) $order->number))) {
+            $byNumber = ($d['client_number'] ?? null) === $clientNumber
+                || ($number !== '' && preg_match('/kotlov\.by №'.preg_quote($number, '/').'(?![\pL\pN-])/u', (string) ($d['text'] ?? '')));
+            if ($byNumber) {
                 $score += 100;
                 $reasons[] = 'номер заказа сайта';
             }
-            if (strlen($phone) === 9 && str_contains(str_replace(' ', '', (string) ($d['digits'] ?? '')), $phone)) {
+            $byPhone = strlen($phone) === 9 && str_contains(str_replace(' ', '', (string) ($d['digits'] ?? '')), $phone);
+            if ($byPhone) {
                 $score += 45;
                 $reasons[] = 'телефон';
             }
+            $identityScore = $score;
             $sum = round((float) ($d['sum'] ?? 0), 2);
             if ($sum > 0 && (abs($sum - $total) < 0.02 || abs($sum - $goods) < 0.02)) {
                 $score += 30;
@@ -82,13 +87,19 @@ class OneCOrderMatcher
                     $reasons[] = 'товары '.$same.' из '.$keys->count();
                 }
             }
-            if ($company && ($d['counterparty'] ?? null) === $company) {
+            $hasOrderEvidence = $score > $identityScore;
+            $byCompany = $company && ($d['counterparty'] ?? null) === $company;
+            if ($byCompany) {
                 $score += 40;
                 $reasons[] = 'компания по УНП';
             }
             if (mb_strlen($surname) >= 3 && str_contains((string) ($d['text'] ?? ''), $surname)) {
                 $score += 10;
                 $reasons[] = 'фамилия';
+            }
+            // A common product and price can belong to many buyers. Keep weak matches for manual search only.
+            if (! $byNumber && ! (($byPhone || $byCompany) && $hasOrderEvidence)) {
+                $score = min($score, self::FOUND - 1);
             }
             if ($score >= 30) {
                 $found[] = ['ref' => $ref, 'score' => $score, 'reasons' => $reasons, 'label' => $this->label($ref).' — совпадает: '.implode(', ', $reasons)];
