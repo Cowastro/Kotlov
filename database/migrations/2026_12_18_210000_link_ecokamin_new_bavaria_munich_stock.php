@@ -51,10 +51,9 @@ return new class extends Migration
                 return;
             }
 
-            $payload['available_only'] = true;
             $payload['items'] = array_values(array_filter($payload['items'], fn ($row) =>
                 in_array($row['article'], ['PK007', 'PK007N', 'PK145', 'PK145N', 'PK177'], true)));
-            $importer->importPayload($payload, partial: true);
+            $importer->backfillAvailable($payload);
         }
     }
 

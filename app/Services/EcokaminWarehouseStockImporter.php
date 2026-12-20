@@ -3,6 +3,7 @@
 namespace App\Services;
 
 use App\Models\Brand;
+use App\Models\IntegrationSource;
 use App\Models\Product;
 use App\Models\ProductWarehouseStock;
 use App\Models\Supplier;
@@ -16,13 +17,27 @@ class EcokaminWarehouseStockImporter
     /** Partial mode upserts only proven rows; skipped rows retain all values and dates. */
     public function importPayload(array $payload, bool $partial = false): array
     {
+        return $this->applyStock($payload, $partial, true);
+    }
+
+    /** A catalogue migration can run before the first publication of the Moscow B2B feed. */
+    public function backfillAvailable(array $payload): array
+    {
+        $payload['available_only'] = true;
+        $published = IntegrationSource::where('code', EcokaminB2bOfferPublisher::SOURCE_CODE)->exists();
+
+        return $this->applyStock($payload, true, $published);
+    }
+
+    private function applyStock(array $payload, bool $partial, bool $publish): array
+    {
         $supplierId = EcokaminChannel::supplierId();
         $supplier = $supplierId ? Supplier::query()->find($supplierId) : null;
         if (! $supplier || ! $supplier->is_active) {
             throw new \RuntimeException('Не найден действующий поставщик СанБизнесГруп.');
         }
 
-        return DB::transaction(function () use ($payload, $partial, $supplier): array {
+        return DB::transaction(function () use ($payload, $partial, $supplier, $publish): array {
             Supplier::whereKey($supplier->id)->lockForUpdate()->firstOrFail();
             // Recompute under the same supplier lock as mail/profile imports.
             $plan = $this->plan($payload, $partial);
@@ -65,7 +80,7 @@ class EcokaminWarehouseStockImporter
                     ->update((($payload['available_only'] ?? false) ? [] : ['total_quantity' => 0, 'reserved_quantity' => 0, 'shipping_quantity' => 0]) + ['available_quantity' => 0,
                         'as_of_date' => $payload['as_of_date'] ?? null, 'source_file' => $payload['source_file'] ?? null, 'last_synced_at' => now(), 'updated_at' => now()]);
             }
-            if (($partial || ($payload['available_only'] ?? false)) && $ids !== []) {
+            if ($publish && ($partial || ($payload['available_only'] ?? false)) && $ids !== []) {
                 app(EcokaminB2bOfferPublisher::class)->syncStockOnly(array_merge($ids, $partial ? [] : $plan['zero_product_ids']));
             } elseif (! $partial) {
                 app(EcokaminB2bOfferPublisher::class)->sync();
