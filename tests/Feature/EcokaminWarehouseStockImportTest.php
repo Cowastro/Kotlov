@@ -15,6 +15,53 @@ class EcokaminWarehouseStockImportTest extends TestCase
 {
     use RefreshDatabase;
 
+    public function test_december_link_migration_preserves_reserves_and_can_run_twice(): void
+    {
+        $category = Category::create(['name' => 'Камины', 'slug' => 'kaminy']);
+        $brand = Brand::create(['name' => 'ЭкоКамин', 'slug' => 'ecokamin']);
+        Supplier::updateOrCreate(['code' => 'sanbusinessgroup'], ['name' => 'СБГ', 'is_active' => true]);
+        $card = Product::create(['category_id' => $category->id, 'brand_id' => $brand->id,
+            'name' => 'Бавария', 'slug' => 'pech-kamin-ecokamin-bavariya-uglovaya',
+            'sku' => 'PK145', 'unit' => 'шт', 'price' => 100, 'is_active' => true]);
+        app(EcokaminWarehouseStockImporter::class)->importPayload([
+            'as_of_date' => '2026-12-18',
+            'items' => [['article' => 'PK145', 'available' => 36, 'reserved' => 1]],
+        ]);
+        $migration = require database_path('migrations/2026_12_18_210000_link_ecokamin_new_bavaria_munich_stock.php');
+        $migration->up();
+        $migration->up();
+        $stock = ProductWarehouseStock::where('product_id', $card->id)->sole();
+        $this->assertEquals(37, $stock->available_quantity);
+        $this->assertEquals(1, $stock->reserved_quantity);
+        $stock->update(['as_of_date' => '2026-12-25', 'available_quantity' => 42]);
+        $migration->up();
+        $this->assertEquals(42, $stock->fresh()->available_quantity);
+    }
+
+    public function test_bavaria_pairs_are_counted_once_and_unrelated_duplicates_remain_blocked(): void
+    {
+        $category = Category::create(['name' => 'Камины', 'slug' => 'kaminy']);
+        $brand = Brand::create(['name' => 'ЭкоКамин', 'slug' => 'ecokamin']);
+        Supplier::updateOrCreate(['code' => 'sanbusinessgroup'], ['name' => 'СБГ', 'is_active' => true]);
+        $importer = app(EcokaminWarehouseStockImporter::class);
+        $payload = ['as_of_date' => '2026-12-18', 'items' => []];
+        foreach (['PK007' => 6, 'PK145' => 36] as $article => $qty) {
+            $card = Product::create(['category_id' => $category->id, 'brand_id' => $brand->id,
+                'name' => $article, 'slug' => strtolower($article), 'sku' => $article, 'price' => 100, 'is_active' => true]);
+            $importer->link($article.'N', $card);
+            $payload['items'][] = ['article' => $article.'N', 'available' => 1];
+            $payload['items'][] = ['article' => $article, 'available' => $qty];
+        }
+        $this->assertSame(2, $importer->importPayload($payload)['matched']);
+        $this->assertEquals([7, 37], ProductWarehouseStock::orderBy('external_article')->pluck('available_quantity')->all());
+        $bad = $payload;
+        $bad['items'][0]['available'] = null;
+        $this->assertSame(1, $importer->plan($bad)['duplicate_targets']);
+        $payload['items'][] = $payload['items'][1];
+        $this->expectException(\RuntimeException::class);
+        $importer->importPayload($payload);
+    }
+
     public function test_import_matches_only_ecokamin_products_and_uses_available_quantity(): void
     {
         $category = Category::create(['name' => 'Камины', 'slug' => 'kaminy']);

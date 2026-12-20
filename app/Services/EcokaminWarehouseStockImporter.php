@@ -3,6 +3,7 @@
 namespace App\Services;
 
 use App\Models\Brand;
+use App\Models\IntegrationSource;
 use App\Models\Product;
 use App\Models\ProductWarehouseStock;
 use App\Models\Supplier;
@@ -16,13 +17,27 @@ class EcokaminWarehouseStockImporter
     /** Partial mode upserts only proven rows; skipped rows retain all values and dates. */
     public function importPayload(array $payload, bool $partial = false): array
     {
+        return $this->applyStock($payload, $partial, true);
+    }
+
+    /** A catalogue migration can run before the first publication of the Moscow B2B feed. */
+    public function backfillAvailable(array $payload): array
+    {
+        $payload['available_only'] = true;
+        $published = IntegrationSource::where('code', EcokaminB2bOfferPublisher::SOURCE_CODE)->exists();
+
+        return $this->applyStock($payload, true, $published);
+    }
+
+    private function applyStock(array $payload, bool $partial, bool $publish): array
+    {
         $supplierId = EcokaminChannel::supplierId();
         $supplier = $supplierId ? Supplier::query()->find($supplierId) : null;
         if (! $supplier || ! $supplier->is_active) {
             throw new \RuntimeException('Не найден действующий поставщик СанБизнесГруп.');
         }
 
-        return DB::transaction(function () use ($payload, $partial, $supplier): array {
+        return DB::transaction(function () use ($payload, $partial, $supplier, $publish): array {
             Supplier::whereKey($supplier->id)->lockForUpdate()->firstOrFail();
             // Recompute under the same supplier lock as mail/profile imports.
             $plan = $this->plan($payload, $partial);
@@ -45,7 +60,7 @@ class EcokaminWarehouseStockImporter
                 if ($row['reason'] !== null) {
                     continue;
                 }
-                $item = $payload['items'][$row['index']];
+                $item = $row['combined_item'] ?? $payload['items'][$row['index']];
                 $values = ['warehouse_name' => $payload['warehouse_name'] ?? 'Склад Москва',
                     'external_article' => $row['article'], 'source_product_name' => $row['name'],
                     'available_quantity' => $row['available'], 'delivery_days' => $payload['delivery_days'] ?? 7,
@@ -65,7 +80,7 @@ class EcokaminWarehouseStockImporter
                     ->update((($payload['available_only'] ?? false) ? [] : ['total_quantity' => 0, 'reserved_quantity' => 0, 'shipping_quantity' => 0]) + ['available_quantity' => 0,
                         'as_of_date' => $payload['as_of_date'] ?? null, 'source_file' => $payload['source_file'] ?? null, 'last_synced_at' => now(), 'updated_at' => now()]);
             }
-            if (($partial || ($payload['available_only'] ?? false)) && $ids !== []) {
+            if ($publish && ($partial || ($payload['available_only'] ?? false)) && $ids !== []) {
                 app(EcokaminB2bOfferPublisher::class)->syncStockOnly(array_merge($ids, $partial ? [] : $plan['zero_product_ids']));
             } elseif (! $partial) {
                 app(EcokaminB2bOfferPublisher::class)->sync();
@@ -77,10 +92,41 @@ class EcokaminWarehouseStockImporter
         });
     }
 
+    /** Only the two approved NEW variants share a stock card with their predecessor. */
+    private function combineBavariaRows(array $rows, array $items): array
+    {
+        foreach (['PK007', 'PK145'] as $article) {
+            $pair = collect($rows)->filter(fn ($row) => in_array($row['article'], [$article, $article.'N'], true));
+            if ($pair->count() !== 2 || $pair->pluck('article')->unique()->count() !== 2
+                || $pair->pluck('product_id')->unique()->count() !== 1
+                || $pair->contains(fn ($row) => $row['by'] !== 'article' || ! $row['unit_matches'] || $row['available'] === null)) {
+                continue;
+            }
+
+            $base = $pair->search(fn ($row) => $row['article'] === $article);
+            $new = $pair->search(fn ($row) => $row['article'] === $article.'N');
+            $item = $items[$base];
+            $item['components'] = [$items[$base], $items[$new]];
+            $item['available'] = $rows[$base]['available'] = $pair->sum('available');
+            foreach (['total', 'reserved', 'shipping'] as $field) {
+                $values = array_column($item['components'], $field);
+                unset($item[$field]);
+                if (count($values) === 2 && is_numeric($values[0]) && is_numeric($values[1]) && min($values) >= 0) {
+                    $item[$field] = array_sum($values);
+                }
+            }
+            $rows[$base]['combined_item'] = $item;
+            $rows[$base]['candidates'] = $pair->pluck('candidates')->flatten()->unique()->values()->all();
+            unset($rows[$new]);
+        }
+
+        return $rows;
+    }
+
     public function plan(array $payload, bool $partial = false): array
     {
         $payload['strict_articles'] = $partial || ($payload['strict_articles'] ?? false);
-        $rows = $this->preview($payload);
+        $rows = $this->combineBavariaRows($this->preview($payload), $payload['items'] ?? []);
         $duplicates = collect($rows)->filter(fn ($r) => $r['product_id'] !== null)->groupBy('product_id')->filter(fn ($r) => $r->count() > 1)->keys()->all();
         foreach ($rows as $i => &$row) {
             $row['index'] = $i;
@@ -104,7 +150,7 @@ class EcokaminWarehouseStockImporter
                 && ! in_array($this->key($stock->source_product_name), $sourceNames));
         $wouldZero = $zero->where('available_quantity', '>', 0)->count();
 
-        return ['rows' => $rows, 'eligible' => $valid->count(), 'skipped' => count($rows) - $valid->count(),
+        return ['rows' => array_values($rows), 'eligible' => $valid->count(), 'skipped' => count($rows) - $valid->count(),
             'duplicate_targets' => count($duplicates), 'zero_product_ids' => $zero->pluck('product_id')->all(),
             'would_zero_if_complete' => $wouldZero, 'will_zero' => $partial ? 0 : $wouldZero];
     }

@@ -22,6 +22,11 @@ return new class extends Migration
             return;
         }
 
+        DB::transaction(fn () => $this->applyLinks());
+    }
+
+    private function applyLinks(): void
+    {
         $importer = app(EcokaminWarehouseStockImporter::class);
         $card = fn (string $slug) => Product::query()->where('slug', $slug)->whereNull('merged_into_product_id')->first();
 
@@ -38,7 +43,17 @@ return new class extends Migration
 
         $path = database_path('data/ecokamin_moscow_stock_2026-12-18.json');
         if (is_file($path)) {
-            $importer->importJson($path);
+            // The previous migration already imported the warehouse. Never replay it over newer stock.
+            $payload = json_decode(file_get_contents($path), true, 512, JSON_THROW_ON_ERROR);
+            $latest = DB::table('product_warehouse_stocks')->where('supplier_id', EcokaminChannel::supplierId())
+                ->where('warehouse_code', $payload['warehouse_code'])->max('as_of_date');
+            if ($latest && substr($latest, 0, 10) > $payload['as_of_date']) {
+                return;
+            }
+
+            $payload['items'] = array_values(array_filter($payload['items'], fn ($row) =>
+                in_array($row['article'], ['PK007', 'PK007N', 'PK145', 'PK145N', 'PK177'], true)));
+            $importer->backfillAvailable($payload);
         }
     }
 
