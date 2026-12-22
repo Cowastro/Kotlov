@@ -38,7 +38,7 @@ class CommercialContractGenerator
             $docxPath = $directory.'/Договор-'.$contract->number.'.docx';
             $pdfPath = $directory.'/Договор-'.$contract->number.'.pdf';
             $docx = $this->renderDocx($data);
-            $pdf = $this->renderPdf($data);
+            $pdf = $this->renderPdf($data, withFacsimile: true);
 
             Storage::disk('local')->put($docxPath, $docx);
             Storage::disk('local')->put($pdfPath, $pdf);
@@ -96,8 +96,9 @@ class CommercialContractGenerator
     }
 
     /** @param array<string, mixed> $data */
-    public function renderPdf(array $data): string
+    public function renderPdf(array $data, bool $withFacsimile = false): string
     {
+        $data['sellerMark'] = $withFacsimile ? $this->sellerMark($data['contract']) : null;
         $options = new Options;
         $options->set('defaultFont', 'DejaVu Sans');
         $options->set('isRemoteEnabled', false);
@@ -109,6 +110,31 @@ class CommercialContractGenerator
         $dompdf->render();
 
         return $dompdf->output();
+    }
+
+    private function sellerMark(CommercialContract $contract): ?string
+    {
+        $seller = $contract->seller_snapshot;
+        if ($contract->template_mode !== 'standard' || $contract->status !== 'generated'
+            || ($seller['unp'] ?? '') !== '191355768'
+            || ($seller['director'] ?? '') !== 'Д.В. Синкевич'
+            || ($seller['representative'] ?? '') !== 'Заместитель директора Д.В. Синкевич'
+            || ($seller['authority_basis'] ?? '') !== 'Доверенность № 1СД от 05.01.2026'
+            || $contract->contract_date->toDateString() < '2026-01-05') {
+            return null;
+        }
+
+        $disk = Storage::disk('local');
+        $path = 'contract-marks/sbg-1sd-2026.png';
+        if (! $disk->exists($path)) {
+            return null;
+        }
+        $png = $disk->get($path);
+        if (! $png || ! str_starts_with($png, "\x89PNG\r\n\x1a\n") || ! @getimagesizefromstring($png)) {
+            throw new RuntimeException('Повреждено факсимиле поставщика.');
+        }
+
+        return 'data:image/png;base64,'.base64_encode($png);
     }
 
     /** @param array<string, mixed> $data */
