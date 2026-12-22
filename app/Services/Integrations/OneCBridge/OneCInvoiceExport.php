@@ -263,9 +263,16 @@ final class OneCInvoiceExport
         $form['delivery'] = $delivery;
         $form['status'] = 'КОбеспечению';
         $payment = trim((string) $document->payment_terms);
-        $form['info'] = $pickup ? trim("Самовывоз\n".$payment) : trim($document->payment_terms."\n".$document->delivery_terms);
+        $key = $form['h']['Договор_Key'] ?? null;
+        $due = app(\App\Services\CommercialContracts\InvoicePaymentDeadline::class)
+            ->resolve($document, $key ? ($contracts[$key] ?? '') : null);
+        if ($due) {
+            $method = str_contains($payment, 'по безналичному расчёту') ? ' по безналичному расчёту' : '';
+            $payment = '100% предоплата'.$method.' до '.$due->format('d.m.Y').' включительно.';
+        }
+        $form['info'] = $pickup ? trim("Самовывоз\n".$payment) : trim($payment."\n".$document->delivery_terms);
         $form['comment'] = 'Счёт сайта '.$document->number.'; '.($document->client_legal_name ?: $document->client_company ?: $document->client_name);
-        if ($pickup && $payment !== '') {
+        if (($pickup || $due) && $payment !== '') {
             $form['comment'] .= "\nОплата: ".$payment;
         }
         $form['author_key'] = app(OneCOrderAuthor::class)->key($actor);
@@ -339,13 +346,21 @@ final class OneCInvoiceExport
             }
         }
         unset($row);
+        if ($due && count($body['ЭтапыГрафикаОплаты'] ?? []) !== 1) {
+            throw new DomainException('Для предоплаты по договору нужен один этап оплаты в профиле 1С.');
+        }
         foreach ($body['ЭтапыГрафикаОплаты'] ?? [] as $i => $stage) {
             // Only override the single template stage for explicit full prepayment.
-            if ($pickup && isset($stage['ВариантОплаты'])
-                && preg_match('/^100\s*%\s*предоплата(?: по безналичному расчёту)?\.?$/iu', $payment)) {
+            if ($due || ($pickup && isset($stage['ВариантОплаты'])
+                && preg_match('/^100\s*%\s*предоплата(?: по безналичному расчёту)?\.?$/iu', $payment))) {
                 $body['ЭтапыГрафикаОплаты'][$i]['ВариантОплаты'] = 'ПредоплатаДоОтгрузки';
                 $body['ЭтапыГрафикаОплаты'][$i]['ВариантОтсчета'] = 'ОтДатыЗаказа';
-                $body['ЭтапыГрафикаОплаты'][$i]['Сдвиг'] = 0;
+                $orderDay = \Carbon\CarbonImmutable::parse(substr($body['Date'], 0, 10), $due?->timezone);
+                $body['ЭтапыГрафикаОплаты'][$i]['Сдвиг'] = $due ? (int) $orderDay->diffInDays($due, false) : 0;
+                if ($due) {
+                    $body['ЭтапыГрафикаОплаты'][$i]['ДатаПлатежа'] = $due->format('Y-m-d\T00:00:00');
+                    $body['ЭтапыГрафикаОплаты'][$i]['ПроцентПлатежа'] = 100;
+                }
             }
             $body['ЭтапыГрафикаОплаты'][$i]['СуммаПлатежа'] = (float) $document->total;
             $body['ЭтапыГрафикаОплаты'][$i]['СуммаНДС'] = (float) $document->vat_total;
