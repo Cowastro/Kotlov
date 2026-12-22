@@ -25,7 +25,7 @@ use RuntimeException;
 class SyncTeplouchetCommand extends Command
 {
     protected $signature = 'supplier:sync-teplouchet
-        {file=resources/data/suppliers/teplouchet-dab-2026-10-12.json : XLS or normalized JSON snapshot}
+        {file=resources/data/suppliers/teplouchet-2026-12-22.json : XLS or normalized JSON snapshot}
         {--apply : Save supplier offers, links, purchase prices and availability}
         {--dry-run : Preview only}
         {--match-existing : Link only unique exact DAB identities}
@@ -34,7 +34,10 @@ class SyncTeplouchetCommand extends Command
         {--export-snapshot= : Normalize the XLS into a deployable JSON snapshot}
         {--report= : Write the complete classification CSV}';
 
-    protected $description = 'ТЕПЛОУЧЁТ: DAB purchase/RRP, stock snapshot and Grundfos/Wilo analogs.';
+    protected $description = 'ТЕПЛОУЧЁТ: DAB purchase/RRP, stock snapshot and Grundfos/Wilo analogs; Wilo, IMP and Shimge offers.';
+
+    /** Two cards of one pump on our side: the offer goes to this one. */
+    private const PREFERRED_CARDS = ['2165529' => 'cirkuliacionnyi-nasos-wilo-top-s-507-em-pn610'];
 
     public function handle(TeplouchetPriceList $parser): int
     {
@@ -60,15 +63,17 @@ class SyncTeplouchetCommand extends Command
             $supplier = Supplier::where('code', 'teplouchet')->first();
             $classified = $this->classify($payload['rows'], $parser, $supplier);
             $references = $this->classify($payload['references'] ?? [], $parser, $supplier);
+            $brandRows = $this->classifyBrandRows($payload['brand_rows'] ?? [], $parser, $supplier);
             $this->metrics($payload, $classified, $references);
+            $this->brandMetrics($brandRows);
             $this->writeReport($classified);
 
             if (! $this->option('apply') || $this->option('dry-run')) {
                 return self::SUCCESS;
             }
 
-            $stats = DB::transaction(function () use ($classified, $references, $payload, $parser, &$supplier): array {
-                [$supplier, $source, $sync] = $this->ensureSupplier($payload['supplier']);
+            $stats = DB::transaction(function () use ($classified, $references, $brandRows, $payload, $parser, &$supplier): array {
+                [$supplier, $source, $sync] = $this->ensureSupplier($payload['supplier'], $payload['source_date']);
                 $stats = ['offers' => 0, 'linked' => 0, 'unlinked' => 0, 'created_products' => 0, 'creation_skipped' => 0, 'duplicate_rows_skipped' => 0, 'retail_updated' => 0, 'retail_review' => 0, 'analog_specs_updated' => 0, 'analog_product_links' => 0, 'analog_product_ambiguous' => 0, 'analog_product_unmatched' => 0, 'reference_rows' => count($references), 'reference_matched' => 0];
                 $touched = [];
                 $offerArticles = collect($classified)->pluck('article_key')->flip();
@@ -171,6 +176,8 @@ class SyncTeplouchetCommand extends Command
                     $product->save();
                     $touched[] = $product->id;
                 }
+
+                $touched = array_merge($touched, $this->saveBrandRows($brandRows, $supplier, $sync, $stockObservedAt, $stats));
 
                 app(SupplierProductAvailabilityService::class)->refreshMany(array_values(array_unique($touched)));
                 $source->forceFill(['last_run_at' => now()])->save();
@@ -293,6 +300,187 @@ class SyncTeplouchetCommand extends Command
         unset($row);
 
         return $rows;
+    }
+
+    /**
+     * Wilo, IMP Pumps, Shimge…: a row is linked to the only shown card of the brand with its article (ours, or the
+     * article another supplier uses for that card) or its model. Two cards: the one without a supplier, else nobody.
+     *
+     * @param  array<int,array<string,mixed>>  $rows
+     * @return array<int,array<string,mixed>>
+     */
+    private function classifyBrandRows(array $rows, TeplouchetPriceList $parser, ?Supplier $supplier): array
+    {
+        if ($rows === []) {
+            return [];
+        }
+        $byBrand = [];
+        foreach (array_unique(array_column($rows, 'brand')) as $brand) {
+            $title = TeplouchetPriceList::LINKED_BRANDS[$brand] ?? mb_strtolower($brand);
+            $byBrand[$brand] = Product::query()->active()->notArchived()
+                ->whereHas('brand', fn ($query) => $query->whereRaw('LOWER(name) LIKE ?', [$title.'%']))
+                ->get(['id', 'brand_id', 'name', 'slug', 'sku']);
+        }
+        $cards = collect($byBrand)->flatten(1)->keyBy('id');
+        $otherLinks = SupplierProduct::query()->whereIn('product_id', $cards->keys())
+            ->when($supplier, fn ($query) => $query->where('supplier_id', '!=', $supplier->id))
+            ->whereHas('supplier', fn ($query) => $query->where('is_active', true))
+            ->get(['product_id', 'supplier_article']);
+        $supplied = $otherLinks->pluck('product_id')->flip();
+        $byArticle = $otherLinks->groupBy(fn ($link) => trim((string) $link->supplier_article));
+        $existing = $supplier?->supplierProducts()->whereNotNull('product_id')->get(['product_id', 'supplier_article_normalized'])
+            ->keyBy('supplier_article_normalized') ?? collect();
+        $taken = [];
+
+        foreach ($rows as &$row) {
+            $row['article_key'] = $row['article'] !== '' ? $row['article'] : mb_substr($row['brand'].'-'.mb_strtoupper($row['model_key']), 0, 190);
+            $row['product_id'] = null;
+            if ($row['conflict']) {
+                $row['match_reason'] = 'two_prices_in_file';
+
+                continue;
+            }
+            $reason = 'unmatched';
+            $ids = [];
+            if ($link = $existing->get($row['article_key'])) {
+                [$ids, $reason] = [[(int) $link->product_id], 'existing_supplier_link'];
+            } else {
+                $products = $byBrand[$row['brand']];
+                $productIds = $products->modelKeys();
+                if ($row['article'] !== '') {
+                    $ids = ($byArticle->get($row['article']) ?? collect())->pluck('product_id')->map(fn ($id) => (int) $id)->intersect($productIds)->unique()->values()->all();
+                    $reason = 'exact_supplier_article';
+                }
+                if ($ids === []) {
+                    $ids = $products->filter(fn (Product $product): bool => ($row['article'] !== ''
+                        && ($product->sku === $row['article'] || preg_match('/(?<!\d)'.$row['article'].'(?!\d)/', $product->name)))
+                        || $parser->brandModelKey($product->name, $row['brand']) === $row['model_key'])->pluck('id')->all();
+                    $reason = 'exact_brand_model';
+                }
+                if (count($ids) > 1) {
+                    $preferred = $cards->first(fn (Product $product): bool => $product->slug === (self::PREFERRED_CARDS[$row['article']] ?? '') && in_array($product->id, $ids, true));
+                    $free = array_values(array_filter($ids, fn (int $id): bool => ! $supplied->has($id)));
+                    $ids = $preferred ? [$preferred->id] : (count($free) === 1 ? $free : $ids);
+                }
+            }
+            if (count($ids) !== 1) {
+                $row['match_reason'] = $ids === [] ? 'unmatched' : 'ambiguous_'.$reason;
+                $row['candidates'] = $cards->only($ids)->pluck('slug')->all();
+
+                continue;
+            }
+            if (isset($taken[$ids[0]])) {
+                $row['match_reason'] = 'card_already_linked';
+
+                continue;
+            }
+            $taken[$ids[0]] = true;
+            $row['product_id'] = $ids[0];
+            $row['match_reason'] = $reason;
+            // Another supplier keeps the retail price of its cards: here only the purchase price and the stock are added.
+            $row['sole_supplier'] = ! $supplied->has($ids[0]);
+        }
+        unset($row);
+
+        return $rows;
+    }
+
+    /** @param array<int,array<string,mixed>> $rows */
+    private function brandMetrics(array $rows): void
+    {
+        $this->line('metric.teplouchet.brand_rows='.count($rows));
+        $this->line('metric.teplouchet.brand_matched='.collect($rows)->whereNotNull('product_id')->count());
+        collect($rows)->countBy('match_reason')->sortKeys()
+            ->each(fn ($count, $reason) => $this->line("metric.teplouchet.brand_{$reason}={$count}"));
+        $products = Product::query()->whereIn('id', collect($rows)->pluck('product_id')->filter())->get()->keyBy('id');
+        foreach ($rows as $row) {
+            if ($row['product_id'] && $product = $products->get($row['product_id'])) {
+                $this->line(sprintf('audit.teplouchet.link=%s:%s:%.2f:%.2f:%.2f:%s', $product->slug, $row['match_reason'], $row['wholesale'], $product->price, (float) $row['retail'], $this->retailDecision($product, $row)));
+            } elseif (! empty($row['candidates'])) {
+                $this->line('audit.teplouchet.ambiguous='.implode(',', $row['candidates']));
+            }
+        }
+    }
+
+    /**
+     * set — the РРЦ becomes our price; review — it differs by more than 30%, a person decides; other — the price belongs
+     * to another supplier or to a promotion. A price below the purchase price is a loss, so it is always corrected.
+     */
+    private function retailDecision(Product $product, array $row): string
+    {
+        $price = (float) $product->price;
+        if (! $row['retail'] || $row['retail'] <= $row['wholesale'] || abs($price - $row['retail']) <= 0.005) {
+            return 'same';
+        }
+        if (! ($row['sole_supplier'] ?? false) || $product->hasActiveSaleCampaign() || (int) $product->retail_supplier_id > 0) {
+            return 'other';
+        }
+
+        return $price < $row['wholesale'] || abs($row['retail'] - $price) / $price <= 0.30 ? 'set' : 'review';
+    }
+
+    /**
+     * @param  array<int,array<string,mixed>>  $rows
+     * @param  array<string,int>  $stats
+     * @return array<int,int> cards whose availability must be recalculated
+     */
+    private function saveBrandRows(array $rows, Supplier $supplier, SupplierSync $sync, CarbonImmutable $stockObservedAt, array &$stats): array
+    {
+        $stats += ['brand_offers' => 0, 'brand_linked' => 0, 'brand_retail_updated' => 0, 'brand_retail_review' => 0, 'brand_left_file' => 0];
+        $touched = [];
+        foreach ($rows as $row) {
+            if ($row['conflict']) {
+                continue;
+            }
+            $product = $row['product_id'] ? Product::find($row['product_id']) : null;
+            SupplierProduct::updateOrCreate(['supplier_id' => $supplier->id, 'supplier_article_normalized' => $row['article_key']], [
+                'supplier_sync_id' => $sync->id,
+                'product_id' => $product?->id,
+                'product_sku' => $product?->sku,
+                'supplier_article' => $row['article_key'],
+                'supplier_article_compact' => $row['article_key'],
+                'supplier_name' => $row['name'],
+                'source_url' => 'https://teplouchet.by/',
+                'price' => $row['wholesale'], 'price_byn' => $row['wholesale'], 'currency' => 'BYN', 'currency_rate' => 1,
+                'in_stock' => true, 'stock_quantity' => null, 'stock_status' => SupplierProduct::STOCK_STATUS_ALWAYS_AVAILABLE,
+                'stock_text' => 'В наличии: склад Минск', 'warehouse_name' => 'ТЕПЛОУЧЁТ · Минск', 'delivery_days' => 0,
+                'match_status' => $product ? 'matched' : 'unmatched',
+                'match_confidence' => $product ? $row['match_reason'] : null,
+                'raw' => $row + ['brand_row' => true],
+                'last_synced_at' => now(), 'last_stock_synced_at' => $stockObservedAt,
+            ]);
+            $stats['brand_offers']++;
+            if (! $product) {
+                continue;
+            }
+            $stats['brand_linked']++;
+            $touched[] = $product->id;
+            if ($product->brand_id) {
+                $supplier->brands()->syncWithoutDetaching([$product->brand_id]);
+            }
+            $decision = $this->retailDecision($product, $row);
+            if ($decision === 'set' && $this->option('sync-retail-prices')) {
+                $product->update(['price' => $row['retail']]);
+                $stats['brand_retail_updated']++;
+            } elseif ($decision === 'review') {
+                $stats['brand_retail_review']++;
+            }
+        }
+
+        // A pump that left the price list is no longer in the Minsk warehouse. DAB rows are not ours to touch here.
+        if ($rows !== []) {
+            $gone = SupplierProduct::query()->where('supplier_id', $supplier->id)->where('raw->brand_row', true)
+                ->whereNotIn('supplier_article_normalized', array_column($rows, 'article_key'))->get();
+            foreach ($gone as $offer) {
+                $offer->update(['in_stock' => false, 'stock_status' => SupplierProduct::STOCK_STATUS_MISSING_FROM_FEED, 'stock_text' => SupplierProduct::STOCK_TEXT_MISSING_FROM_FILE]);
+                $stats['brand_left_file']++;
+                if ($offer->product_id) {
+                    $touched[] = (int) $offer->product_id;
+                }
+            }
+        }
+
+        return $touched;
     }
 
     /** @return array<int,string> */
@@ -463,7 +651,7 @@ class SyncTeplouchetCommand extends Command
         return (int) $category->id;
     }
 
-    private function ensureSupplier(array $details): array
+    private function ensureSupplier(array $details, string $sourceDate): array
     {
         $company = CrmCounterparty::query()
             ->whereHas('contactPoints', fn ($query) => $query->where('type', 'email')->where('normalized_value', $details['email']))
@@ -485,15 +673,17 @@ class SyncTeplouchetCommand extends Command
             'name' => $details['name'], 'currency' => 'BYN', 'currency_rate' => 1, 'is_active' => true,
             'contact' => implode('; ', [$details['phone'], $details['email'], $details['website'], $details['address']]),
             'communication_channels' => ['phone' => $details['phone'], 'viber' => $details['phone'], 'email' => $details['email'], 'website' => $details['website']],
-            'notes' => 'Крупный поставщик насосов DAB. Прайс содержит опт, РРЦ, склад и аналоги Grundfos/Wilo.',
+            'notes' => 'Крупный поставщик насосов DAB, Wilo, IMP Pumps, Shimge, Grandfar. Прайс содержит опт, РРЦ, склад и аналоги Grundfos/Wilo.',
         ]);
-        $source = SupplierSource::updateOrCreate([
-            'supplier_id' => $supplier->id, 'name' => 'Прайс-склад ТЕПЛОУЧЁТ от 12.10.2026',
-        ], [
-            'type' => 'excel', 'config' => ['source_date' => TeplouchetPriceList::SOURCE_DATE, 'website' => $details['website'], 'pricing' => 'ОПТ и РРЦ с НДС'],
+        $sourceName = 'Прайс-склад ТЕПЛОУЧЁТ от '.CarbonImmutable::parse($sourceDate)->format('d.m.Y');
+        $source = SupplierSource::query()->where('supplier_id', $supplier->id)->where('name', 'like', 'Прайс-склад ТЕПЛОУЧЁТ%')->orderBy('id')->first()
+            ?? new SupplierSource(['supplier_id' => $supplier->id]);
+        $source->fill([
+            'name' => $sourceName,
+            'type' => 'excel', 'config' => ['source_date' => $sourceDate, 'website' => $details['website'], 'pricing' => 'ОПТ и РРЦ с НДС'],
             'column_mappings' => ['article' => 'B', 'name' => 'C', 'analogs' => 'D', 'purchase' => 'E', 'retail' => 'F'],
             'schedule_cron' => 'По новому файлу поставщика', 'is_active' => true,
-        ]);
+        ])->save();
         $sync = SupplierSync::updateOrCreate(['key' => 'teplouchet_dab_price'], [
             'supplier_id' => $supplier->id, 'name' => 'ТЕПЛОУЧЁТ', 'code' => 'teplouchet',
             'title' => 'ТЕПЛОУЧЁТ: DAB — цены, склад и аналоги',

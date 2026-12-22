@@ -8,7 +8,12 @@ use RuntimeException;
 
 class TeplouchetPriceList
 {
-    public const SOURCE_DATE = '2026-10-12';
+    /** Brands of the «склад Минск» sheet that we link besides DAB: the name in the file => the brand in our catalogue. */
+    public const LINKED_BRANDS = [
+        'IMP PUMPS' => 'imp pumps', 'WILO' => 'wilo', 'SHIMGE' => 'shimge', 'GRANDFAR' => 'grandfar', 'GRUNDFOS' => 'grundfos',
+        'SHINHOO' => 'shinhoo', 'GARDANA' => 'gardana', 'UNIPUMP' => 'unipump', 'SPERONI' => 'speroni', 'ALARKO' => 'alarko',
+        'WASSERMANN' => 'wassermann', 'SPINOX' => 'spinox', 'JETEX' => 'jetex', 'IBO' => 'ibo', 'SDS' => 'sds', 'PUNPMAN' => 'pumpman',
+    ];
 
     /** @return array{source_date:string, supplier:array<string,string>, rows:array<int,array<string,mixed>>, references:array<int,array<string,mixed>>} */
     public function load(string $path): array
@@ -20,6 +25,7 @@ class TeplouchetPriceList
         if (strtolower(pathinfo($path, PATHINFO_EXTENSION)) === 'json') {
             $payload = json_decode((string) file_get_contents($path), true, 512, JSON_THROW_ON_ERROR);
             $payload['rows'] = array_map(fn (array $row): array => $this->normalizeAvailability($row), $payload['rows'] ?? []);
+            $payload['brand_rows'] ??= [];
             $this->validate($payload);
 
             return $payload;
@@ -115,7 +121,7 @@ class TeplouchetPriceList
         }
 
         $payload = [
-            'source_date' => self::SOURCE_DATE,
+            'source_date' => $this->sourceDate($this->cell($main, 'A', 1)),
             'supplier' => [
                 'name' => 'ООО «ТЕПЛОУЧЁТ»',
                 'address' => 'г. Минск, ул. Серова, 22а',
@@ -124,11 +130,101 @@ class TeplouchetPriceList
                 'website' => 'https://teplouchet.by/',
             ],
             'rows' => $rows,
+            'brand_rows' => $this->brandRows($main),
             'references' => $references,
         ];
         $this->validate($payload);
 
         return $payload;
+    }
+
+    /** «22.12.2026г.» in the first cell of the sheet. */
+    private function sourceDate(string $cell): string
+    {
+        if (! preg_match('/(\d{2})\.(\d{2})\.(20\d{2})/', $cell, $m) || ! checkdate((int) $m[2], (int) $m[1], (int) $m[3])) {
+            throw new RuntimeException('В прайсе ТЕПЛОУЧЁТ не найдена дата.');
+        }
+
+        return "{$m[3]}-{$m[2]}-{$m[1]}";
+    }
+
+    /**
+     * The priced rows of the other brands (Wilo, IMP Pumps, Shimge…). «По запросу» rows have no price and used pumps
+     * («Б/У») are not our goods. A set with adapters keeps its words in the key, so it never becomes the bare pump.
+     *
+     * @return array<int,array<string,mixed>>
+     */
+    private function brandRows($main): array
+    {
+        $rows = [];
+        $current = '';
+        for ($row = 3; $row <= $main->getHighestRow(); $row++) {
+            $label = $this->cell($main, 'A', $row);
+            $name = $this->cell($main, 'C', $row);
+            $note = $this->cell($main, 'D', $row);
+            $brand = $this->linkedBrand($name) ?: ($this->linkedBrand($label) ?: ($label === '' ? $current : ''));
+            if ($label !== '' && $name !== '') {
+                $current = $brand;
+            }
+            $wholesale = $this->number($main->getCell("E{$row}")->getCalculatedValue());
+            $retail = $this->number($main->getCell("F{$row}")->getCalculatedValue());
+            if ($brand === '' || $name === '' || $wholesale <= 0 || preg_match('/Б\/У|под заказ/ui', $note)) {
+                continue;
+            }
+            $key = $this->brandModelKey($name, $brand);
+            if (mb_strlen($key) < 4 || ! preg_match('/\d/', $key)) {
+                continue;
+            }
+            $article = '';
+            if (! preg_match('/в комплекте/ui', $name)) {
+                $article = preg_match('/^\d{7,9}$/', $this->cell($main, 'B', $row)) ? $this->cell($main, 'B', $row)
+                    : (preg_match('/(?<!\d)(\d{7}|\d{9})(?!\d)/', $name, $m) ? $m[1] : '');
+            }
+            $id = $brand.'|'.$key;
+            if (isset($rows[$id])) {
+                // The same pump twice: one price is one offer, two prices need a person.
+                $rows[$id]['conflict'] = $rows[$id]['conflict'] || abs($rows[$id]['wholesale'] - round($wholesale, 2)) > 0.005;
+
+                continue;
+            }
+            $rows[$id] = [
+                'brand' => $brand, 'article' => $article, 'model_key' => $key, 'name' => $name,
+                'wholesale' => round($wholesale, 2), 'retail' => $retail > $wholesale ? round($retail, 2) : null,
+                'note' => $note ?: null, 'source_row' => $row, 'conflict' => false,
+            ];
+        }
+
+        return array_values($rows);
+    }
+
+    private function linkedBrand(string $value): string
+    {
+        foreach (array_keys(self::LINKED_BRANDS) as $brand) {
+            if (preg_match('/(?<![\p{L}\p{N}])'.str_replace(' ', '\s*', $brand).'/ui', $value)) {
+                return $brand;
+            }
+        }
+
+        return '';
+    }
+
+    /** What is left of a pump name without the words, numbers and countries that do not tell one model from another. */
+    public function brandModelKey(string $name, string $brand): string
+    {
+        $value = mb_strtolower($name);
+        $value = preg_replace('/\(\s*с гайками\s*\)/u', ' с гайками ', $value);
+        $value = preg_replace('/\([^)]*\)/u', ' ', (string) $value);
+        $value = preg_replace('/страна\s+(?:происх|ввоза).*$/u', ' ', (string) $value);
+        $value = preg_replace('/(?:№|\bno|\bарт(?:икул)?\.?)\s*\d+/u', ' ', (string) $value);
+        $value = preg_replace('/(?<!\d)(?:\d{7}|\d{9})(?!\d)/', ' ', (string) $value);
+        // PN 6/10 is the ordinary version; PN 16 is another pump and stays in the key.
+        $value = preg_replace('/\b(?:pn|py|ру|рn)\s*6(?:\s*\/\s*10)?(?!\d)/u', ' ', (string) $value);
+        $value = preg_replace('/(?<![\p{L}\p{N}])(?:циркуляционный|циркуляц|цирк|энергоэффективный|сдвоенный|дренажный|фекальный|насос|для отопления|словения|китай|германия|франция|россия|кнр|нж|2 speeds|row|rus|pumps?|native|'
+            .preg_quote(str_replace(' pumps', '', mb_strtolower($brand)), '/').')(?![\p{L}\p{N}])/u', ' ', (string) $value);
+        // Cyrillic letters typed instead of the Latin ones: «ЕM», «Т».
+        $value = strtr((string) $value, ['а' => 'a', 'в' => 'b', 'е' => 'e', 'к' => 'k', 'м' => 'm', 'о' => 'o', 'р' => 'p', 'с' => 'c', 'т' => 't', 'х' => 'x']);
+
+        return (string) preg_replace('/[^\p{L}\p{N}]+/u', '', $value);
     }
 
     public function article(?string $value): string
@@ -258,7 +354,7 @@ class TeplouchetPriceList
 
     private function validate(array $payload): void
     {
-        if (($payload['source_date'] ?? null) !== self::SOURCE_DATE || count($payload['rows'] ?? []) < 150) {
+        if (! preg_match('/^20\d{2}-\d{2}-\d{2}$/', (string) ($payload['source_date'] ?? '')) || count($payload['rows'] ?? []) < 150) {
             throw new RuntimeException('Прайс ТЕПЛОУЧЁТ не прошёл контроль полноты или даты.');
         }
         foreach ($payload['rows'] as $row) {
