@@ -225,6 +225,18 @@ class ProductLabelController extends Controller
         }
     }
 
+    public function registerBarcode(ProductLabelDocument $document, Request $r)
+    {
+        $v = $r->validate(['key' => 'required|uuid', 'ean' => 'required|string|regex:/^[0-9]{13}$/D', 'fingerprint' => 'required|string|size:64', 'reviewed' => 'accepted']);
+        try {
+            $task = app(\App\Services\Integrations\OneCBridge\UnitBarcodeHandler::class)->register($document, $v['key'], $v['ean'], $v['fingerprint']);
+
+            return redirect(ProductLabels::getUrl(['document' => $document->id, 'task' => $task->id]));
+        } catch (DomainException $e) {
+            return back()->withErrors(['labels' => $e->getMessage()]);
+        }
+    }
+
     public function refreshDocument(ProductLabelDocument $document, Request $r)
     {
         try {

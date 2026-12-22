@@ -1188,6 +1188,7 @@ Route::middleware(['auth', 'throttle:30,1'])->prefix('admin/product-label-operat
     Route::post('/field-map', [$c, 'fieldMap'])->name('product-labels.field-map');
     Route::post('/complete/{document}', [$c, 'completeLine'])->name('product-labels.complete');
     Route::post('/update/{document}', [$c, 'updateItem'])->name('product-labels.update');
+    Route::post('/barcode/{document}', [$c, 'registerBarcode'])->name('product-labels.register-barcode');
     Route::post('/refresh/{document}', [$c, 'refreshDocument'])->name('product-labels.refresh');
     Route::post('/reverify/{batch}', [$c, 'reverify'])->name('product-labels.reverify');
     Route::post('/upload', [$c, 'upload'])->name('product-labels.upload');

@@ -1,4 +1,4 @@
-﻿# KOTLOV agent for the 1C server (PowerShell 2.0, curl.exe next to it). Version 26: unposted purchase drafts; legacy OData label readback; explicit manufacturer CAS in native nomenclature; retained validation diagnostics.
+﻿# KOTLOV agent for the 1C server (PowerShell 2.0, curl.exe next to it). Version 27: exact unit EAN13 registration; unposted purchase drafts; legacy OData label readback; explicit manufacturer CAS in native nomenclature; retained validation diagnostics.
 # Takes tasks from kotlov.by one at a time, does them in 1C through the local OData publication and reports back.
 # Task kinds: price_batch — an UNPOSTED «Установка цен номенклатуры»; onec_order — an UNPOSTED «Заказ клиента»;
 # onec_item — a new «Номенклатура» (only when 1C has no item with that article); onec_supplier_order — an UNPOSTED «Заказ поставщику»;
@@ -8,7 +8,7 @@
 param([switch]$Check, [string]$NativeProbe, [switch]$Listen)
 
 $ErrorActionPreference = 'Stop'
-$AgentVersion = '26'
+$AgentVersion = '27'
 $Root = Split-Path -Parent $MyInvocation.MyCommand.Path
 $Curl = Join-Path $Root 'curl\bin\curl.exe'
 $ConfigPath = Join-Path $Root 'agent.config'
@@ -589,6 +589,44 @@ function Read-SupplyJson([string]$url, [string]$headFile = '') {
     return (New-SupplyJson).DeserializeObject((Read-Answer $Out))
 }
 
+function Get-UnitBarcodeState([string]$url, [string]$key, [string]$ean) {
+    $response = Read-SupplyJson $url
+    if ($null -eq $response -or $response['value'] -isnot [Array] -or $response['odata.nextLink'] -or $response['@odata.nextLink']) { throw 'Incomplete barcode response' }
+    $rows = $response['value']
+    if ($rows.Length -eq 0) { return 'empty' }
+    $zero = [Guid]::Empty.ToString()
+    if ($rows.Length -ne 1 -or $rows[0]['Штрихкод'] -cne $ean -or $rows[0]['Номенклатура_Key'] -ne $key -or
+        $rows[0]['Характеристика_Key'] -ne $zero -or $rows[0]['Упаковка_Key'] -ne $zero) { throw 'Конфликт штрихкода, товара или упаковки. Сверьте регистр 1С.' }
+    return 'exact'
+}
+
+function Do-UnitBarcode([string]$id, [string[]]$lines) {
+    if ($lines.Length -ne 3 -or $lines[0] -cne ('task|'+$id+'|onec_unit_barcode') -or $lines[2] -cne 'end') { throw 'Invalid barcode envelope' }
+    $v = $lines[1].Split('|')
+    if ($v.Length -ne 5 -or $v[0] -cne 'ean13' -or $v[1] -notmatch '^[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}$' -or
+        $v[1] -eq [Guid]::Empty.ToString() -or $v[2] -notmatch '^[0-9]{13}$' -or $v[2] -eq '0000000000000') { throw 'Invalid barcode data' }
+    $key=$v[1]; $ean=$v[2]; $sum=0
+    for ($i=0;$i -lt 13;$i++) { $sum += [int]$ean.Substring($i,1) * (1+2*($i%2)) }
+    if ($sum%10 -ne 0) { throw 'Invalid EAN checksum' }
+    $article=$Utf8.GetString([Convert]::FromBase64String($v[3]))
+    $item=Read-SupplyJson ($OData+[Uri]::EscapeDataString('Catalog_Номенклатура')+"(guid'$key')?"+'$format=json')
+    if (!$article -or !$v[4] -or $item['Ref_Key'] -ne $key -or $item['Артикул'] -cne $article -or $item['DataVersion'] -cne $v[4] -or
+        $item['DeletionMark'] -ne $false -or $item['IsFolder'] -ne $false -or $item['ИспользоватьУпаковки'] -ne $false -or
+        $item['ИспользованиеХарактеристик'] -ne 'НеИспользовать') { throw 'Карточка изменилась или использует варианты/упаковки' }
+    $register=$OData+[Uri]::EscapeDataString('InformationRegister_ШтрихкодыНоменклатуры')
+    $filter="Штрихкод eq '$ean' or Номенклатура_Key eq guid'$key'"
+    $url=$register+'?$format=json&$top=2&$filter='+[Uri]::EscapeDataString($filter)
+    if ((Get-UnitBarcodeState $url $key $ean) -eq 'empty') {
+        $zero=[Guid]::Empty.ToString()
+        $row=@{'Штрихкод'=$ean;'Номенклатура_Key'=$key;'Характеристика_Key'=$zero;'Упаковка_Key'=$zero}
+        [IO.File]::WriteAllText($Body,(New-SupplyJson).Serialize($row),$Utf8)
+        $status=Invoke-Curl ($register+'?$format=json') 'POST' @('Content-Type: application/json; charset=utf-8','Accept: application/json') $ODataUser $Body @() $Out
+        if (@('200','201','204') -notcontains $status) { throw ('Не удалось зарегистрировать штрихкод, HTTP '+$status) }
+        if ((Get-UnitBarcodeState $url $key $ean) -ne 'exact') { throw 'Нет подтверждения записи штрихкода' }
+    }
+    return @(('item_key='+$key),('barcode='+$ean))
+}
+
 function Read-SupplyBalances($doc) {
     $groups = @{}
     foreach ($r in $doc['Товары']) {
@@ -979,6 +1017,7 @@ for ($round = 0; $Listen -or $round -lt 20; $round++) {
             'onec_order_supply' { $data = Do-OrderSupply $id $lines }
             'onec_item' { $data = Do-Create $lines 'Catalog_Номенклатура' }
             'onec_label_card_repair' { $data = Do-LabelCardRepair $id $lines }
+            'onec_unit_barcode' { $data = Do-UnitBarcode $id $lines }
             'onec_label_item_update' { $data = Do-LabelItemUpdate $id $lines }
             'onec_item_requisites' { $data = Do-LabelItemUpdate $id $lines }
             'purchase_draft' { $data = Do-Create $lines 'Document_ПриобретениеТоваровУслуг' }

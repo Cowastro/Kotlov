@@ -86,6 +86,7 @@ class OneCAgentTasks
                 $this->giveUpStale();
                 $task = OneCAgentTask::query()
                     ->when($types !== null, fn ($q) => $q->whereIn('type', $types))
+                    ->when(($agentVersion ?? 0) < 27, fn ($q) => $q->where('type', '!=', UnitBarcodeHandler::TYPE))
                     ->when(($agentVersion ?? 0) < 26, fn ($q) => $q->where('type', '!=', PurchaseDraftHandler::TYPE))
                     ->when(($agentVersion ?? 0) < LabelCardRepairTaskHandler::MIN_VERSION, fn ($q) => $q->where('type', '!=', LabelCardRepairTaskHandler::TYPE))
                     ->when(($agentVersion ?? 0) < ItemRequisitesTaskHandler::MIN_VERSION, fn ($q) => $q->where('type', '!=', ItemRequisitesTaskHandler::TYPE))
@@ -128,7 +129,7 @@ class OneCAgentTasks
             try {
                 $summary = $this->handler($task->type)->finished($task, ['ok' => $ok, 'error' => $error, 'data' => $data]);
             } catch (DomainException $exception) {
-                if (! data_get($task->payload, 'create_group') && $task->type !== OrderSupplyTaskHandler::TYPE && $task->type !== LabelItemUpdateTaskHandler::TYPE && $task->type !== ItemRequisitesTaskHandler::TYPE && $task->type !== LabelCardRepairTaskHandler::TYPE && ! data_get($task->payload, 'label_sync') && ! data_get($task->payload, 'item_requisites')) {
+                if (! data_get($task->payload, 'create_group') && $task->type !== UnitBarcodeHandler::TYPE && $task->type !== OrderSupplyTaskHandler::TYPE && $task->type !== LabelItemUpdateTaskHandler::TYPE && $task->type !== ItemRequisitesTaskHandler::TYPE && $task->type !== LabelCardRepairTaskHandler::TYPE && ! data_get($task->payload, 'label_sync') && ! data_get($task->payload, 'item_requisites')) {
                     throw $exception;
                 }
                 $ok = false;

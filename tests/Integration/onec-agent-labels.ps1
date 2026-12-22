@@ -6,6 +6,34 @@ $ast=[Management.Automation.Language.Parser]::ParseFile((Join-Path $repo 'public
 if($errors.Count){throw ($errors|Out-String)}
 foreach($f in $ast.FindAll({param($n) $n -is [Management.Automation.Language.FunctionDefinitionAst]},$false)){Invoke-Expression $f.Extent.Text}
 $Utf8=New-Object Text.UTF8Encoding($false);$OData='http://one-c-fixture.invalid/odata/';$ODataUser='fixture-only';$Out=Join-Path $env:TEMP ('labels-out-'+[guid]::NewGuid()+'.json');$Body=Join-Path $env:TEMP ('labels-body-'+[guid]::NewGuid()+'.json')
+# A single new unit, an idempotent retry, conflicting ownership and a lost readback.
+& {
+    $fixture='bbbbbbbb-0000-0000-0000-000000000001'
+    $barcode='4680205053825'
+    $wire=@('task|12|onec_unit_barcode',('ean13|'+$fixture+'|'+$barcode+'|VFM=|aQ=='),'end')
+    $state=@{posts=0;rows=@();lose=$false}
+    function Read-SupplyJson($url) {
+        if ($url.Contains('Catalog_')) { return @{'Ref_Key'=$fixture;'Артикул'='TS';DataVersion='aQ==';DeletionMark=$false;IsFolder=$false;'ИспользоватьУпаковки'=$false;'ИспользованиеХарактеристик'='НеИспользовать'} }
+        if (![Uri]::UnescapeDataString($url).Contains("Штрихкод eq '$barcode' or Номенклатура_Key eq guid'$fixture'")) {throw 'filter'}
+        return @{value=$state.rows}
+    }
+    function Invoke-Curl($url,$method) {
+        if ($method -ne 'POST') { throw 'Unexpected write' }
+        $state.posts++
+        if (!$state.lose) { $state.rows=@((New-SupplyJson).DeserializeObject([IO.File]::ReadAllText($Body))) }
+        return '201'
+    }
+    $answer=Do-UnitBarcode 12 $wire
+    if ($answer -notcontains ('barcode='+$barcode)) {throw 'Missing EAN'}
+    $null=Do-UnitBarcode 12 $wire
+    $state.rows[0]['Номенклатура_Key']=[Guid]::Empty.ToString()
+    try { $null=Do-UnitBarcode 12 $wire; throw 'accepted conflict' } catch { if ($_ -notmatch 'Конфликт') { throw } }
+    $state.rows=@()
+    try { $null=Do-UnitBarcode 12 ($wire -replace '53825','53826'); throw 'accepted checksum' } catch { if ($_ -notmatch 'checksum') { throw } }
+    if ($state.posts -ne 1) {throw 'Duplicate POST'}
+    $state.lose=$true
+    try { $null=Do-UnitBarcode 12 $wire; throw 'accepted lost readback' } catch { if ($_ -notmatch 'Нет подтверждения') { throw } }
+}
 # Exercise the real path validator with no network or production settings.
 & {
     $Root=$env:TEMP
