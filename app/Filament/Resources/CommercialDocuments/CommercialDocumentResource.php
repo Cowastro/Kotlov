@@ -777,6 +777,16 @@ class CommercialDocumentResource extends Resource
         return $schema
             ->columns(['default' => 1, 'xl' => 12])
             ->components([
+                ViewEntry::make('document_chain')
+                    ->hiddenLabel()
+                    ->columnSpanFull()
+                    ->visible(fn (CommercialDocument $record): bool => $record->type === 'invoice'
+                        || ($record->type === 'quote' && $record->derivedDocuments()->where('type', 'invoice')->exists()))
+                    ->view('filament.commercial-documents.document-chain', fn (CommercialDocument $record): array => [
+                        'quote' => $record->type === 'quote' ? $record : $record->sourceDocument()->where('type', 'quote')->first(),
+                        'invoices' => $record->type === 'invoice' ? collect([$record]) : $record->derivedDocuments()
+                            ->where('type', 'invoice')->latest('id')->get()->filter(fn ($invoice) => static::canView($invoice)),
+                    ]),
                 Section::make('Готовность к отправке')
                     ->icon('heroicon-o-shield-check')
                     ->columnSpanFull()
