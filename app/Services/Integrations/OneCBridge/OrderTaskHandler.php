@@ -25,6 +25,15 @@ class OrderTaskHandler implements OneCAgentTaskHandler
 
     public function lines(OneCAgentTask $task): array
     {
+        if ($key = data_get($task->payload, 'number_only')) {
+            $invoice = $task->subject;
+            if (! $invoice instanceof CommercialDocument || ! Str::isUuid($key) || $key !== $invoice->onec_invoice_guid
+                || ! ($task->payload['invoice'] ?? false)) {
+                throw new \DomainException('Связь заказа со счётом изменилась.');
+            }
+
+            return ['number-only|'.$key.'|'.OneCInvoiceExport::clientNumber($invoice).'|'.$invoice->total];
+        }
         $lines = ['order|'.$task->subject_id];
         if (data_get($task->payload, 'live_supply')) {
             $lines[] = 'supply|live';
@@ -33,7 +42,7 @@ class OrderTaskHandler implements OneCAgentTaskHandler
             $lines[] = 'find|'.$find;
         }
         if (data_get($task->payload, 'load')) {
-            $lines[] = 'mode|load';
+            $lines[] = $task->subject instanceof CommercialDocument ? 'mode|number-then-agree' : 'mode|load';
         }
         $lines[] = 'body|'.base64_encode(json_encode(data_get($task->payload, 'body'), JSON_UNESCAPED_UNICODE | JSON_PRESERVE_ZERO_FRACTION));
 
@@ -65,13 +74,22 @@ class OrderTaskHandler implements OneCAgentTaskHandler
             if (! Str::isUuid($key)) {
                 throw new \DomainException('1С не вернула корректный ключ счёта.');
             }
-            $number = (string) ($result['data']['document_number'] ?? '');
+            $number = trim((string) ($result['data']['document_number'] ?? ''));
+            if ($original = data_get($task->payload, 'number_only')) {
+                if ($key !== $original || $order->onec_invoice_guid !== $key || $number === '') {
+                    throw new \DomainException('Номер связанного заказа не подтверждён.');
+                }
+                $order->forceFill(['onec_invoice_number' => $number])->saveQuietly();
+                app(OneCInvoiceSync::class)->enqueue($order, $task->creator);
+
+                return 'Подтверждён номер заказа 1С '.$number.' (не проведён)';
+            }
             $order->forceFill(['onec_invoice_guid' => $key, 'onec_invoice_number' => $number,
                 'onec_invoice_state' => isset($task->payload['invoice_item_ids']) ? ['item_ids' => $task->payload['invoice_item_ids'], 'expected' => $task->payload['body']] : $order->onec_invoice_state,
                 'onec_invoice_exported_at' => now()])->saveQuietly();
             app(OneCInvoiceSync::class)->enqueue($order, $task->creator);
 
-            return 'Счёт: заказ клиента 1С '.($number ?: $key).' (не проведён)';
+            return 'Счёт: заказ клиента 1С '.($number ?: 'без номера · '.$key).' (не проведён)';
         }
         if (! $order instanceof Order) {
             return null;

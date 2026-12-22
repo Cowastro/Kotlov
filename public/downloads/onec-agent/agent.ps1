@@ -1,4 +1,4 @@
-﻿# KOTLOV agent for the 1C server (PowerShell 2.0, curl.exe next to it). Version 27: exact unit EAN13 registration; unposted purchase drafts; legacy OData label readback; explicit manufacturer CAS in native nomenclature; retained validation diagnostics.
+﻿# KOTLOV agent for the 1C server (PowerShell 2.0, curl.exe next to it). Version 28: native invoice order numbering and guarded draft repair.
 # Takes tasks from kotlov.by one at a time, does them in 1C through the local OData publication and reports back.
 # Task kinds: price_batch — an UNPOSTED «Установка цен номенклатуры»; onec_order — an UNPOSTED «Заказ клиента»;
 # onec_item — a new «Номенклатура» (only when 1C has no item with that article); onec_supplier_order — an UNPOSTED «Заказ поставщику»;
@@ -8,7 +8,7 @@
 param([switch]$Check, [string]$NativeProbe, [switch]$Listen)
 
 $ErrorActionPreference = 'Stop'
-$AgentVersion = '27'
+$AgentVersion = '28'
 $Root = Split-Path -Parent $MyInvocation.MyCommand.Path
 $Curl = Join-Path $Root 'curl\bin\curl.exe'
 $ConfigPath = Join-Path $Root 'agent.config'
@@ -412,7 +412,85 @@ function Do-LabelCardRepair([string]$id, [string[]]$lines) {
 
 # ---- onec_order / onec_item: an UNPOSTED «Заказ клиента» or a new «Номенклатура». The site prepared the object,
 # the agent first looks for it (the same order number, the same article) and creates it only when 1C has none ----
+function Confirm-InvoiceAgreement($expected, [string]$key) {
+    $url = Supply-DocumentUrl $key
+    $state = Read-SupplyDocument $url
+    $d = $state['doc']
+    foreach ($field in @('НомерПоДаннымКлиента','Контрагент_Key','Организация_Key','Договор_Key','СуммаДокумента','Статус')) {
+        if ($d[$field] -ne $expected[$field]) { throw ('Заказ изменился: ' + $field) }
+    }
+    if ($d['Ref_Key'] -ne $key -or $d['Posted'] -ne $false -or $d['DeletionMark'] -ne $false -or -not ([string]$d['Number']).Trim()) {
+        throw 'Не подтверждён номер черновика 1С'
+    }
+    if ($d['Согласован'] -eq $true) { return }
+    $patch = @{'Согласован'=$true}
+    if ($expected['ДатаСогласования']) { $patch['ДатаСогласования']=$expected['ДатаСогласования'] }
+    [IO.File]::WriteAllText($Body, (New-SupplyJson).Serialize($patch), $Utf8)
+    $headers = @('Content-Type: application/json; charset=utf-8','1C_OData-DataLoadMode: true',('If-Match: ' + $state['etag']))
+    $code = Invoke-Curl ($url + '?$format=json') 'PATCH' $headers $ODataUser $Body @() $Out
+    if ($code -ne '200' -and $code -ne '204') { throw ('Не удалось подтвердить согласование: ' + $code) }
+    $check = (Read-SupplyDocument $url)['doc']
+    if ($check['Ref_Key'] -ne $key -or $check['Number'] -ne $d['Number'] -or $check['Posted'] -ne $false -or $check['Согласован'] -ne $true) { throw 'Не подтверждено согласование черновика' }
+}
+
+function Set-EmptyInvoiceNumber($connection, $reference, [string]$client, [decimal]$total) {
+    [void][Kotlov.NativeCom]::Call($connection,'BeginTransaction',@())
+    try {
+        $doc = [Kotlov.NativeCom]::Call($reference,'ПолучитьОбъект',@())
+        if ([Kotlov.NativeCom]::Get($doc,'Проведен') -ne $false -or [Kotlov.NativeCom]::Get($doc,'ПометкаУдаления') -ne $false -or
+            [Kotlov.NativeCom]::Get($doc,'НомерПоДаннымКлиента') -ne $client -or [decimal][Kotlov.NativeCom]::Get($doc,'СуммаДокумента') -ne $total -or
+            ([string][Kotlov.NativeCom]::Get($doc,'Номер')).Trim()) { throw 'Черновик изменился' }
+        $exchange = [Kotlov.NativeCom]::Get($doc,'ОбменДанными')
+        [Kotlov.NativeCom]::Set($exchange,'Загрузка',$true)
+        [void][Kotlov.NativeCom]::Call($doc,'УстановитьНовыйНомер',@('00УТ-'))
+        $number = ([string][Kotlov.NativeCom]::Get($doc,'Номер')).Trim()
+        if ($number -notmatch '^00УТ-[0-9]{6}$') { throw '1С не выдала номер серии 00УТ' }
+        $mode = [Kotlov.NativeCom]::Get([Kotlov.NativeCom]::Get($connection,'РежимЗаписиДокумента'),'Запись')
+        [void][Kotlov.NativeCom]::Call($doc,'Записать',@($mode))
+        $saved = [Kotlov.NativeCom]::Call($reference,'ПолучитьОбъект',@())
+        if ([Kotlov.NativeCom]::Get($saved,'Номер') -ne $number -or [Kotlov.NativeCom]::Get($saved,'Проведен') -ne $false -or
+            [Kotlov.NativeCom]::Get($saved,'НомерПоДаннымКлиента') -ne $client -or
+            [decimal][Kotlov.NativeCom]::Get($saved,'СуммаДокумента') -ne $total) { throw 'Номер черновика не подтверждён' }
+        [void][Kotlov.NativeCom]::Call($connection,'CommitTransaction',@())
+    } catch {
+        [void][Kotlov.NativeCom]::Call($connection,'RollbackTransaction',@())
+        throw
+    }
+}
+
+function Repair-InvoiceNumber([string]$line) {
+    $parts = $line.Split('|')
+    $key = Supply-Guid $parts[1]
+    $client = $parts[2]
+    $total = [decimal]::Parse($parts[3],[Globalization.CultureInfo]::InvariantCulture)
+    if ($client -notmatch '^kotlov-invoice-[0-9]+$' -or $total -le 0) { throw 'Нет реквизитов счёта' }
+    $url = Supply-DocumentUrl $key
+    $d = (Read-SupplyDocument $url)['doc']
+    if ($d['Ref_Key'] -ne $key -or $d['НомерПоДаннымКлиента'] -ne $client -or $d['СуммаДокумента'] -ne $total -or
+        $d['Организация_Key'] -ne 'c5322188-0f48-11e9-bad6-1c1b0d1de7c2' -or $d['Posted'] -ne $false -or $d['DeletionMark'] -ne $false) { throw 'Не совпал черновик 1С' }
+    if (-not ([string]$d['Number']).Trim()) {
+        $iis = Join-Path $env:windir 'System32/inetsrv/config/applicationHost.config'
+        $native = Join-Path $env:windir 'Sysnative/inetsrv/config/applicationHost.config'
+        if (Test-Path $native) { $iis = $native }
+        $ib = Find-NativeInfobase $OData $iis
+        $connector = New-Object -ComObject 'V83.COMConnector'
+        $user = ([string]$cfg['odata_user']).Replace('"','""')
+        $password = (Unprotect $cfg['odata_password']).Replace('"','""')
+        try { $connection = [Kotlov.NativeCom]::Call($connector,'Connect',@($ib + 'Usr="' + $user + '";Pwd="' + $password + '";')) }
+        catch { throw 'Нет подключения COM для штатной нумерации заказа' }
+        finally { $password = '' }
+        $uuid = [Kotlov.NativeCom]::Call($connection,'NewObject',@('УникальныйИдентификатор',$key))
+        $manager = [Kotlov.NativeCom]::Get([Kotlov.NativeCom]::Get($connection,'Документы'),'ЗаказКлиента')
+        $ref = [Kotlov.NativeCom]::Call($manager,'ПолучитьСсылку',@($uuid))
+        Set-EmptyInvoiceNumber $connection $ref $client $total
+        $d = (Read-SupplyDocument $url)['doc']
+    }
+    if ($d['Ref_Key'] -ne $key -or $d['Posted'] -ne $false -or -not ([string]$d['Number']).Trim()) { throw 'Номер черновика не подтверждён' }
+    return @(('document_number=' + $d['Number']),('document_key=' + $key),'existed=1')
+}
+
 function Do-Create([string[]]$lines, [string]$entity) {
+    $agree = $lines -contains 'mode|number-then-agree'
     $requestedEntity = $entity
     $find = ''; $b64 = ''; $load = $false; $supply = $false
     foreach ($l in $lines) {
@@ -427,6 +505,7 @@ function Do-Create([string[]]$lines, [string]$entity) {
     }
     if (-not $b64) { throw 'В задаче нет объекта для 1С' }
     if ($entity -ne $requestedEntity) { throw 'Тип документа не совпадает с заданием' }
+    if ($agree -and ($load -or -not $supply -or -not $find -or $entity -ne 'Document_ЗаказКлиента')) { throw 'Некорректный режим нумерации' }
     if ($entity -eq 'Document_ПриобретениеТоваровУслуг') {
         if (-not $find -or $load -or $supply) { throw 'Не задан поиск дубликата поступления' }
         $purchase = (New-SupplyJson).DeserializeObject($Utf8.GetString([Convert]::FromBase64String($b64)))
@@ -445,6 +524,7 @@ function Do-Create([string[]]$lines, [string]$entity) {
     if ($supply -and $entity -eq 'Document_ЗаказКлиента') {
         $json = New-SupplyJson
         $doc = $json.DeserializeObject($Utf8.GetString([Convert]::FromBase64String($b64)))
+        if ($agree -and ($doc['Posted'] -ne $false -or $doc['Согласован'] -ne $true -or $doc['НомерПоДаннымКлиента'] -notmatch '^kotlov-invoice-[0-9]+$')) { throw 'Ожидался согласованный черновик' }
         [void](Set-OrderSupply $doc '' $true)
         [IO.File]::WriteAllText($Body, $json.Serialize($doc), $Utf8)
     } else {
@@ -459,6 +539,13 @@ function Do-Create([string[]]$lines, [string]$entity) {
     $answer = Read-Answer $Out
     if ($code -ne '201' -and $code -ne '200') { throw ('1С ответила ' + $code + ': ' + $answer) }
 
+    if ($agree) {
+        $created = $json.DeserializeObject($answer)
+        $createdKey = Supply-Guid $created['Ref_Key']
+        # Preserve the created GUID even on partial failure. CRM reads back the real agreement state.
+        try { Confirm-InvoiceAgreement $doc $createdKey }
+        catch { Log ('Проверьте согласование заказа ' + $createdKey + ': ' + $_) }
+    }
     return Read-Created $answer '0'
 }
 
@@ -1013,7 +1100,10 @@ for ($round = 0; $Listen -or $round -lt 20; $round++) {
             'price_batch' { $data = Do-PriceBatch $lines }
             'odata_read' { $data = Do-ODataRead $id $lines }
             'doc_status' { $data = Do-ODataRead $id $lines }
-            'onec_order' { $data = Do-Create $lines 'Document_ЗаказКлиента' }
+            'onec_order' {
+                if ($lines.Length -eq 3 -and $lines[1].StartsWith('number-only|')) { $data = Repair-InvoiceNumber $lines[1] }
+                else { $data = Do-Create $lines 'Document_ЗаказКлиента' }
+            }
             'onec_order_supply' { $data = Do-OrderSupply $id $lines }
             'onec_item' { $data = Do-Create $lines 'Catalog_Номенклатура' }
             'onec_label_card_repair' { $data = Do-LabelCardRepair $id $lines }
