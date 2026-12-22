@@ -297,6 +297,11 @@ class SyncChistyBeregCommand extends Command
                     $this->line(sprintf('audit.chisty_bereg.%s=%s:%d:%d', $label, Str::limit($group, 60, ''), $items->count(), $items->whereNotNull('product_id')->count()));
                 }
             }
+            foreach ($rows as $row) {
+                if ($row['product_id'] && self::isDiscounted($row['name'])) {
+                    $this->line(sprintf('audit.chisty_bereg.discounted=%s:%d', $row['code'], $row['product_id']));
+                }
+            }
             foreach ($stats as $key => $value) {
                 $this->line("metric.chisty_bereg.{$key}={$value}");
             }
@@ -350,12 +355,25 @@ class SyncChistyBeregCommand extends Command
             return $brand === '' || $cardBrand === '' || $cardBrand === $brand ? $ids[0] : null;
         };
 
-        $stats = ['rows' => count($rows), 'linked_before' => 0, 'maker_code' => 0, 'exact_name' => 0, 'suggested' => 0, 'unlinked' => 0, 'in_stock' => 0];
+        $stats = ['rows' => count($rows), 'linked_before' => 0, 'maker_code' => 0, 'exact_name' => 0, 'suggested' => 0, 'unlinked' => 0, 'in_stock' => 0, 'discounted' => 0, 'discounted_linked' => 0];
         $claimed = $links->flip();
         foreach ($rows as &$row) {
             $brand = in_array(mb_strtolower($row['brand']), ['', 'без бренда'], true) ? '' : self::brandKey($row['brand']);
             $productId = (int) ($links[$row['code']] ?? 0);
             $reason = $productId ? 'linked_before' : null;
+            // «УЦЕНКА» is one worn piece with the maker's code of the new product: its price must not reach the card.
+            // Only a link made earlier stays (a person may sell the piece on purpose); it is counted for a check.
+            if (self::isDiscounted($row['name'])) {
+                $stats['discounted']++;
+                $stats['discounted_linked'] += (int) ($productId > 0);
+                $row['product_id'] = $productId ?: null;
+                $row['match_reason'] = $reason;
+                $row['suggested_product_id'] = null;
+                $stats[$reason ?? 'unlinked']++;
+                $stats['in_stock'] += (int) ($row['free'] > 0);
+
+                continue;
+            }
             $makerKey = self::key($row['maker_code']);
             if (! $productId && strlen($makerKey) >= 5 && preg_match('/\d/', $makerKey) === 1
                 && ($id = $sure($bySku[$makerKey] ?? [], $brand) ?? $sure($byArticle[$makerKey] ?? [], $brand))) {
@@ -486,6 +504,11 @@ class SyncChistyBeregCommand extends Command
         $sync->forceFill(['last_status' => $stats['errors'] ? 'partial' : 'updated', 'last_exit_code' => $stats['errors'] ? 1 : 0, 'last_run_at' => now()])->save();
 
         return $stats;
+    }
+
+    public static function isDiscounted(string $name): bool
+    {
+        return Str::startsWith(mb_strtolower(trim($name)), 'уценка');
     }
 
     /** The РРЦ, or the market price above опт where the file leaves no margin. */

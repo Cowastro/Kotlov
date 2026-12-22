@@ -57,6 +57,38 @@ class SyncChistyBeregCommandTest extends TestCase
         Http::assertNothingSent();
     }
 
+    public function test_a_discounted_piece_never_sets_the_price_of_the_new_pump(): void
+    {
+        $category = Category::create(['name' => 'Насосы', 'slug' => 'nasosy-ucenka', 'is_active' => true]);
+        $imp = Brand::create(['name' => 'IMP Pumps', 'slug' => 'imp-ucenka', 'is_active' => true]);
+        $card = Product::create(['category_id' => $category->id, 'brand_id' => $imp->id, 'name' => 'IMP PUMPS циркуляционный насос GHNbasic II 40-190 F',
+            'slug' => 'imp-pumps-cirkuliacionnyi-nasos-ghnbasic-ii-40-190-f', 'price' => 1200, 'is_active' => true]);
+        $chisty = Supplier::where('code', 'chisty_bereg')->firstOrFail();
+        $offer = SupplierProduct::create(['supplier_id' => $chisty->id, 'product_id' => $card->id, 'supplier_article' => '00143482',
+            'supplier_name' => 'УЦЕНКА Насос циркуляционный GHNbasic II 40-190F №979524575 IMP Pumps Словения', 'match_status' => 'matched', 'price_byn' => 960, 'in_stock' => true]);
+        $teplouchet = Supplier::firstOrCreate(['code' => 'teplouchet'], ['name' => 'Теплоучёт', 'is_active' => true]);
+        SupplierProduct::create(['supplier_id' => $teplouchet->id, 'product_id' => $card->id, 'supplier_article' => '979524575',
+            'match_status' => 'matched', 'price_byn' => 2914, 'in_stock' => true, 'raw' => ['retail' => 3898.51]]);
+
+        $migration = require database_path('migrations/2026_12_22_170000_imp_ghnbasic_40_190_new_price_without_discounted_piece.php');
+        $migration->up();
+        $path = $this->workbook([[null, '00143482', 'Насосы', 'IMP Pumps', 'УЦЕНКА Насос циркуляционный GHNbasic II 40-190F №979524575 IMP Pumps Словения',
+            '979524575', 'шт.', null, 1, 0, 1, 960, 1200]]);
+        $this->artisan('supplier:sync-chisty-bereg', ['--file' => $path, '--apply' => true])
+            ->expectsOutputToContain('metric.chisty_bereg.discounted=1')->assertSuccessful();
+
+        $this->assertSame('3898.51', (string) $card->fresh()->price);
+        $this->assertNull($offer->fresh()->product_id);
+        $this->assertSame('unmatched', $offer->fresh()->match_status);
+        $this->assertNull(data_get($offer->fresh()->raw, 'suggested_product_id'));
+
+        // A price set since is not touched by a repeat.
+        $card->update(['price' => 3700]);
+        $migration->up();
+        $this->assertSame('3700.00', (string) $card->fresh()->price);
+        @unlink($path);
+    }
+
     private function workbook(array $rows): string
     {
         $book = new Spreadsheet;
