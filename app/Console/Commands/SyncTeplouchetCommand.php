@@ -405,11 +405,13 @@ class SyncTeplouchetCommand extends Command
     /**
      * set — the РРЦ becomes our price; review — it differs by more than 30%, a person decides; other — the price belongs
      * to another supplier or to a promotion. A price below the purchase price is a loss, so it is always corrected.
+     * The РРЦ is the confirmed price: «Цену уточняйте» goes away with it, also when the number stays the same.
      */
     private function retailDecision(Product $product, array $row): string
     {
         $price = (float) $product->price;
-        if (! $row['retail'] || $row['retail'] <= $row['wholesale'] || abs($price - $row['retail']) <= 0.005) {
+        $hasRetail = $row['retail'] && $row['retail'] > $row['wholesale'];
+        if (! $hasRetail || (abs($price - $row['retail']) <= 0.005 && ! $product->requires_price_confirmation)) {
             return 'same';
         }
         if (! ($row['sole_supplier'] ?? false) || $product->hasActiveSaleCampaign() || (int) $product->retail_supplier_id > 0) {
@@ -460,7 +462,7 @@ class SyncTeplouchetCommand extends Command
             }
             $decision = $this->retailDecision($product, $row);
             if ($decision === 'set' && $this->option('sync-retail-prices')) {
-                $product->update(['price' => $row['retail']]);
+                $product->forceFill(['price' => $row['retail'], 'requires_price_confirmation' => false])->save();
                 $stats['brand_retail_updated']++;
             } elseif ($decision === 'review') {
                 $stats['brand_retail_review']++;
