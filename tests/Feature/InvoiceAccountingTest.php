@@ -560,6 +560,18 @@ class InvoiceAccountingTest extends TestCase
         $this->assertTrue($invoice->fresh()->onec_invoice_state['posted']);
     }
 
+    public function test_payment_deadline_accounts_for_transferred_working_saturdays(): void
+    {
+        $invoice = $this->invoice();
+        $invoice->contracts()->create(['terms_snapshot' => ['payment_type' => 'prepayment', 'payment_days' => 1],
+            'status' => 'generated', 'buyer_snapshot' => [], 'seller_snapshot' => []]);
+        $resolver = app(\App\Services\CommercialContracts\InvoicePaymentDeadline::class);
+        foreach (['2026-04-17' => '2026-04-22', '2026-04-24' => '2026-04-25', '2027-05-07' => '2027-05-08', '2027-05-08' => '2027-05-12'] as $date => $due) {
+            $invoice->issued_at = $date;
+            $this->assertSame($due, $resolver->resolve($invoice, null)->toDateString());
+        }
+    }
+
     public function test_contract_deadline_is_counted_from_invoice_and_exported_for_selected_buyer_contract(): void
     {
         $this->travelTo(now('Europe/Minsk')->setDate(2026, 12, 22)->setTime(12, 0));

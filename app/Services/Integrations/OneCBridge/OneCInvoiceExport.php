@@ -267,7 +267,8 @@ final class OneCInvoiceExport
         $due = app(\App\Services\CommercialContracts\InvoicePaymentDeadline::class)
             ->resolve($document, $key ? ($contracts[$key] ?? '') : null);
         if ($due) {
-            $payment = '100% предоплата до '.$due->format('d.m.Y').' включительно.';
+            $method = str_contains($payment, 'по безналичному расчёту') ? ' по безналичному расчёту' : '';
+            $payment = '100% предоплата'.$method.' до '.$due->format('d.m.Y').' включительно.';
         }
         $form['info'] = $pickup ? trim("Самовывоз\n".$payment) : trim($payment."\n".$document->delivery_terms);
         $form['comment'] = 'Счёт сайта '.$document->number.'; '.($document->client_legal_name ?: $document->client_company ?: $document->client_name);
