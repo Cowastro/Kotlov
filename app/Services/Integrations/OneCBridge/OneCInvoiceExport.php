@@ -262,8 +262,12 @@ final class OneCInvoiceExport
         $form['address'] = $address;
         $form['delivery'] = $delivery;
         $form['status'] = 'КОбеспечению';
-        $form['info'] = $pickup ? 'Самовывоз' : trim($document->payment_terms."\n".$document->delivery_terms);
+        $payment = trim((string) $document->payment_terms);
+        $form['info'] = $pickup ? trim("Самовывоз\n".$payment) : trim($document->payment_terms."\n".$document->delivery_terms);
         $form['comment'] = 'Счёт сайта '.$document->number.'; '.($document->client_legal_name ?: $document->client_company ?: $document->client_name);
+        if ($pickup && $payment !== '') {
+            $form['comment'] .= "\nОплата: ".$payment;
+        }
         $form['author_key'] = app(OneCOrderAuthor::class)->key($actor);
         // Explicit manager replacement in this invoice profile only. Never change the actual author.
         $manager = $document->manager ?? $actor;
@@ -297,8 +301,9 @@ final class OneCInvoiceExport
                 $body['ДатаСогласования'] = $body['Date'];
             }
         }
-        if ($pickup && array_key_exists('ДополнительнаяИнформацияПоДоставке', $body)) {
-            $body['ДополнительнаяИнформацияПоДоставке'] = 'Самовывоз';
+        if ($pickup && (array_key_exists('ДополнительнаяИнформацияПоДоставке', $body)
+            || in_array('ДополнительнаяИнформацияПоДоставке', $profile->meta['keys'] ?? [], true))) {
+            $body['ДополнительнаяИнформацияПоДоставке'] = $form['info'];
         }
         $body['Posted'] = false;
         if (in_array('ЭтоЗаказКакСчет', $profile->meta['keys'] ?? [], true)) {
@@ -335,6 +340,13 @@ final class OneCInvoiceExport
         }
         unset($row);
         foreach ($body['ЭтапыГрафикаОплаты'] ?? [] as $i => $stage) {
+            // Only override the single template stage for explicit full prepayment.
+            if ($pickup && isset($stage['ВариантОплаты'])
+                && preg_match('/^100\s*%\s*предоплата(?: по безналичному расчёту)?\.?$/iu', $payment)) {
+                $body['ЭтапыГрафикаОплаты'][$i]['ВариантОплаты'] = 'ПредоплатаДоОтгрузки';
+                $body['ЭтапыГрафикаОплаты'][$i]['ВариантОтсчета'] = 'ОтДатыЗаказа';
+                $body['ЭтапыГрафикаОплаты'][$i]['Сдвиг'] = 0;
+            }
             $body['ЭтапыГрафикаОплаты'][$i]['СуммаПлатежа'] = (float) $document->total;
             $body['ЭтапыГрафикаОплаты'][$i]['СуммаНДС'] = (float) $document->vat_total;
         }

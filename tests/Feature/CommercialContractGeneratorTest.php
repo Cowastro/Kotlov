@@ -16,6 +16,22 @@ class CommercialContractGeneratorTest extends TestCase
 {
     use RefreshDatabase;
 
+    public function test_facsimile_is_private_and_limited_to_matching_standard_contract_pdf(): void
+    {
+        Storage::fake('local');
+        $invoice = CommercialDocument::create(['type' => 'invoice', 'status' => 'draft', 'currency' => 'BYN', 'client_name' => 'Тест']);
+        $generator = app(CommercialContractGenerator::class);
+        $contract = $generator->create($invoice, ['contract_date' => '2026-12-22', 'buyer_name' => 'Тест']);
+        $disk = Storage::disk('local');
+        $this->assertStringNotContainsString('/Subtype /Image', $disk->get($contract->generated_pdf_path));
+        $disk->put('contract-marks/sbg-1sd-2026.png', base64_decode('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII='));
+        $marked = $generator->create($invoice, ['contract_date' => '2026-12-22', 'buyer_name' => 'Тест']);
+        $this->assertStringContainsString('/Subtype /Image', $disk->get($marked->generated_pdf_path));
+        $this->assertStringNotContainsString('/Subtype /Image', $generator->renderPdf($generator->data($contract)));
+        $contract->seller_snapshot = [...$contract->seller_snapshot, 'authority_basis' => 'Иная доверенность'];
+        $this->assertStringNotContainsString('/Subtype /Image', $generator->renderPdf($generator->data($contract), true));
+    }
+
     public function test_it_creates_versioned_docx_and_pdf_from_a_quote(): void
     {
         Storage::fake('local');

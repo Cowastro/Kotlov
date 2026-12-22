@@ -560,6 +560,36 @@ class InvoiceAccountingTest extends TestCase
         $this->assertTrue($invoice->fresh()->onec_invoice_state['posted']);
     }
 
+    public function test_pickup_exports_payment_terms_and_overrides_only_explicit_full_prepayment(): void
+    {
+        $user = User::factory()->create(['role' => 'admin', 'onec_user_key' => '00000000-0000-4000-8000-000000000099']);
+        $invoice = $this->calculate($this->invoice(), $user);
+        $this->mappings($invoice, $user);
+        $profile = $this->profile();
+        $profile->update([
+            'payment_stage' => ['ВариантОплаты' => 'КредитСдвиг', 'ВариантОтсчета' => 'ОтДатыОтгрузки', 'Сдвиг' => 5],
+            'meta' => [...$profile->meta, 'keys' => [...$profile->meta['keys'], 'ДополнительнаяИнформацияПоДоставке'],
+                'payment_keys' => ['ПроцентПлатежа', 'СуммаПлатежа']],
+        ]);
+        foreach (['100% предоплата.', '100% предоплата по безналичному расчёту.', '50% предоплата, 50% перед отгрузкой.', ''] as $terms) {
+            $invoice->update(['payment_terms' => $terms, 'delivery_terms' => 'На склад клиента']);
+            $body = app(OneCInvoiceExport::class)->preview($invoice->fresh(), $profile->id, $user)['body'];
+            $this->assertSame(trim("Самовывоз\n".$terms), $body['ДополнительнаяИнформацияПоДоставке']);
+            $this->assertSame('', $body['АдресДоставки']);
+            $this->assertFalse($body['Posted']);
+            $stage = $body['ЭтапыГрафикаОплаты'][0];
+            $full = str_starts_with($terms, '100%');
+            $this->assertSame($full ? 'ПредоплатаДоОтгрузки' : 'КредитСдвиг', $stage['ВариантОплаты']);
+            $this->assertSame($full ? 'ОтДатыЗаказа' : 'ОтДатыОтгрузки', $stage['ВариантОтсчета']);
+            $this->assertSame($full ? 0 : 5, $stage['Сдвиг']);
+            $this->assertSame(100, $stage['ПроцентПлатежа']);
+            $this->assertSame(2632.20, $stage['СуммаПлатежа']);
+            if ($terms !== '') {
+                $this->assertStringContainsString($terms, $body['Комментарий']);
+            }
+        }
+    }
+
     public function test_contract_pickup_takes_precedence_and_supply_comes_from_1c(): void
     {
         $user = User::factory()->create(['role' => 'admin', 'onec_user_key' => '00000000-0000-4000-8000-000000000099']);

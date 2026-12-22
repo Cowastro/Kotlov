@@ -15,6 +15,9 @@
         .requisites th, .requisites td { width: 50%; border: 1px solid #777; padding: 7px; vertical-align: top; text-align: left; }
         .requisites th { text-align: center; }
         .signature { margin-top: 28px; }
+        .seller-mark { margin-top: 8px; height: 128px; position: relative; }
+        .seller-mark img { width: 164px; position: absolute; left: 0; top: 0; }
+        .seller-mark span { position: absolute; left: 103px; top: 27px; white-space: nowrap; }
         .page-break { page-break-before: always; }
         .items th, .items td { border: 1px solid #777; padding: 5px; vertical-align: top; }
         .items th { background: #eee; }
@@ -78,7 +81,11 @@
             BIC: {{ $seller['bic'] ?? '' }}<br>
             Тел.: {{ implode(', ', (array) ($seller['phones'] ?? [])) }}<br>
             Email: {{ $seller['email'] ?? '' }}
-            <div class="signature">________________ {{ $seller['director'] ?? '' }}</div>
+            @if(!empty($sellerMark))
+                @include('pdf.seller-mark')
+            @else
+                <div class="signature">________________ {{ $seller['director'] ?? '' }}</div>
+            @endif
         </td>
         <td>
             {{ $buyer['name'] ?? '' }}<br>
@@ -122,8 +129,12 @@
     <tr>
         <td>
             {{ $seller['name'] ?? '' }}
-            <div class="signature">Подпись: ________________ {{ $seller['director'] ?? '' }}</div>
-            <div class="signature">М.П. (при наличии)</div>
+            @if(!empty($sellerMark))
+                @include('pdf.seller-mark')
+            @else
+                <div class="signature">Подпись: ________________ {{ $seller['director'] ?? '' }}</div>
+                <div class="signature">М.П. (при наличии)</div>
+            @endif
         </td>
         <td>
             {{ $buyer['name'] ?? '' }}
