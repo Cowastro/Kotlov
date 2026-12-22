@@ -68,6 +68,8 @@
         </div>
     </section>
 
+    @include('partials.ecokamin-gift-promo')
+
     @php
         $ecoGroups = ['topki' => ['Каминные топки', $fireboxProducts], 'kaminy' => ['Камины', $fireplaceProducts], 'bavaria' => ['Печи-камины', $bavariaProducts]];
         $ecoSeries = [];

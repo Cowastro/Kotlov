@@ -17,6 +17,13 @@ final class EcokaminPromotion
 {
     public const CACHE_KEY = 'ecokamin-promotion:showcase:v5';
 
+    /** «Новогодний подарок»: one fireplace, −45 %, with its own end date after the December promotion. */
+    public const GIFT_CAMPAIGN = 'ecokamin-newyear-2027';
+
+    public const GIFT_SLUG = 'kamin-madrid-na-drovnike-gigant-sleva-grafit-cernyi-samot';
+
+    public const GIFT_ENDS_AT = '2027-01-15 23:59:59';
+
     /** The three offers of the home banners: name pattern, landing anchor and copy (December 2026). */
     public const OFFERS = [
         'gigant' => ['pattern' => '/гигант|родос/u', 'anchor' => 'kaminy', 'kicker' => 'Новинка декабря', 'title' => 'Камины Гигант и Родос',
@@ -51,6 +58,12 @@ final class EcokaminPromotion
         }
 
         return 'Другие';
+    }
+
+    /** The gift fireplace while its promotion runs. */
+    public static function giftProduct(): ?Product
+    {
+        return Product::query()->active()->notArchived()->with(['category', 'brand'])->inActiveSaleCampaign(self::GIFT_CAMPAIGN)->first();
     }
 
     public static function endsAt(): CarbonImmutable

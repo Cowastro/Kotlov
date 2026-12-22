@@ -39,6 +39,8 @@
         </div>
     </section>
 
+    @include('partials.ecokamin-gift-promo')
+
     @if(($clearanceCount ?? 0) > 0)
     <section class="promo-feature" id="rasprodazha">
         <div class="container">
