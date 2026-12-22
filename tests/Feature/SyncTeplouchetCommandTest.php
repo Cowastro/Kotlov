@@ -7,7 +7,10 @@ use App\Models\Category;
 use App\Models\CrmContactPoint;
 use App\Models\Product;
 use App\Models\Supplier;
+use App\Models\SupplierProduct;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Artisan;
+use Illuminate\Support\Str;
 use Tests\TestCase;
 
 class SyncTeplouchetCommandTest extends TestCase
@@ -96,7 +99,8 @@ class SyncTeplouchetCommandTest extends TestCase
 
         $supplier = Supplier::where('code', 'teplouchet')->firstOrFail();
         $this->assertSame('ООО «ТЕПЛОУЧЁТ»', $supplier->name);
-        $this->assertSame(172, $supplier->supplierProducts()->count());
+        // 172 DAB rows and 247 of the other brands.
+        $this->assertSame(419, $supplier->supplierProducts()->count());
         $this->assertSame(2, CrmContactPoint::where('counterparty_id', $supplier->crm_counterparty_id)->count());
 
         $link = $supplier->supplierProducts()->where('supplier_article_normalized', '505803001')->firstOrFail();
@@ -106,7 +110,7 @@ class SyncTeplouchetCommandTest extends TestCase
         $this->assertNull($link->stock_quantity);
         $this->assertSame('preorder', $link->stock_status);
         $this->assertSame(10, $link->delivery_days);
-        $this->assertSame('2026-10-12', $link->last_stock_synced_at->toDateString());
+        $this->assertSame('2026-12-22', $link->last_stock_synced_at->toDateString());
         $this->assertSame('1443.46', $product->fresh()->price);
         $this->assertSame(Product::AVAILABILITY_CHECK, $product->fresh()->effectiveAvailabilityStatus());
         $this->assertSame('Поставка до 10 рабочих дней', $product->fresh()->publicAvailabilityLabel());
@@ -173,5 +177,53 @@ class SyncTeplouchetCommandTest extends TestCase
         $duplicates = Product::query()->where('brand_id', $brand->id)->get()->groupBy('sku')->filter(fn ($items) => $items->count() > 1)->map->count()->all();
         $this->assertSame([], $duplicates, json_encode($duplicates, JSON_UNESCAPED_UNICODE));
         $this->assertSame(1, Product::query()->where('sku', '60110426')->count(), 'Повторная синхронизация не должна дублировать созданную карточку.');
+    }
+
+    public function test_other_brands_get_purchase_price_and_stock_and_keep_the_retail_price_of_another_supplier(): void
+    {
+        $category = Category::create(['name' => 'Насосы', 'slug' => 'nasosy-test']);
+        $brands = collect(['Wilo', 'IMP Pumps', 'Shimge'])->mapWithKeys(fn (string $name) => [$name => Brand::create(['name' => $name, 'slug' => Str::slug($name).'-t', 'is_active' => true])]);
+        $card = fn (string $brand, string $name, float $price) => Product::create(['category_id' => $category->id, 'brand_id' => $brands[$brand]->id,
+            'name' => $name, 'slug' => Str::slug($name), 'sku' => 'T-'.md5($name), 'price' => $price, 'is_active' => true]);
+        $tsk = Supplier::create(['code' => 'tsk_nasosy', 'name' => 'ТСК', 'is_active' => true]);
+        $supply = fn (Product $product, string $article) => SupplierProduct::create(['supplier_id' => $tsk->id, 'product_id' => $product->id,
+            'supplier_article' => $article, 'supplier_article_normalized' => $article, 'match_status' => 'matched', 'price_byn' => 100]);
+
+        $free = $card('Wilo', 'Циркуляционный насос Wilo TOP-S 25/7 EM PN6/10', 2058.50);
+        $loss = $card('Wilo', 'Насос циркуляционный Wilo STRATOS 50/1-10 PN6/10 (2103619)', 2586.85);
+        $far = $card('Wilo', 'Насос Wilo STAR-RSD 30/6', 9000);
+        $pn16 = $card('Wilo', 'Циркуляционный насос Wilo TOP-Z 65/10 DM PN 16', 7073);
+        $duplicate = $card('Wilo', 'Насос циркуляционный Wilo TOP-S50/7 EM PN6/10 2 speeds 2165529', 1608);
+        $kept = $card('Wilo', 'Циркуляционный насос Wilo TOP-S 50/7 EM PN6/10', 4916.25);
+        $kept->update(['slug' => 'cirkuliacionnyi-nasos-wilo-top-s-507-em-pn610']);
+        $imp = $card('IMP Pumps', 'IMP PUMPS NMT SMART II 25/100-180', 2976.15);
+        $supply($imp, '979528386');
+        $double = [$card('Shimge', 'Насос APM 25-8-180 N с гайками Shimge', 672), $card('Shimge', 'Насос циркуляционный APM 25-8-180N (с гайками) Shimge', 553.86)];
+
+        $run = function (): void {
+            $code = Artisan::call('supplier:sync-teplouchet', ['--apply' => true, '--match-existing' => true, '--sync-retail-prices' => true]);
+            $this->assertSame(0, $code, Artisan::output());
+        };
+        $run();
+        $run();
+
+        $supplier = Supplier::where('code', 'teplouchet')->firstOrFail();
+        $offer = fn (Product $product) => $supplier->supplierProducts()->where('product_id', $product->id)->first();
+        $this->assertSame(['2040.00', '2346.00'], [$offer($free)->price_byn, (string) $free->fresh()->price]);
+        $this->assertTrue($offer($free)->in_stock);
+        $this->assertSame(Product::AVAILABILITY_IN_STOCK, $free->fresh()->effectiveAvailabilityStatus());
+        // 2 586.85 is below the purchase price of 3 190: corrected although the difference is over 30%.
+        $this->assertSame('3668.50', (string) $loss->fresh()->price);
+        $this->assertSame(['1962.00', '9000.00'], [$offer($far)->price_byn, (string) $far->fresh()->price]);
+        $this->assertNull($offer($pn16), 'PN 16 is another pump than PN 6/10.');
+        $this->assertNull($offer($duplicate));
+        $this->assertSame('5175.00', (string) $kept->fresh()->price);
+        $this->assertSame(['2183.00', '2976.15'], [$offer($imp)->price_byn, (string) $imp->fresh()->price]);
+        foreach ($double as $product) {
+            $this->assertNull($offer($product), 'Two cards of one pump need a person.');
+        }
+        $this->assertSame(1, $supplier->sources()->count());
+        // The set with adapters is a separate offer, not the bare pump.
+        $this->assertSame(2, $supplier->supplierProducts()->where('supplier_name', 'like', '%GHND 32/70-180%')->count());
     }
 }
