@@ -39,5 +39,8 @@ class CommercialDocumentChainTest extends TestCase
         Livewire::actingAs($user)->test(ViewCommercialDocument::class, ['record' => $second->id])
             ->assertSuccessful()->assertSee(CommercialDocumentResource::getUrl('view', ['record' => $quote]), false)
             ->assertDontSee('УТ-123456')->assertDontSee($contract->number);
+        $first->forceFill(['onec_invoice_number' => '           '])->save();
+        Livewire::actingAs($user)->test(ViewCommercialDocument::class, ['record' => $quote->id])
+            ->assertSee('Без номера · '.$first->onec_invoice_guid);
     }
 }

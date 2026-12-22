@@ -27,7 +27,7 @@
                 @endif
             @endforeach
             @if($invoice->onec_invoice_guid)
-                <span>Заказ 1С · {{ $invoice->onec_invoice_number ?: $invoice->onec_invoice_guid }}</span>
+                <span style="overflow-wrap:anywhere">Заказ 1С · {{ $accounting->linkedOrderLabel($invoice) }}</span>
                 <span>{{ $accounting->shipmentSummary($invoice) }}</span>
                 <span>Оплата в 1С · {{ is_numeric($paid) ? $paid.'%' : 'нет данных' }}</span>
             @else

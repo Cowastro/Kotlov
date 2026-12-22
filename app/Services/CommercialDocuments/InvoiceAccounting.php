@@ -26,10 +26,15 @@ final class InvoiceAccounting
             ->where('type', 'onec_order')->exists();
     }
 
+    public function linkedOrderLabel(CommercialDocument $document): string
+    {
+        return trim((string) $document->onec_invoice_number) ?: 'Без номера · '.$document->onec_invoice_guid;
+    }
+
     public function exportStatus(CommercialDocument $document): string
     {
         if ($document->onec_invoice_guid) {
-            return ($document->onec_invoice_number ?: $document->onec_invoice_guid).' · '.$this->reconciliationStatus($document);
+            return $this->linkedOrderLabel($document).' · '.$this->reconciliationStatus($document);
         }
         $task = OneCAgentTask::query()->whereMorphedTo('subject', $document)->where('type', 'onec_order')->latest('id')->first();
 
