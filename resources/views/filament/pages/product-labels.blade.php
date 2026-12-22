@@ -106,7 +106,16 @@
 @if($l['errors'])
 @include('filament.pages.label-complete-line')
 <details class="labels-alert"><summary>Что мешает печати: {{count($l['errors'])}}</summary><ul>@foreach($l['errors'] as $e)<li>{{$e}}</li>@endforeach</ul></details>
-@if(empty($l['barcode']['code']))<details><summary>Предложить создание штрихкода</summary><p>Сначала проверьте реестр штрихкодов 1С для этих трёх ID. Если кода действительно нет, зарегистрируйте новый внутренний код у ответственного в 1С и выгрузите его с точной связью. Это отдельное действие, не EAN из артикула. Код базового товара использовать нельзя. KOTLOV не записывает выдуманный EAN и не меняет 1С из печати.</p><p>Заявка на внутренний код: {{$l['item_key']}} / {{$l['characteristic_key']}} / {{$l['package_key']}}.</p></details>
+@if(empty($l['barcode']['code']) && $doc->source_task_id && auth()->user()->isAdmin())
+<details><summary>Зарегистрировать штрихкод штуки в 1С</summary>
+<form method="post" action="{{route('product-labels.register-barcode',$doc)}}">@csrf
+<input type="hidden" name="key" value="{{$l['item_key']}}">
+<input type="hidden" name="fingerprint" value="{{$doc->fingerprint}}">
+<label>EAN-13 с этикетки {{$l['article']}} <input name="ean" required inputmode="numeric" pattern="[0-9]{13}" maxlength="13"></label>
+<label><input name="reviewed" type="checkbox" required> Проверил артикул и код одной штуки. Подтверждаю запись в 1С.</label>
+<button>Записать и сверить в 1С</button>
+</form></details>
+@endif
 @endif
 @endif
 <details><summary>Посмотреть этикетку</summary>@if(isset($l['layout'],$l['text']))
