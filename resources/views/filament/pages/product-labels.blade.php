@@ -117,7 +117,6 @@
 </form></details>
 @endif
 @endif
-@endif
 <details><summary>Посмотреть этикетку</summary>@if(isset($l['layout'],$l['text']))
 @if($l['errors'])<p><strong>Предпросмотр неполный — печать заблокирована.</strong></p>@endif
 @php($b=$l['layout'])
