@@ -85,6 +85,9 @@ class OneCAgentTasks
             return DB::transaction(function () use ($types, $agentVersion): ?OneCAgentTask {
                 $this->giveUpStale();
                 $task = OneCAgentTask::query()
+                    ->when(($agentVersion ?? 0) < 28, fn ($q) => $q->where(fn ($q) => $q
+                        ->where('type', '!=', OrderTaskHandler::TYPE)
+                        ->orWhereNull('payload->invoice')->orWhere('payload->invoice', false)))
                     ->when($types !== null, fn ($q) => $q->whereIn('type', $types))
                     ->when(($agentVersion ?? 0) < 27, fn ($q) => $q->where('type', '!=', UnitBarcodeHandler::TYPE))
                     ->when(($agentVersion ?? 0) < 26, fn ($q) => $q->where('type', '!=', PurchaseDraftHandler::TYPE))

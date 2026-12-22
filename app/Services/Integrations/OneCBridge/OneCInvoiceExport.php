@@ -401,8 +401,7 @@ final class OneCInvoiceExport
                 '$select' => 'Ref_Key,Number', '$top' => '1']);
 
             return app(OneCAgentTasks::class)->enqueue(OrderTaskHandler::TYPE, $document, 'Счёт '.$document->number.' → 1С (заказ клиента)', $actor,
-                // Ordinary writes reset Согласован on drafts. Use the existing order import mode only
-                // for a supported, explicitly agreed draft. The agent still checks live supply.
+                // v28 uses a normal POST for numbering and a conditional approval PATCH only if needed.
                 ['invoice' => true, 'load' => ($preview['body']['Согласован'] ?? null) === true
                     && $preview['body']['Posted'] === false && ($preview['body']['ЭтоЗаказКакСчет'] ?? null) === false
                     && $preview['body']['Статус'] === 'КОбеспечению',

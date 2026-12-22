@@ -87,3 +87,4 @@ jobs:
           ./tests/Integration/onec-agent-label-card.ps1
           ./tests/Integration/onec-agent-upgrade.ps1
           ./tests/Integration/onec-agent-purchase.ps1
+          powershell.exe -NoProfile -ExecutionPolicy Bypass -File ./tests/Integration/onec-agent-supply.ps1

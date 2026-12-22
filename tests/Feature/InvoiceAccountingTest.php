@@ -204,11 +204,13 @@ class InvoiceAccountingTest extends TestCase
         $this->assertTrue($task->payload['live_supply']);
         $this->assertNull(app(OneCAgentTasks::class)->claimNext(['onec_order'], 10));
         $this->assertFalse(app(InvoiceAccounting::class)->editable($invoice));
-        $claimed = app(OneCAgentTasks::class)->claimNext(['onec_order'], 21);
+        $this->assertNull(app(OneCAgentTasks::class)->claimNext(['onec_order'], 27));
+        $claimed = app(OneCAgentTasks::class)->claimNext(['onec_order'], 28);
         $this->assertSame($task->id, $claimed->id);
         $wire = app(OneCAgentTasks::class)->handler($task->type)->lines($claimed);
         $this->assertContains('supply|live', $wire);
-        $this->assertContains('mode|load', $wire);
+        $this->assertContains('mode|number-then-agree', $wire);
+        $this->assertNotContains('mode|load', $wire);
         $this->assertTrue($task->payload['body']['Согласован']);
         $this->assertSame($task->payload['body']['Date'], $task->payload['body']['ДатаСогласования']);
         $this->assertStringContainsString('find|', implode("\n", $wire));
@@ -300,6 +302,22 @@ class InvoiceAccountingTest extends TestCase
         $this->assertSame('2632.04', $invoice->total);
     }
 
+    public function test_number_repair_only_targets_the_linked_draft_and_never_issues_create(): void
+    {
+        $invoice = $this->invoice();
+        $key = fake()->uuid();
+        $invoice->forceFill(['onec_invoice_guid' => $key, 'onec_invoice_number' => '           '])->save();
+        $tasks = app(OneCAgentTasks::class);
+        $task = $tasks->enqueue('onec_order', $invoice, 'Номер', null, ['invoice' => true, 'number_only' => $key]);
+        $this->assertNull($tasks->claimNext(['onec_order'], 27));
+        $claimed = $tasks->claimNext(['onec_order'], 28);
+        $this->assertSame($task->id, $claimed->id);
+        $this->assertSame(['number-only|'.$key.'|kotlov-invoice-'.$invoice->id.'|'.$invoice->fresh()->total], $tasks->handler('onec_order')->lines($claimed));
+        $tasks->finish($claimed, ['ok' => true, 'data' => ['document_key' => $key, 'document_number' => '00УТ-123456']]);
+        $this->assertSame('00УТ-123456', $invoice->fresh()->onec_invoice_number);
+        $this->assertSame($key, $invoice->fresh()->onec_invoice_guid);
+    }
+
     public function test_failed_export_retries_the_frozen_body_and_cannot_be_recalculated(): void
     {
         $user = User::factory()->create(['role' => 'admin', 'onec_user_key' => '00000000-0000-4000-8000-000000000099']);
@@ -310,7 +328,7 @@ class InvoiceAccountingTest extends TestCase
         $tasks = app(OneCAgentTasks::class);
         // MySQL JSON normalizes object order and numeric representation on the first write.
         $frozenBody = $task->fresh()->payload['body'];
-        $claimed = $tasks->claimNext(['onec_order'], 21);
+        $claimed = $tasks->claimNext(['onec_order'], 28);
         $tasks->finish($claimed, ['ok' => false, 'error' => 'Ошибка тестового соединения']);
         $this->assertFalse(app(InvoiceAccounting::class)->editable($invoice));
         $tasks->retry($task->fresh());
@@ -512,7 +530,7 @@ class InvoiceAccountingTest extends TestCase
         $task = app(OneCInvoiceExport::class)->enqueue($invoice, $profile->id, $user);
         $tasks = app(OneCAgentTasks::class);
         $this->assertNotContains('mode|load', $tasks->handler($task->type)->lines($task));
-        $claimed = $tasks->claimNext(['onec_order'], 21);
+        $claimed = $tasks->claimNext(['onec_order'], 28);
         $guid = '00000000-0000-4000-8000-000000000999';
         $tasks->finish($claimed, ['ok' => true, 'data' => ['document_key' => $guid, 'document_number' => 'TEST-2503']]);
         $check = $tasks->claimNext(['doc_status'], 21);

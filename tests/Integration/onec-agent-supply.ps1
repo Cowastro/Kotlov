@@ -312,4 +312,45 @@ Assert-Equal 'КОбеспечению' $script:postedBody['Товары'][1]['�
 $script:exists = $true; $script:postedBody = $null
 [void](Do-Create @('supply|live', 'find|Document_Test?$top=1', ('body|' + $payload)) 'Document_ЗаказКлиента')
 Assert-Equal $null $script:postedBody 'existing order never created twice'
+$m = Native-Mock
+$m.connection.РежимЗаписиДокумента['Запись']='save'
+$m.connection | Add-Member ScriptMethod CommitTransaction { $script:nativeActive=$false }
+$script:draft = New-Object PSObject -Property @{Номер='           ';Проведен=$false;ПометкаУдаления=$false;НомерПоДаннымКлиента='kotlov-invoice-90';СуммаДокумента=1023;ОбменДанными=@{}}
+$script:draft | Add-Member ScriptMethod УстановитьНовыйНомер { param($prefix) $this.Номер=$prefix+'001234' }
+$script:draft | Add-Member ScriptMethod Записать { param($mode) if ($mode -ne 'save') { throw 'posted' }; $script:nativeWrites++ }
+$reference = New-Object PSObject
+$reference | Add-Member ScriptMethod ПолучитьОбъект { return $script:draft }
+Assert-Fails { Set-EmptyInvoiceNumber $m.connection $reference 'kotlov-invoice-91' 1023 } 'изменился'
+$script:draft.Проведен=$true
+Assert-Fails { Set-EmptyInvoiceNumber $m.connection $reference 'kotlov-invoice-90' 1023 } 'изменился'
+$script:draft.Проведен=$false
+Set-EmptyInvoiceNumber $m.connection $reference 'kotlov-invoice-90' 1023
+Assert-Equal '00УТ-001234' $script:draft.Номер 'number assigned by 1C'
+Assert-Fails { Set-EmptyInvoiceNumber $m.connection $reference 'kotlov-invoice-90' 1023 } 'изменился'
+Assert-Equal 1 $script:nativeWrites 'only one unposted write'
+
+$script:exists=$false
+$d['Posted']=$false; $d['Согласован']=$true; $d['НомерПоДаннымКлиента']='kotlov-invoice-90'
+$payload = [Convert]::ToBase64String($Utf8.GetBytes($json.Serialize($d)))
+function Log($message) { throw $message }
+function Read-SupplyDocument($url) {
+    $script:invoiceRead['Согласован']=$script:patched
+    return @{doc=$script:invoiceRead;etag='version1'}
+}
+$script:invoiceRead=$d.Clone(); $script:patched=$false
+function Invoke-Curl($url,$method,$headers,$user,$bodyFile,$form,$outFile) {
+    if ($method -eq 'GET') { [IO.File]::WriteAllText($outFile,'{"value":[]}',$Utf8); return '200' }
+    if ($method -eq 'POST') {
+        Assert-Equal $false ($headers -contains '1C_OData-DataLoadMode: true') 'native numbering on create'
+        [IO.File]::WriteAllText($outFile,$json.Serialize(@{Ref_Key=$key;Number='TEST-1C'}),$Utf8)
+        return '201'
+    }
+    Assert-Equal 'PATCH' $method 'approval only'
+    Assert-Equal $true ($headers -contains 'If-Match: version1') 'approval checks version'
+    Assert-Equal '{"Согласован":true}' (Read-Answer $bodyFile) 'no order rows updated'
+    $script:patched=$true
+    return '204'
+}
+[void](Do-Create @('supply|live','mode|number-then-agree','find|Document_Test?$top=1',('body|'+$payload)) 'Document_ЗаказКлиента')
+Assert-Equal $true $script:patched 'agreement restored after numbering'
 Write-Output ('PASS: agent supply, ' + $script:checks + ' assertions; network calls: 0')
