@@ -54,7 +54,9 @@ class PromotionController extends Controller
         $ecokaminSaleCount = Product::query()->active()->notArchived()->inActiveSaleCampaign(ApplyEcokaminOctoberSaleCommand::CAMPAIGN)->count();
         $clearanceCount = Product::query()->active()->notArchived()->clearance()->count();
 
-        return view('pages.promotions', compact('title', 'description', 'canonical', 'ogImage', 'evoProduct', 'hottaProducts', 'saleProducts', 'ecokaminSaleCount', 'clearanceCount'));
+        $giftProduct = EcokaminPromotion::giftProduct();
+
+        return view('pages.promotions', compact('giftProduct', 'title', 'description', 'canonical', 'ogImage', 'evoProduct', 'hottaProducts', 'saleProducts', 'ecokaminSaleCount', 'clearanceCount'));
     }
 
     public function ecokamin()
@@ -76,7 +78,9 @@ class PromotionController extends Controller
         $description = 'Угловые левые камины Прага −30%, Мадрид и Мюнхен Гигант, Родос 800/900, Деревенька −25%, топки Вега и Дельта до −28%, Альфа до −25%, камины Мадрид, Рио, Крит, Эклипс −20%, Мюнхен, Три стекла и печи-камины Бавария −15% до '.$endsAt->format('d.m.Y').'. Цены на сайте уже со скидкой, доставка по Беларуси.';
         $canonical = 'https://kotlov.by/akcii/ecokamin-skidki';
 
-        return view('pages.promotion-ecokamin', compact('fireboxProducts', 'fireplaceProducts', 'bavariaProducts', 'endsAt', 'title', 'description', 'canonical'));
+        $giftProduct = EcokaminPromotion::giftProduct();
+
+        return view('pages.promotion-ecokamin', compact('giftProduct', 'fireboxProducts', 'fireplaceProducts', 'bavariaProducts', 'endsAt', 'title', 'description', 'canonical'));
     }
 
     /**
