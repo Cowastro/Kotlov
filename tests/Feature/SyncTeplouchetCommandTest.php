@@ -204,6 +204,11 @@ class SyncTeplouchetCommandTest extends TestCase
             $code = Artisan::call('supplier:sync-teplouchet', ['--apply' => true, '--match-existing' => true, '--sync-retail-prices' => true]);
             $this->assertSame(0, $code, Artisan::output());
         };
+        $same = $card('Wilo', 'Циркуляционный насос Wilo TOP-Z 25/6 EM PN6/10', 1541);
+        foreach ([$free, $same, $far, $imp] as $product) {
+            $product->forceFill(['requires_price_confirmation' => true])->save();
+        }
+
         $run();
         $run();
 
@@ -212,6 +217,10 @@ class SyncTeplouchetCommandTest extends TestCase
         $this->assertSame(['2040.00', '2346.00'], [$offer($free)->price_byn, (string) $free->fresh()->price]);
         $this->assertTrue($offer($free)->in_stock);
         $this->assertSame(Product::AVAILABILITY_IN_STOCK, $free->fresh()->effectiveAvailabilityStatus());
+        $this->assertTrue($free->fresh()->hasVerifiedPublicPrice());
+        $this->assertTrue($same->fresh()->hasVerifiedPublicPrice());
+        $this->assertTrue($far->fresh()->requires_price_confirmation, 'A price under review is not confirmed.');
+        $this->assertTrue($imp->fresh()->requires_price_confirmation, 'Another supplier confirms its own price.');
         // 2 586.85 is below the purchase price of 3 190: corrected although the difference is over 30%.
         $this->assertSame('3668.50', (string) $loss->fresh()->price);
         $this->assertSame(['1962.00', '9000.00'], [$offer($far)->price_byn, (string) $far->fresh()->price]);
