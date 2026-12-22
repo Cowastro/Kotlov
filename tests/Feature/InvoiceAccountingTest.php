@@ -560,6 +560,37 @@ class InvoiceAccountingTest extends TestCase
         $this->assertTrue($invoice->fresh()->onec_invoice_state['posted']);
     }
 
+    public function test_contract_deadline_is_counted_from_invoice_and_exported_for_selected_buyer_contract(): void
+    {
+        $this->travelTo(now('Europe/Minsk')->setDate(2026, 12, 22)->setTime(12, 0));
+        $user = User::factory()->create(['role' => 'admin', 'onec_user_key' => '00000000-0000-4000-8000-000000000099']);
+        $invoice = $this->calculate($this->invoice(), $user);
+        $invoice->update(['issued_at' => '2026-12-22', 'client_unp' => '123456789', 'client_company' => 'Компания']);
+        $this->mappings($invoice, $user);
+        $profile = $this->profile();
+        $profile->update(['customer_mode' => 'company', 'payment_stage' => ['ВариантОплаты' => 'КредитСдвиг', 'Сдвиг' => 5]]);
+        $buyer = '00000000-0000-4000-8000-000000000701';
+        OneCReference::create(['kind' => 'counterparty', 'ref_key' => $buyer, 'owner_key' => '00000000-0000-4000-8000-000000000702', 'inn' => '123456789', 'description' => 'Компания']);
+        $key = '00000000-0000-4000-8000-000000000703';
+        $ref = OneCReference::create(['kind' => 'contract', 'ref_key' => $key, 'description' => 'Договор поставки № ДГ-2026-00007 от 22.12.2026',
+            'data' => ['Контрагент_Key' => $buyer, 'Организация_Key' => $profile->header['Организация_Key']]]);
+        $invoice->contracts()->create(['number' => 'ДГ-2026-00007', 'terms_snapshot' => ['payment_type' => 'prepayment', 'payment_days' => 3, 'delivery_method' => 'pickup'],
+            'status' => 'generated', 'buyer_snapshot' => ['unp' => '123456789'], 'seller_snapshot' => []]);
+        $export = app(OneCInvoiceExport::class);
+        $body = $export->preview($invoice->fresh(), $profile->id, $user)['body'];
+        $stage = $body['ЭтапыГрафикаОплаты'][0];
+        $this->assertFalse($body['Posted']);
+        $this->assertSame('ПредоплатаДоОтгрузки', $stage['ВариантОплаты']);
+        $this->assertSame('2026-12-28T00:00:00', $stage['ДатаПлатежа']);
+        $this->assertSame(6, $stage['Сдвиг']);
+        $this->assertSame(100, $stage['ПроцентПлатежа']);
+        $this->assertSame(2632.20, $stage['СуммаПлатежа']);
+        $this->travel(1)->day();
+        $this->assertSame(5, $export->preview($invoice->fresh(), $profile->id, $user, $key)['body']['ЭтапыГрафикаОплаты'][0]['Сдвиг']);
+        $ref->update(['description' => 'Договор ДГ-2026-000070']);
+        $this->assertStringNotContainsString('28.12.2026', $export->preview($invoice->fresh(), $profile->id, $user, $key)['body']['Комментарий']);
+    }
+
     public function test_pickup_exports_payment_terms_and_overrides_only_explicit_full_prepayment(): void
     {
         $user = User::factory()->create(['role' => 'admin', 'onec_user_key' => '00000000-0000-4000-8000-000000000099']);
