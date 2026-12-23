@@ -66,6 +66,12 @@ class AdminPanelProvider extends PanelProvider
                 fn () => request()->boolean('mail_timing') ? view('filament.resources.crm-mail-threads.timing') : '',
                 [ListCrmMailThreads::class],
             )
+            ->renderHook(
+                PanelsRenderHook::HEAD_END,
+                fn () => auth()->check() && ! request()->routeIs('filament.admin.resources.crm-mail-threads.index')
+                    ? view('filament.resources.crm-mail-threads.sidebar-prefetch')
+                    : '',
+            )
             ->databaseNotifications()
             ->globalSearch(ClientPhoneGlobalSearchProvider::class)
             ->renderHook(PanelsRenderHook::GLOBAL_SEARCH_BEFORE, fn () => view('filament.admin.contact-request-indicator'))
