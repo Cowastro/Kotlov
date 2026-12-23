@@ -18,6 +18,7 @@ class CrmMailListPerformanceTest extends TestCase
 
     public function test_list_uses_one_document_query_and_loads_only_the_requested_menu(): void
     {
+        config(['office_assistant.enabled' => true]);
         $manager = User::factory()->create(['role' => 'manager', 'is_active' => true, 'is_crm_user' => true]);
         $this->actingAs($manager);
         $box = CrmMailbox::create(['name' => 'Shared', 'email' => 'team@example.com', 'username' => 'team']);
@@ -42,6 +43,9 @@ class CrmMailListPerformanceTest extends TestCase
         $rows = $page->instance()->getTableRecords()->getCollection()->keyBy('id');
         $row = $rows[$threads[0]->id];
         $this->assertFalse($row->relationLoaded('clientHistoryThreads'));
+        $this->assertFalse($row->relationLoaded('latestMessage'));
+        $this->assertSame('incoming', $row->list_direction);
+        $this->assertStringNotContainsString('office_assistant_cases', implode(' ', array_column(DB::getQueryLog(), 'query')));
         $this->assertEqualsCanonicalizing([$quote->id, $invoice->id],
             app(CrmMailClientContext::class)->commercialDocuments($row)->pluck('id')->all());
         $this->assertSame($quote->id, CrmMailThreadResource::linkedQuote($row)?->id);
@@ -50,9 +54,17 @@ class CrmMailListPerformanceTest extends TestCase
         DB::disableQueryLog();
         $this->assertCount(1, $queries);
         $page->assertDontSee('В потенциальные сделки')
-            ->set('openMailMenu', $row->id)->assertSee('В потенциальные сделки')
+            ->assertDontSee('Проверка почты')
+            ->set('openMailMenu', $row->id)->assertSee('В потенциальные сделки')->assertSee('Виртуальный ассистент')
             ->callTableAction('close', $row);
         $this->assertSame('closed', $row->fresh()->status);
+    }
+
+    public function test_mail_timing_is_opt_in_for_the_list(): void
+    {
+        $this->actingAs(User::factory()->create(['role' => 'admin', 'is_active' => true, 'is_crm_user' => true]));
+        $this->get('/admin/crm-mail-threads')->assertOk()->assertDontSee('CRM mail timings');
+        $this->get('/admin/crm-mail-threads?mail_timing=1')->assertOk()->assertSee('CRM mail timings');
     }
 
     public function test_cached_folder_counts_follow_access_and_personal_reads(): void
