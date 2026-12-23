@@ -5,6 +5,7 @@ namespace App\Filament\Resources\CrmMailThreads;
 use App\Filament\Resources\CommercialDocuments\CommercialDocumentResource;
 use App\Filament\Resources\CrmCounterparties\CrmCounterpartyResource;
 use App\Filament\Resources\CrmMailThreads\Actions\AssignMailThreadAction;
+use App\Filament\Resources\CrmMailThreads\Actions\MailRowActions;
 use App\Filament\Resources\CrmMailThreads\Actions\ManageMailThreadNotesAction;
 use App\Filament\Resources\CrmMailThreads\Actions\OfficeAssistantActions;
 use App\Filament\Resources\CrmMailThreads\Pages\EditCrmMailThread;
@@ -31,7 +32,6 @@ use App\Services\CrmMail\SupplierRequestMailDraftService;
 use App\Services\Market\MarketWebResearchService;
 use BackedEnum;
 use Filament\Actions\Action;
-use Filament\Actions\ActionGroup;
 use Filament\Actions\BulkAction;
 use Filament\Actions\BulkActionGroup;
 use Filament\Actions\EditAction;
@@ -354,7 +354,6 @@ class CrmMailThreadResource extends Resource
                 TextColumn::make('counterparty.name')->label('CRM')->placeholder('Новый лид')
                     ->extraCellAttributes(['class' => 'crm-mail-client-cell'])
                     ->description(fn (CrmMailThread $record): ?string => $record->contact?->full_name)
-                    ->tooltip(fn (CrmMailThread $record): string => app(CrmMailClientContext::class)->historySummary($record))
                     ->url(fn (CrmMailThread $record): ?string => $record->counterparty
                         ? CrmCounterpartyResource::getUrl('view', ['record' => $record->counterparty])
                         : null)
@@ -503,8 +502,6 @@ class CrmMailThreadResource extends Resource
                     ->action(fn (ListCrmMailThreads $livewire) => $livewire->selectMailTab('all')),
             ])
             ->recordActions([
-                OfficeAssistantActions::start()->iconButton()->tooltip('Виртуальный ассистент'),
-                OfficeAssistantActions::review()->iconButton()->tooltip('Проверить подготовленное'),
                 ViewAction::make()->label('Открыть')
                     ->iconButton()
                     ->tooltip('Открыть письмо')
@@ -627,7 +624,9 @@ class CrmMailThreadResource extends Resource
 
                         return redirect(CommercialDocumentResource::getUrl('create'));
                     }),
-                ActionGroup::make([
+                MailRowActions::make([
+                    OfficeAssistantActions::start(),
+                    OfficeAssistantActions::review(),
                     Action::make('edit_draft')
                         ->label('Редактировать черновик')
                         ->icon('heroicon-o-pencil-square')
@@ -948,6 +947,16 @@ class CrmMailThreadResource extends Resource
 
     public static function linkedQuote(CrmMailThread $record): ?CommercialDocument
     {
+        if ($record->relationLoaded('mailListQuotes')) {
+            if (! auth()->user()?->is_active || ! auth()->user()->isManager() || ! static::canView($record)) {
+                return null;
+            }
+
+            return $record->getRelation('mailListQuotes')->first(
+                fn (CommercialDocument $quote): bool => CommercialDocumentResource::canView($quote),
+            );
+        }
+
         return app(MailQuoteHandoff::class)->linkedQuote($record);
     }
 

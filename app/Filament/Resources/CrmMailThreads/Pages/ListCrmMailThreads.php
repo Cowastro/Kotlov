@@ -7,6 +7,7 @@ use App\Filament\Resources\CrmMailThreads\CrmMailThreadResource;
 use App\Models\CrmMailbox;
 use App\Models\CrmMailMessage;
 use App\Models\CrmMailThread;
+use App\Services\CrmMail\CrmMailClientContext;
 use App\Services\CrmMail\CrmMailSender;
 use App\Services\CrmMail\ImapMailboxSynchronizer;
 use App\Services\CrmMail\SupplierRequestMailDraftService;
@@ -21,7 +22,11 @@ use Filament\Schemas\Components\Tabs\Tab;
 use Filament\Schemas\Components\View;
 use Filament\Schemas\Schema;
 use Filament\View\PanelsRenderHook;
+use Illuminate\Contracts\Pagination\CursorPaginator;
+use Illuminate\Contracts\Pagination\Paginator;
 use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\DB;
 use Livewire\Attributes\Url;
 use Throwable;
 
@@ -72,10 +77,45 @@ class ListCrmMailThreads extends ListRecords
         }
     }
 
+    public ?int $openMailMenu = null;
+
+    protected function paginateTableQuery(Builder $query): Paginator | CursorPaginator
+    {
+        $page = parent::paginateTableQuery($query);
+        app(CrmMailClientContext::class)->preloadListDocuments($page->getCollection());
+
+        return $page;
+    }
+
+    private array $pageCounts = [];
+
+    private function folderCounts(?int $mailboxId): array
+    {
+        if (isset($this->pageCounts[$mailboxId])) {
+            return $this->pageCounts[$mailboxId];
+        }
+
+        $user = auth()->user();
+        $access = CrmMailbox::query()->visibleTo($user)->orderBy('id')->pluck('id');
+        $reads = DB::table('crm_mail_message_reads')->where('user_id', $user->id)->count();
+        $key = 'crm-mail:folders:'.hash('sha256', json_encode([
+            $user->id, $user->isAdmin(), $access, $mailboxId, $reads,
+        ]));
+
+        return $this->pageCounts[$mailboxId] = Cache::remember($key, 15, fn () => static::messageBadgeCounts($mailboxId) + [
+            'needs_response' => static::threadQueryForMailbox($mailboxId)->awaitingReply()->count(),
+            'my_work' => static::threadQueryForMailbox($mailboxId)->assignedWork((int) $user->id)->count(),
+            'potential_deals' => static::threadQueryForMailbox($mailboxId)->potentialDeals()->count(),
+            'follow_up' => static::threadQueryForMailbox($mailboxId)->followUpDue()->count(),
+            'clients' => static::threadQueryForMailbox($mailboxId)
+                ->clientAwaitingReply(CrmMailThread::clientWaitingRecentSince())->count(),
+        ]);
+    }
+
     public function getTabs(): array
     {
         $mailboxId = $this->selectedMailboxId();
-        $messageCounts = static::messageBadgeCounts($mailboxId);
+        $messageCounts = $this->folderCounts($mailboxId);
 
         $tabs = [
             'inbox' => Tab::make('Рабочая почта')
@@ -89,12 +129,12 @@ class ListCrmMailThreads extends ListRecords
                 ->modifyQueryUsing(fn (Builder $query): Builder => $this->showsClientsAwaitingReply()
                     ? $query->clientAwaitingReply(CrmMailThread::clientWaitingRecentSince())
                     : $query->awaitingReply())
-                ->badge(static::threadQueryForMailbox($mailboxId)->awaitingReply()->count() ?: null)
+                ->badge($messageCounts['needs_response'] ?: null)
                 ->badgeColor('danger'),
             'my_work' => Tab::make('Мои в работе')
                 ->icon('heroicon-o-briefcase')
                 ->modifyQueryUsing(fn (Builder $query): Builder => $query->assignedWork((int) auth()->id()))
-                ->badge(static::threadQueryForMailbox($mailboxId)->assignedWork((int) auth()->id())->count() ?: null)
+                ->badge($messageCounts['my_work'] ?: null)
                 ->badgeColor('info'),
             'unread' => Tab::make('Непрочитанные')
                 ->icon('heroicon-o-envelope')
@@ -113,12 +153,12 @@ class ListCrmMailThreads extends ListRecords
             'potential_deals' => Tab::make('Потенциальные сделки')
                 ->icon('heroicon-o-currency-dollar')
                 ->modifyQueryUsing(fn (Builder $query): Builder => $query->potentialDeals())
-                ->badge(static::threadQueryForMailbox($mailboxId)->potentialDeals()->count() ?: null)
+                ->badge($messageCounts['potential_deals'] ?: null)
                 ->badgeColor('info'),
             'follow_up' => Tab::make('Нужен контроль')
                 ->icon('heroicon-o-bell-alert')
                 ->modifyQueryUsing(fn (Builder $query): Builder => $query->followUpDue())
-                ->badge(static::threadQueryForMailbox($mailboxId)->followUpDue()->count() ?: null)
+                ->badge($messageCounts['follow_up'] ?: null)
                 ->badgeColor('danger'),
             'drafts' => Tab::make('Черновики')
                 ->icon('heroicon-o-document-text')
@@ -200,7 +240,7 @@ class ListCrmMailThreads extends ListRecords
     {
         $query = static::threadQueryForMailbox(
             $this->selectedMailboxId(),
-            CrmMailThreadResource::getEloquentQuery()->without('messages'),
+            CrmMailThreadResource::getEloquentQuery()->without(['messages', 'commercialDocuments']),
         );
 
         return match (true) {
@@ -217,8 +257,7 @@ class ListCrmMailThreads extends ListRecords
 
     public function clientsAwaitingReplyCount(): int
     {
-        return static::threadQueryForMailbox($this->selectedMailboxId())
-            ->clientAwaitingReply(CrmMailThread::clientWaitingRecentSince())->count();
+        return $this->folderCounts($this->selectedMailboxId())['clients'];
     }
 
     /** One click: open «Требуют реакции» with the customer preset, or switch the preset off again. */
