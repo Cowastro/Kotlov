@@ -60,11 +60,28 @@ class CrmMailListPerformanceTest extends TestCase
         $this->assertSame('closed', $row->fresh()->status);
     }
 
+    public function test_sidebar_prefetch_is_only_for_the_exact_mail_list_and_never_opens_threads(): void
+    {
+        $this->actingAs(User::factory()->create(['role' => 'admin', 'is_active' => true, 'is_crm_user' => true]));
+        $html = $this->get('/admin')->assertOk()->getContent();
+        $this->assertSame(1, preg_match('~<script type="speculationrules">(.*?)</script>~s', $html, $matches));
+        $rules = json_decode($matches[1], true, flags: JSON_THROW_ON_ERROR);
+        $this->assertSame(['prefetch' => [[
+            'where' => ['and' => [
+                ['href_matches' => '/admin/crm-mail-threads'],
+                ['selector_matches' => 'a.fi-sidebar-item-btn:not([aria-current])'],
+            ]],
+            'eagerness' => 'moderate',
+        ]]], $rules);
+        $this->get('/admin/crm-mail-threads')->assertOk()->assertDontSee('speculationrules');
+    }
+
     public function test_mail_timing_is_opt_in_for_the_list(): void
     {
         $this->actingAs(User::factory()->create(['role' => 'admin', 'is_active' => true, 'is_crm_user' => true]));
         $this->get('/admin/crm-mail-threads')->assertOk()->assertDontSee('CRM mail timings');
         $this->get('/admin/crm-mail-threads?mail_timing=1')->assertOk()->assertSee('CRM mail timings');
+        $this->from(url('/admin').'?mail_timing=1')->get('/admin/crm-mail-threads')->assertOk()->assertSee('CRM mail timings');
     }
 
     public function test_cached_folder_counts_follow_access_and_personal_reads(): void
