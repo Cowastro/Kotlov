@@ -98,11 +98,11 @@ class ListCrmMailThreads extends ListRecords
         $user = auth()->user();
         $access = CrmMailbox::query()->visibleTo($user)->orderBy('id')->pluck('id');
         $reads = DB::table('crm_mail_message_reads')->where('user_id', $user->id)->count();
-        $key = 'crm-mail:folders:'.hash('sha256', json_encode([
+        $key = 'crm-mail:folders:v2:'.hash('sha256', json_encode([
             $user->id, $user->isAdmin(), $access, $mailboxId, $reads,
         ]));
 
-        return $this->pageCounts[$mailboxId] = Cache::remember($key, 15, fn () => static::messageBadgeCounts($mailboxId) + [
+        return $this->pageCounts[$mailboxId] = Cache::remember($key, 15, fn () => static::countMessages($mailboxId, visibleOnly: true) + [
             'needs_response' => static::threadQueryForMailbox($mailboxId)->awaitingReply()->count(),
             'my_work' => static::threadQueryForMailbox($mailboxId)->assignedWork((int) $user->id)->count(),
             'potential_deals' => static::threadQueryForMailbox($mailboxId)->potentialDeals()->count(),
@@ -110,6 +110,15 @@ class ListCrmMailThreads extends ListRecords
             'clients' => static::threadQueryForMailbox($mailboxId)
                 ->clientAwaitingReply(CrmMailThread::clientWaitingRecentSince())->count(),
         ]);
+    }
+
+    private array $extraCounts = [];
+
+    private function otherMessageCounts(?int $mailboxId): array
+    {
+        // The folder picker renders labels only. Do not scan message history
+        // for its badges unless a caller actually asks for one.
+        return $this->extraCounts[$mailboxId] ??= static::messageBadgeCounts($mailboxId);
     }
 
     public function getTabs(): array
@@ -123,7 +132,7 @@ class ListCrmMailThreads extends ListRecords
                 ->modifyQueryUsing(fn (Builder $query): Builder => $query
                     ->whereNotIn('status', ['draft', 'spam', 'closed'])
                     ->whereHas('messages', fn (Builder $messages): Builder => $messages->where('direction', 'incoming')))
-                ->badge($messageCounts['inbox'] ?: null),
+                ->badge(fn () => $this->otherMessageCounts($mailboxId)['inbox'] ?: null),
             'needs_response' => Tab::make('Требуют реакции')
                 ->icon('heroicon-o-flag')
                 ->modifyQueryUsing(fn (Builder $query): Builder => $this->showsClientsAwaitingReply()
@@ -163,28 +172,28 @@ class ListCrmMailThreads extends ListRecords
             'drafts' => Tab::make('Черновики')
                 ->icon('heroicon-o-document-text')
                 ->modifyQueryUsing(fn (Builder $query): Builder => $query->where('status', 'draft'))
-                ->badge($messageCounts['drafts'] ?: null)
+                ->badge(fn () => $this->otherMessageCounts($mailboxId)['drafts'] ?: null)
                 ->badgeColor('warning'),
             'sent' => Tab::make('Исходящие')
                 ->icon('heroicon-o-paper-airplane')
                 ->modifyQueryUsing(fn (Builder $query): Builder => $query
                     ->whereNotIn('status', ['draft', 'spam', 'closed'])
                     ->latestMessageDirection('outgoing'))
-                ->badge($messageCounts['sent'] ?: null)
+                ->badge(fn () => $this->otherMessageCounts($mailboxId)['sent'] ?: null)
                 ->badgeColor('success'),
             'spam' => Tab::make('Спам')
                 ->icon('heroicon-o-no-symbol')
                 ->modifyQueryUsing(fn (Builder $query): Builder => $query->where('status', 'spam'))
-                ->badge($messageCounts['spam'] ?: null)
+                ->badge(fn () => $this->otherMessageCounts($mailboxId)['spam'] ?: null)
                 ->badgeColor('danger'),
             'trash' => Tab::make('Корзина')
                 ->icon('heroicon-o-trash')
                 ->modifyQueryUsing(fn (Builder $query): Builder => $query->onlyTrashed())
-                ->badge($messageCounts['trash'] ?: null)
+                ->badge(fn () => $this->otherMessageCounts($mailboxId)['trash'] ?: null)
                 ->badgeColor('danger'),
             'all' => Tab::make('Все письма')
                 ->icon('heroicon-o-queue-list')
-                ->badge($messageCounts['all']),
+                ->badge(fn () => $this->otherMessageCounts($mailboxId)['all']),
         ];
         if (config('mail_intent.enabled')) {
             $tabs['meaning_review'] = Tab::make('Проверить смысл')->icon('heroicon-o-question-mark-circle')->modifyQueryUsing(fn (Builder $q): Builder => $q->whereHas('mailAssessments', fn ($a) => $a->where('category', 'unclear')->whereNull('approved_at')));
@@ -205,6 +214,11 @@ class ListCrmMailThreads extends ListRecords
      */
     public static function messageBadgeCounts(?int $mailboxId = null): array
     {
+        return static::countMessages($mailboxId, visibleOnly: false);
+    }
+
+    private static function countMessages(?int $mailboxId, bool $visibleOnly): array
+    {
         $present = 'badge_thread.deleted_at IS NULL';
         $active = "$present AND badge_thread.status NOT IN ('draft', 'spam', 'closed')";
         $readReceipt = auth()->id() !== null ? CrmMailMessage::readReceiptQuery(auth()->id()) : null;
@@ -219,6 +233,10 @@ class ListCrmMailThreads extends ListRecords
             'trash' => 'badge_thread.deleted_at IS NOT NULL',
             'all' => $present,
         ];
+        if ($visibleOnly) {
+            $conditions = array_intersect_key($conditions, ['unread' => true, 'incoming' => true]);
+        }
+
         $query = CrmMailMessage::query()->visibleTo(auth()->user())
             ->join('crm_mail_threads as badge_thread', 'badge_thread.id', '=', 'crm_mail_messages.thread_id')
             ->when($mailboxId, fn (Builder $query): Builder => $query->where('crm_mail_messages.mailbox_id', $mailboxId));
@@ -240,7 +258,10 @@ class ListCrmMailThreads extends ListRecords
     {
         $query = static::threadQueryForMailbox(
             $this->selectedMailboxId(),
-            CrmMailThreadResource::getEloquentQuery()->without(['messages', 'commercialDocuments']),
+            CrmMailThreadResource::getEloquentQuery()->withOnly(['assignedUser', 'counterparty', 'contact'])
+                ->addSelect(['list_direction' => CrmMailMessage::query()
+                    ->select('direction')->whereColumn('thread_id', 'crm_mail_threads.id')
+                    ->orderByDesc('id')->limit(1)]),
         );
 
         return match (true) {

@@ -995,7 +995,10 @@ class CrmMailThreadResource extends Resource
 
     public static function mailReadLabel(CrmMailThread $record): string
     {
-        $direction = match ($record->latestMessage?->direction) {
+        $latest = array_key_exists('list_direction', $record->getAttributes())
+            ? $record->list_direction
+            : $record->latestMessage?->direction;
+        $direction = match ($latest) {
             'incoming' => 'Входящее',
             'outgoing' => 'Исходящее',
             'draft' => 'Черновик',

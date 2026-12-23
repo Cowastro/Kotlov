@@ -13,6 +13,13 @@ final class MailRowActions extends ActionGroup
         return $this->baseIsHidden();
     }
 
+    protected function resolveIsHiddenInGroup(): bool
+    {
+        // Filament checks child visibility even for a collapsed group. The
+        // trigger only needs its own conditions until the panel is rendered.
+        return $this->evaluate($this->isHidden) || ! $this->evaluate($this->isVisible);
+    }
+
     public function toEmbeddedHtml(): string
     {
         $id = (int) $this->getRecord()->getKey();

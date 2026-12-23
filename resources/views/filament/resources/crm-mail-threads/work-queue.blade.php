@@ -55,7 +55,7 @@
     <details class="crm-mail-queue__health">
         <summary>Состояние синхронизации</summary>
         <div>
-            @livewire(\App\Filament\Widgets\CrmMailHealthOverview::class, key('mail-queue-health'))
+            @livewire(\App\Filament\Widgets\CrmMailHealthOverview::class, ['lazy' => true], key('mail-queue-health'))
         </div>
     </details>
 </div>

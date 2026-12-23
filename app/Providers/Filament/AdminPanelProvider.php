@@ -6,6 +6,7 @@ use App\Filament\GlobalSearch\ClientPhoneGlobalSearchProvider;
 use App\Filament\Pages\Auth\EditProfile;
 use App\Filament\Pages\Dashboard;
 use App\Filament\Resources\Products\Pages\EditProduct;
+use App\Filament\Resources\CrmMailThreads\Pages\ListCrmMailThreads;
 use App\Filament\Resources\Products\Pages\ListProducts;
 use App\Filament\Resources\Products\Pages\ViewProduct;
 use App\Services\StaffCatalogWorkspace;
@@ -59,6 +60,11 @@ class AdminPanelProvider extends PanelProvider
             ->renderHook(
                 PanelsRenderHook::BODY_END,
                 fn () => view('filament.admin.background-polling'),
+            )
+            ->renderHook(
+                PanelsRenderHook::SCRIPTS_BEFORE,
+                fn () => request()->boolean('mail_timing') ? view('filament.resources.crm-mail-threads.timing') : '',
+                [ListCrmMailThreads::class],
             )
             ->databaseNotifications()
             ->globalSearch(ClientPhoneGlobalSearchProvider::class)
