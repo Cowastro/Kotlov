@@ -81,6 +81,7 @@ class CrmMailListPerformanceTest extends TestCase
         $this->actingAs(User::factory()->create(['role' => 'admin', 'is_active' => true, 'is_crm_user' => true]));
         $this->get('/admin/crm-mail-threads')->assertOk()->assertDontSee('CRM mail timings');
         $this->get('/admin/crm-mail-threads?mail_timing=1')->assertOk()->assertSee('CRM mail timings');
+        $this->from(url('/admin').'?mail_timing=1')->get('/admin/crm-mail-threads')->assertOk()->assertSee('CRM mail timings');
     }
 
     public function test_cached_folder_counts_follow_access_and_personal_reads(): void

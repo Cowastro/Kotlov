@@ -10,6 +10,7 @@
             const ms = value => Math.round(value)
             const values = {
                 php,
+                prefetched: nav.deliveryType === 'navigational-prefetch',
                 beforeRequest: ms(nav.requestStart),
                 wait: ms(nav.responseStart - nav.requestStart),
                 download: ms(nav.responseEnd - nav.responseStart),
