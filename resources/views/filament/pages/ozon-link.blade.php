@@ -18,6 +18,7 @@
         .ozon-link-card th { text-align: left; padding: 8px 12px; font-size: 12px; color: rgb(148, 163, 184); border-bottom: 1px solid rgba(148, 163, 184, .18); }
         .ozon-link-card td { padding: 10px 12px; vertical-align: top; border-bottom: 1px solid rgba(148, 163, 184, .12); }
         .ozon-link-card a { text-decoration: underline; }
+        .ozon-link-price { white-space: nowrap; font-variant-numeric: tabular-nums; }
         .ozon-link-good { font-weight: 700; color: rgb(22, 163, 74); }
         .ozon-link-loss { font-weight: 700; color: rgb(220, 38, 38); }
         .ozon-link-bar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; padding: 10px 14px; border-bottom: 1px solid rgba(148, 163, 184, .18); }
@@ -82,7 +83,7 @@
                 <button type="button" x-on:click="open = {}" x-show="Object.values(open).some(Boolean)" x-cloak>Свернуть все</button>
             </div>
             <table>
-                <thead><tr><th>Товар</th><th>Статус</th><th>Цена Ozon</th><th>Остаток Ozon</th><th>Маржа с штуки, BYN</th><th></th></tr></thead>
+                <thead><tr><th>Товар</th><th>Статус</th><th>Цена Ozon</th><th>Цена KOTLOV</th><th>Остаток Ozon</th><th>Маржа с штуки, BYN</th><th></th></tr></thead>
                 @foreach ($rows as $row)
                     @php
                         $listing = $row['listing'];
@@ -102,7 +103,16 @@
                                 <button type="button" class="ozon-link-toggle" aria-label="Подробнее" aria-expanded="false" x-bind:aria-expanded="(!! open[{{ $id }}]).toString()" x-on:click="open[{{ $id }}] = ! open[{{ $id }}]">▸</button>{{ $row['product']?->name ?? $listing?->name ?? $row['offer_id'] }}
                             </td>
                             <td>{{ $listing?->status ?? 'нет данных' }}@if ($row['attention'])<div class="ozon-link-bad">нужно внимание</div>@endif</td>
-                            <td>{{ $listing?->price ? $listing->price.' '.$listing->currency : '—' }}</td>
+                            <td class="ozon-link-price">{{ $listing?->price ? $listing->price.' '.$listing->currency : '—' }}</td>
+                            <td class="ozon-link-price">
+                                @if ($row['product'] && (float) $row['product']->price > 0)
+                                    <a href="{{ \App\Support\ProductCanonicalUrl::publicUrl($row['product']) ?? url('/') }}" target="_blank" rel="noopener">{{ $money((float) $row['product']->price) }} BYN</a>
+                                @elseif ($row['product'])
+                                    <span class="ozon-link-note">Цена уточняется</span>
+                                @else
+                                    <span class="ozon-link-note">Нет привязки</span>
+                                @endif
+                            </td>
                             <td>{{ $listing ? $listing->present : '—' }}</td>
                             <td>
                                 @if ($margin && $row['cost'])
@@ -121,7 +131,7 @@
                             </td>
                         </tr>
                         <tr x-show="open[{{ $id }}]" x-cloak>
-                            <td colspan="6">
+                            <td colspan="7">
                                 <div class="ozon-link-details">
                                     <div>
                                         <h4>Карточка</h4>
