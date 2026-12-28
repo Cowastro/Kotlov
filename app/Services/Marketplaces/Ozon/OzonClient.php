@@ -130,6 +130,16 @@ class OzonClient
         return $task;
     }
 
+    /** Only the price: the crossed-out price, promotions and VAT stay as they are. */
+    public function updatePrice(string $offerId, float $price, string $currency): void
+    {
+        $answer = $this->write('/v1/product/import/prices', ['prices' => [['offer_id' => $offerId, 'price' => number_format($price, 2, '.', ''), 'currency_code' => $currency]]]);
+        $row = (array) collect((array) ($answer['result'] ?? []))->firstWhere('offer_id', $offerId);
+        if (($row['updated'] ?? false) !== true) {
+            throw new RuntimeException('Ozon не принял цену: '.(data_get($row, 'errors.0.message') ?: data_get($row, 'errors.0.code') ?: 'причина не указана'));
+        }
+    }
+
     public function contentRating(int $sku): ?float
     {
         $rating = data_get($this->read('/v1/product/rating-by-sku', ['skus' => [(string) $sku]]), 'products.0.rating');

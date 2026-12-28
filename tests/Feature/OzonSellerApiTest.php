@@ -5,6 +5,7 @@ namespace Tests\Feature;
 use App\Filament\Pages\OzonLink;
 use App\Models\Category;
 use App\Models\OneCItem;
+use App\Models\OzonListing;
 use App\Models\OzonPosting;
 use App\Models\Product;
 use App\Models\User;
@@ -257,6 +258,40 @@ class OzonSellerApiTest extends TestCase
         ]);
         $this->artisan('ozon:update-content --offer=K-1 --apply')->expectsOutput('audit.ozon_content.problem=K-1:lost-100')->assertFailed();
         Http::assertNotSent($sent('/v2/product/pictures/import'));
+    }
+
+    public function test_price_is_changed_from_the_page_and_a_big_change_needs_a_confirmation(): void
+    {
+        $this->warehouseItem(['stock_on_hand' => 5]);
+        $this->catalog([]);
+        OzonListing::query()->create(['offer_id' => 'K-1', 'name' => 'Люк', 'price' => 90, 'currency' => 'BYN']);
+        OzonListing::query()->create(['offer_id' => 'OTHER', 'price' => 90, 'currency' => 'BYN']);
+        $site = (float) Product::query()->firstOrFail()->price;
+        Http::fake(['*/v1/product/import/prices' => Http::sequence()
+            ->push(['result' => [['offer_id' => 'K-1', 'updated' => true, 'errors' => []]]])
+            ->push(['result' => [['offer_id' => 'K-1', 'updated' => true, 'errors' => []]]])
+            ->push(['result' => [['offer_id' => 'K-1', 'updated' => false, 'errors' => [['code' => 'x', 'message' => 'Слишком часто']]]]])]);
+        $this->actingAs(User::factory()->create(['role' => 'admin']));
+        $page = Livewire::test(OzonLink::class)->assertSee('Изменить цену');
+        $price = fn (string $offer): string => OzonListing::query()->where('offer_id', $offer)->firstOrFail()->price;
+
+        $page->callAction('changePrice', ['price' => '9'], ['offer' => 'K-1'])->assertHasActionErrors(['confirmed']);
+        Http::assertNothingSent();
+
+        $page = Livewire::test(OzonLink::class)->callAction('changePrice', ['price' => '95.5'], ['offer' => 'K-1'])->assertHasNoActionErrors();
+        $this->assertSame('95.50', $price('K-1'));
+        Http::assertSent(fn (Request $r): bool => $r['prices'] === [['offer_id' => 'K-1', 'price' => '95.50', 'currency_code' => 'BYN']]);
+
+        $page->callAction('changePrice', ['price' => '50', 'confirmed' => true], ['offer' => 'K-1'])->assertHasNoActionErrors();
+        $this->assertSame('50.00', $price('K-1'));
+
+        $page->callAction('changePrice', ['price' => '51'], ['offer' => 'K-1'])->assertNotified('Цена не изменена');
+        $this->assertSame('50.00', $price('K-1'));
+
+        $page->callAction('changePrice', ['price' => '91'], ['offer' => 'OTHER']);
+        $this->assertSame('90.00', $price('OTHER'));
+        Http::assertSentCount(3);
+        $this->assertSame($site, (float) Product::query()->firstOrFail()->price);
     }
 
     public function test_goods_are_still_read_when_the_key_may_not_read_orders(): void

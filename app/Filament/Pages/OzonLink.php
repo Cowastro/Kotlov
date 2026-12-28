@@ -13,13 +13,21 @@ use App\Services\Marketplaces\Ozon\OzonPull;
 use App\Services\Marketplaces\Ozon\OzonStock;
 use BackedEnum;
 use Filament\Actions\Action;
+use Filament\Forms\Components\Checkbox;
+use Filament\Forms\Components\TextInput;
 use Filament\Notifications\Notification;
 use Filament\Pages\Page;
+use Filament\Schemas\Components\Utilities\Get;
 use Filament\Support\Icons\Heroicon;
+use Illuminate\Support\Facades\Log;
+use Throwable;
 
 /** Our goods and orders on Ozon next to the site price and the 1C stock. */
 class OzonLink extends Page
 {
+    /** A bigger change of the price, in percent, has to be confirmed: 9 instead of 90 would go to buyers. */
+    private const BIG_CHANGE = 30;
+
     protected static string|BackedEnum|null $navigationIcon = Heroicon::OutlinedShoppingBag;
 
     protected static ?string $navigationLabel = 'Ozon';
@@ -61,6 +69,62 @@ class OzonLink extends Page
                         : Notification::make()->title('Ozon ответил с ошибкой')->body(implode("\n", $errors))->danger()->send();
                 }),
         ];
+    }
+
+    public function changePriceAction(): Action
+    {
+        return Action::make('changePrice')
+            ->label('Изменить цену')
+            ->modalHeading('Цена на Ozon')
+            ->modalDescription(fn (array $arguments): string => ($this->listing($arguments)?->name ?? '').'. Цена на kotlov.by не изменится.')
+            ->modalSubmitActionLabel('Отправить в Ozon')
+            ->modalWidth('md')
+            ->fillForm(fn (array $arguments): array => ['price' => $this->listing($arguments)?->price])
+            ->schema(fn (array $arguments): array => [
+                TextInput::make('price')->label('Новая цена')->suffix($this->listing($arguments)?->currency)
+                    ->numeric()->step(0.01)->minValue(0.01)->maxValue(100000)->required()->live(onBlur: true),
+                Checkbox::make('confirmed')
+                    ->label(fn (Get $get): string => 'Да, поменять '.$this->listing($arguments)?->price.' на '.number_format((float) $get('price'), 2, '.', ''))
+                    ->helperText('Новая цена отличается больше чем на '.self::BIG_CHANGE.'%.')
+                    ->visible(fn (Get $get): bool => $this->isBigChange($this->listing($arguments), $get('price')))
+                    ->accepted()->validationMessages(['accepted' => 'Проверьте цену и поставьте отметку.']),
+            ])
+            ->action(function (array $data, array $arguments, OzonClient $client): void {
+                $listing = $this->listing($arguments);
+                if (! $listing) {
+                    Notification::make()->title('Товар не найден')->danger()->send();
+
+                    return;
+                }
+                $old = $listing->price;
+                try {
+                    $client->updatePrice($listing->offer_id, (float) $data['price'], (string) $listing->currency);
+                } catch (Throwable $e) {
+                    report($e);
+                    Notification::make()->title('Цена не изменена')->body($e->getMessage())->danger()->persistent()->send();
+
+                    return;
+                }
+                $listing->update(['price' => $data['price']]);
+                Log::info('Ozon price changed', ['offer_id' => $listing->offer_id, 'old' => $old, 'new' => $listing->price, 'user_id' => auth()->id()]);
+                Notification::make()->title('Ozon принял цену '.$listing->price.' '.$listing->currency)->body('Покупатели увидят её через несколько минут.')->success()->send();
+            });
+    }
+
+    /** @param  array<string, mixed>  $arguments  come from the browser */
+    private function listing(array $arguments): ?OzonListing
+    {
+        $offerId = (string) ($arguments['offer'] ?? '');
+
+        return array_key_exists($offerId, app(OzonCatalog::class)->all())
+            ? OzonListing::query()->where('offer_id', $offerId)->whereNotNull('price')->whereNotNull('currency')->first() : null;
+    }
+
+    private function isBigChange(?OzonListing $listing, mixed $price): bool
+    {
+        $old = (float) $listing?->price;
+
+        return $old > 0 && is_numeric($price) && abs((float) $price - $old) / $old * 100 > self::BIG_CHANGE;
     }
 
     protected function getViewData(): array

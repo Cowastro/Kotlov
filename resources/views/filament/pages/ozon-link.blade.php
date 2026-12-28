@@ -57,7 +57,12 @@
                                 @if ($listing?->status_note)<div class="ozon-link-note">{{ $listing->status_note }}</div>@endif
                                 @foreach ($listing?->problems ?? [] as $problem)<div class="ozon-link-bad">{{ $problem }}</div>@endforeach
                             </td>
-                            <td>{{ $listing?->price ? $listing->price.' '.$listing->currency : '—' }}</td>
+                            <td>
+                                {{ $listing?->price ? $listing->price.' '.$listing->currency : '—' }}
+                                @if ($configured && $listing?->price && $listing->currency)
+                                    <div style="margin-top: 6px"><x-filament::button size="xs" color="gray" wire:click="mountAction('changePrice', {{ \Illuminate\Support\Js::from(['offer' => $row['offer_id']]) }})">Изменить цену</x-filament::button></div>
+                                @endif
+                            </td>
                             <td>{{ $row['product'] ? number_format((float) $row['product']->price, 2, '.', '').' BYN' : '—' }}</td>
                             <td>{{ $listing ? $listing->present : '—' }}@if ($listing?->reserved)<div class="ozon-link-note">в заказах {{ $listing->reserved }}</div>@endif</td>
                             <td>{{ $row['free'] === null ? '—' : (int) floor($row['free'] + 0.0001) }}</td>
