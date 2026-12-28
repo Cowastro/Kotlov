@@ -4,6 +4,7 @@ namespace App\Services\Marketplaces\Ozon;
 
 use App\Models\OzonListing;
 use App\Models\OzonPosting;
+use App\Services\Integrations\OneCBridge\HistoricalPurchaseRate;
 use App\Services\TelegramApi;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Cache;
@@ -18,12 +19,12 @@ class OzonPull
 
     public function __construct(private readonly OzonClient $client, private readonly OzonCatalog $catalog, private readonly TelegramApi $telegram) {}
 
-    /** @return array{listings: int, postings: int, notified: int, errors: list<string>} */
+    /** @return array{listings: int, fees: int, postings: int, notified: int, errors: list<string>} */
     public function run(): array
     {
-        $result = ['listings' => 0, 'postings' => 0, 'notified' => 0, 'errors' => []];
+        $result = ['listings' => 0, 'fees' => 0, 'postings' => 0, 'notified' => 0, 'errors' => []];
         // One part failing (a key without the needed role) must not hide the other.
-        foreach (['listings', 'postings'] as $part) {
+        foreach (['listings', 'fees', 'postings'] as $part) {
             try {
                 $result[$part] = $this->{$part}();
             } catch (Throwable $e) {
@@ -70,6 +71,36 @@ class OzonPull
         }
 
         return count($items);
+    }
+
+    /** Commission, handling and package size for the margin in /admin/ozon; without all of them the old ones stay. */
+    private function fees(): int
+    {
+        $saved = 0;
+        $rate = null;
+        foreach (array_chunk(array_map('strval', array_keys($this->catalog->all())), 100) as $offers) {
+            $volumes = $this->client->volumes($offers);
+            foreach ($this->client->prices($offers) as $row) {
+                $price = (float) data_get($row, 'price.price');
+                $percent = data_get($row, 'commissions.sales_percent_fbs');
+                $listing = OzonListing::query()->where('offer_id', (string) ($row['offer_id'] ?? ''))->first();
+                if (! $listing || $price <= 0 || ! is_numeric($percent) || ! isset($volumes[$listing->offer_id])
+                    || $listing->currency !== 'BYN' || data_get($row, 'price.currency_code') !== 'BYN') {
+                    continue;
+                }
+                $rate ??= HistoricalPurchaseRate::rub(now('Europe/Minsk')->toDateString());
+                $listing->update(['fees' => [
+                    'percent' => (float) $percent,
+                    'acquiring_percent' => round((float) ($row['acquiring'] ?? 0) / $price * 100, 4),
+                    'handling' => round((float) data_get($row, 'commissions.fbs_first_mile_max_amount') + (float) data_get($row, 'commissions.fbs_deliv_to_customer_amount'), 2),
+                    'volume_l' => $volumes[$listing->offer_id],
+                    'rub_rate' => round($rate, 6),
+                ]]);
+                $saved++;
+            }
+        }
+
+        return $saved;
     }
 
     private function postings(): int

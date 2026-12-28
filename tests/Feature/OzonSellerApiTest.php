@@ -10,6 +10,7 @@ use App\Models\OzonPosting;
 use App\Models\Product;
 use App\Models\User;
 use App\Services\Marketplaces\Ozon\OzonCatalog;
+use App\Services\Marketplaces\Ozon\OzonMargin;
 use App\Services\Marketplaces\Ozon\OzonPull;
 use App\Services\TelegramApi;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -183,6 +184,7 @@ class OzonSellerApiTest extends TestCase
             '*/v3/product/info/list' => Http::response(['items' => [['offer_id' => 'K-1', 'sku' => 681, 'name' => 'Люк', 'price' => '91.00', 'currency_code' => 'BYN',
                 'statuses' => ['status_name' => 'Готов к продаже'], 'stocks' => ['stocks' => [['present' => 3, 'reserved' => 1]]],
                 'errors' => [['code' => 'x', 'texts' => ['message' => 'Мало фото']]]]]]),
+            ...$this->fees(price: '91.00'),
             '*/v4/posting/fbs/list' => fn (Request $r) => Http::response($r['cursor'] === ''
                 ? ['postings' => [$posting], 'has_next' => true, 'cursor' => 'n'] : ['postings' => [$second], 'has_next' => false, 'cursor' => '']),
         ]);
@@ -197,7 +199,7 @@ class OzonSellerApiTest extends TestCase
 
         $this->assertSame(2, OzonPosting::query()->count());
         $this->assertStringNotContainsString('Иван', OzonPosting::query()->get()->toJson(JSON_UNESCAPED_UNICODE));
-        Http::assertNotSent(fn (Request $r): bool => ! preg_match('#/v3/product/info/list$|/v4/posting/fbs/list$#', $r->url()));
+        Http::assertNotSent(fn (Request $r): bool => ! preg_match('#/v3/product/info/list$|/v4/product/info/attributes$|/v5/product/info/prices$|/v4/posting/fbs/list$|nbrb#', $r->url()));
 
         $this->actingAs(User::factory()->create(['role' => 'admin']));
         Livewire::test(OzonLink::class)->assertSee('Готов к продаже')->assertSee('91.00 BYN')->assertSee('90.00 BYN')->assertSee('Мало фото')->assertSee('/liuki/liuk')
@@ -294,13 +296,60 @@ class OzonSellerApiTest extends TestCase
         $this->assertSame($site, (float) Product::query()->firstOrFail()->price);
     }
 
+    public function test_margin_is_counted_from_the_1c_cost_and_the_fees_of_ozon(): void
+    {
+        $item = $this->warehouseItem(['stock_on_hand' => 5, 'cost_gross' => 30, 'cost_date' => '2026-05-26']);
+        $this->catalog([]);
+        Http::fake(['*/v3/product/info/list' => Http::response(['items' => [['offer_id' => 'K-1', 'price' => '90.00', 'currency_code' => 'BYN']]]),
+            ...$this->fees(price: '90.00'), '*/v4/posting/fbs/list' => Http::response(['postings' => [], 'has_next' => false])]);
+        $this->actingAs(User::factory()->create(['role' => 'admin']));
+        OzonListing::query()->create(['offer_id' => 'K-1', 'price' => 90, 'currency' => 'BYN']);
+        Livewire::test(OzonLink::class)->assertSee('Комиссия ещё не загружена из Ozon.')->assertSee('30.00');
+
+        $this->artisan('ozon:pull')->expectsOutput('metric.ozon_pull.fees=1')->assertSuccessful();
+        $fees = OzonListing::query()->firstOrFail()->fees;
+        $this->assertEquals(['percent' => 12.5, 'acquiring_percent' => 1, 'handling' => 2.02, 'volume_l' => 35.574, 'rub_rate' => 0.036667], $fees);
+
+        $margin = app(OzonMargin::class);
+        $quote = $margin->quote($fees, 90, 30);
+        $this->assertSame([11.25, 0.9], [$quote['commission'], $quote['acquiring']]);
+        // 248 ₽ to Moscow and 1123 ₽ to the Far East for 35–40 l
+        $this->assertSame(['delivery' => 9.09, 'profit' => 36.74, 'percent' => 40.8], $quote['regions']['Москва']);
+        $this->assertSame(['delivery' => 41.18, 'profit' => 4.65, 'percent' => 5.2], $quote['regions']['Дальний Восток']);
+        $this->assertLessThan(0, $margin->quote($fees, 79, 30)['regions']['Дальний Восток']['profit']);
+        // 300 roubles or less go by the cheap column; without a cost only the fees are known
+        $this->assertSame(['delivery' => 8.14, 'profit' => null, 'percent' => null], $margin->quote($fees, 11, null)['regions']['Беларусь']);
+        $this->assertSame(86.13, $margin->quote(['volume_l' => 5000] + $fees, 90, 30)['regions']['Москва']['delivery']);
+        $this->assertNull($margin->quote(null, 90, 30));
+
+        Livewire::test(OzonLink::class)->assertSee('36.74')->assertSee('40.8%')->assertSee('12.5%')->assertSee('закупка 26.05.2026')
+            ->mountAction('changePrice', ['offer' => 'K-1'])->assertMountedActionModalSee('Москва 36.74');
+
+        $item->update(['cost_gross' => null]);
+        Livewire::test(OzonLink::class)->assertSee('нет данных')->assertDontSee('36.74');
+    }
+
+    public function test_the_tariff_table_is_complete(): void
+    {
+        $data = json_decode((string) file_get_contents(database_path('data/ozon_fbs_logistics.json')), true);
+        $this->assertSame([], array_diff(array_keys(OzonMargin::REGIONS), $data['clusters']));
+        $last = 0;
+        foreach ($data['rows'] as $row) {
+            $this->assertCount(count($data['clusters']), $row['usual']);
+            $this->assertCount(count($data['clusters']), $row['cheap']);
+            $this->assertGreaterThan($last, $row['up_to_l'] ?? PHP_INT_MAX);
+            $last = $row['up_to_l'];
+        }
+        $this->assertNull($last);
+    }
+
     public function test_goods_are_still_read_when_the_key_may_not_read_orders(): void
     {
         $this->catalog([]);
         Http::fake(['*/v3/product/info/list' => Http::response(['items' => [['offer_id' => 'K-1']]]), '*' => Http::response(['message' => 'нет роли'], 403)]);
 
-        $this->artisan('ozon:pull')->expectsOutput('metric.ozon_pull.listings=1')->expectsOutput('metric.ozon_pull.failed=1')->assertFailed();
-        $this->assertSame(['Ozon /v4/posting/fbs/list: ответ 403 — нет роли'], OzonPull::state()['errors']);
+        $this->artisan('ozon:pull')->expectsOutput('metric.ozon_pull.listings=1')->expectsOutput('metric.ozon_pull.failed=2')->assertFailed();
+        $this->assertSame(['Ozon /v4/product/info/attributes: ответ 403 — нет роли', 'Ozon /v4/posting/fbs/list: ответ 403 — нет роли'], OzonPull::state()['errors']);
     }
 
     private function warehouseItem(array $data): OneCItem
@@ -309,6 +358,17 @@ class OzonSellerApiTest extends TestCase
         $product = Product::query()->forceCreate(['category_id' => $category->id, 'name' => 'Люк', 'slug' => 'liuk', 'price' => 90, 'is_active' => true]);
 
         return OneCItem::query()->forceCreate($data + ['ref_key' => (string) Str::uuid(), 'description' => 'Люк', 'product_id' => $product->id, 'stock_synced_at' => now()]);
+    }
+
+    /** @return array<string, mixed> */
+    private function fees(string $price): array
+    {
+        return [
+            '*/v4/product/info/attributes' => Http::response(['result' => [['offer_id' => 'K-1', 'depth' => 770, 'width' => 770, 'height' => 60, 'dimension_unit' => 'mm']]]),
+            '*/v5/product/info/prices' => Http::response(['items' => [['offer_id' => 'K-1', 'acquiring' => round((float) $price / 100, 4), 'price' => ['price' => (float) $price, 'currency_code' => 'BYN'],
+                'commissions' => ['sales_percent_fbs' => 12.5, 'fbs_first_mile_max_amount' => 1.1, 'fbs_deliv_to_customer_amount' => 0.92]]]]),
+            'https://api.nbrb.by/*' => fn () => Http::response(['Cur_Abbreviation' => 'RUB', 'Cur_Scale' => 100, 'Cur_OfficialRate' => 3.6667, 'Date' => now('Europe/Minsk')->toDateString().'T00:00:00']),
+        ];
     }
 
     private function catalog(array $entry): void

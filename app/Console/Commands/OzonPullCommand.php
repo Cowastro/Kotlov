@@ -24,7 +24,7 @@ class OzonPullCommand extends Command
         foreach ($result['errors'] as $error) {
             $this->error($error);
         }
-        foreach (['listings', 'postings', 'notified'] as $key) {
+        foreach (['listings', 'fees', 'postings', 'notified'] as $key) {
             $this->line('metric.ozon_pull.'.$key.'='.$result[$key]);
         }
         $this->line('metric.ozon_pull.failed='.count($result['errors']));
