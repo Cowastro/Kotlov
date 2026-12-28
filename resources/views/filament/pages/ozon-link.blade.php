@@ -83,7 +83,7 @@
                 <button type="button" x-on:click="open = {}" x-show="Object.values(open).some(Boolean)" x-cloak>Свернуть все</button>
             </div>
             <table>
-                <thead><tr><th>Товар</th><th>Статус</th><th>Цена Ozon</th><th>Цена KOTLOV</th><th>Остаток Ozon</th><th>Маржа с штуки, BYN</th><th></th></tr></thead>
+                <thead><tr><th>Товар</th><th>Статус</th><th>Цена Ozon</th><th>Цена KOTLOV</th><th>Остаток Ozon</th><th>Маржа с 1 шт.<div class="ozon-link-note">BYN · % от цены Ozon</div></th><th></th></tr></thead>
                 @foreach ($rows as $row)
                     @php
                         $listing = $row['listing'];
@@ -117,7 +117,7 @@
                             <td>
                                 @if ($margin && $row['cost'])
                                     @foreach (['Беларусь', 'Москва'] as $region)
-                                        {{ $region }} <span class="{{ $tone($margin['regions'][$region]['profit']) }}">{{ $money($margin['regions'][$region]['profit']) }}</span>{{ $loop->last ? '' : ' · ' }}
+                                        <div class="ozon-link-price">{{ $region }}: <span class="{{ $tone($margin['regions'][$region]['profit']) }}">{{ $money($margin['regions'][$region]['profit']) }} BYN @if ($margin['regions'][$region]['percent'] !== null)({{ $margin['regions'][$region]['percent'] }}%)@endif</span></div>
                                     @endforeach
                                     @if ($row['losses'])<div class="ozon-link-bad">убыток: {{ implode(', ', $row['losses']) }}</div>@endif
                                 @else
@@ -185,7 +185,7 @@
                     </tbody>
                 @endforeach
             </table>
-            <div class="ozon-link-empty">Маржа — это остаток после себестоимости, комиссии и доставки Ozon. Наши налоги и упаковка не вычтены. При возврате доставка теряется дважды. Комиссия взята из API Ozon, в кабинете она бывает ниже. Тарифы доставки от {{ \Illuminate\Support\Carbon::parse($tariffsFrom)->format('d.m.Y') }}.</div>
+            <div class="ozon-link-empty">Маржа — это остаток после себестоимости, комиссии и доставки Ozon. Процент маржи = этот остаток / цена продажи Ozon × 100%. Наши налоги и упаковка не вычтены. При возврате доставка теряется дважды. Комиссия взята из API Ozon, в кабинете она бывает ниже. Тарифы доставки от {{ \Illuminate\Support\Carbon::parse($tariffsFrom)->format('d.m.Y') }}.</div>
         </section>
     </div>
 </x-filament-panels::page>
