@@ -56,7 +56,12 @@
 
 @include('pages.delivery-payment-methods')
 
-@unless($limitedPaymentMode)
+@if(! $limitedPaymentMode || ($currentCity->slug ?? 'minsk') === 'minsk')
+@if($limitedPaymentMode)
+    <p class="mb-24">Сейчас онлайн-оплата при оформлении заказа отключена. Инструкции на случай, когда продавец подтвердит доступность способа оплаты:
+        <a href="#webpay">картой через WEBPAY</a> или <a href="#erip">через ЕРИП</a>.
+    </p>
+@endif
 <div class="br-line mb-40"></div>
 
 <section class="tf-rte mb-40" id="webpay">
@@ -66,6 +71,12 @@
         <img src="{{ asset('assets/images/payment/webpay-payment-systems.png') }}" alt="WEBPAY, Visa, Visa Secure, Mastercard SecureCode, БЕЛКАРТ и БЕЛКАРТ ИнтернетПароль" width="7944" height="550">
     </a>
     <div class="webpay-rules">
+        <ol class="erip-steps">
+            <li>Дождитесь, пока менеджер подтвердит наличие товаров и итоговую стоимость.</li>
+            <li>Откройте заказ в личном кабинете. Если доступна кнопка «Оплатить через WEBPAY», нажмите её.</li>
+            <li>На странице WEBPAY проверьте сумму, введите данные карты и подтвердите платёж. При необходимости пройдите проверку банка.</li>
+            <li>Сохраните карт-чек и проверьте статус заказа в личном кабинете.</li>
+        </ol>
         <p>Оплата банковской платёжной картой производится через систему <a href="https://www.webpay.by/" target="_blank" rel="noopener noreferrer">WEBPAY</a>. К оплате принимаются карты платёжных систем Visa, Mastercard, БЕЛКАРТ и МИР.</p>
         <p><strong>Безопасный сервер WEBPAY устанавливает шифрованное соединение по защищенному протоколу TLS и конфиденциально принимает от клиента данные его платёжной карты (номер карты, имя держателя, дату окончания действия, и контрольный номер банковской карточке CVC/CVC2).</strong></p>
         <p>После совершения оплаты с использованием банковской карты необходимо сохранять полученные карт-чеки (подтверждения об оплате) для сверки с выпиской из карт-счёта (с целью подтверждения совершённых операций в случае возникновения спорных ситуаций).</p>
@@ -82,6 +93,7 @@
 <section class="tf-rte mb-40" id="erip">
     <span class="compliance-kicker">Оплата по номеру заказа</span>
     <h4 class="mb-16">Оплата через систему «Расчёт» (ЕРИП)</h4>
+    <p>Перед оплатой получите у продавца подтверждение, что счёт выставлен в ЕРИП, и номер для оплаты.</p>
     <div class="erip-logo">
         <img src="{{ asset('assets/images/payment/erip-logo-color.svg') }}" alt="Система «Расчёт» ЕРИП" width="1773" height="600">
     </div>
@@ -120,6 +132,9 @@
     </div>
 </section>
 
+@endif
+
+@unless($limitedPaymentMode)
 <div class="br-line mb-40"></div>
 
 <section class="tf-rte mb-40" id="receipt-sample">
