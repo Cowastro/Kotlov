@@ -71,14 +71,13 @@ class DeliveryPageTest extends TestCase
             ->assertSeeText('Онлайн-заказы — круглосуточно, 24/7')
             ->assertSeeText('Поддержка KOTLOV')
             ->assertDontSeeText('Временно доступны два способа оплаты')
-            ->assertDontSee('assets/images/payment/webpay-payment-systems.png', false)
-            ->assertDontSee('assets/images/payment/erip-logo-color.svg', false)
-            ->assertDontSee('https://www.webpay.by/', false)
+            ->assertSeeInOrder(['/dostavka#webpay', 'assets/images/payment/webpay-payment-systems.png', '/dostavka#erip', 'assets/images/payment/erip-logo-color.svg'], false)
             ->assertSee('/dostavka#order-procedure', false);
     }
 
-    public function test_delivery_page_shows_only_cash_and_installment_without_online_payment_information(): void
+    public function test_limited_checkout_keeps_online_instructions_separate_from_available_methods(): void
     {
+        config(['shop.limited_payment_mode' => true]);
         $this->get('/dostavka')
             ->assertOk()
             ->assertSeeText('Как оформить заказ')
@@ -90,11 +89,19 @@ class DeliveryPageTest extends TestCase
             ->assertDontSeeText('Безналичный расчёт')
             ->assertDontSeeText('Кредит')
             ->assertDontSeeText('Карта рассрочки «Халва»')
-            ->assertDontSeeText('WEBPAY')
-            ->assertDontSeeText('ЕРИП')
-            ->assertDontSee('assets/images/payment/webpay-payment-systems.png', false)
-            ->assertDontSee('assets/images/payment/erip-logo-color.svg', false)
-            ->assertDontSee('https://www.webpay.by/', false);
+            ->assertSeeText('Сейчас онлайн-оплата при оформлении заказа отключена')
+            ->assertSeeInOrder(['href="#webpay"', 'href="#erip"', 'id="webpay"', 'Оплатить через WEBPAY', 'id="erip"', 'Введите номер заказа'], false)
+            ->assertSee('https://www.webpay.by/', false);
+    }
+
+    public function test_limited_regional_store_does_not_advertise_marketplace_payment_methods(): void
+    {
+        config(['shop.limited_payment_mode' => true]);
+        foreach (['partials.home-webpay-info', 'partials.webpay-compliance'] as $view) {
+            $this->view($view, ['currentCity' => (object) ['slug' => 'lida']])
+                ->assertDontSee('webpay-payment-systems.png')
+                ->assertDontSee('erip-logo-color.svg');
+        }
     }
 
     public function test_delivery_page_keeps_online_payment_instructions_when_enabled(): void

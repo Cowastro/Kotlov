@@ -17,6 +17,16 @@
                     <a href="{{ url('/contacts') }}" class="tf-btn btn-white btn-stroke">Найти магазин</a>
                 @endisset
                 <a href="{{ url('/dostavka#order-procedure') }}" class="tf-btn btn-fill animate-btn home-webpay__rules">Правила заказа, оплаты и доставки</a>
+                @if(($currentCity->slug ?? 'minsk') === 'minsk')
+                    <div class="home-webpay__payment-logos">
+                        <a class="home-webpay__logos" href="{{ url('/dostavka#webpay') }}" aria-label="Как оплатить картой через WEBPAY">
+                            <img src="{{ asset('assets/images/payment/webpay-payment-systems.png') }}" alt="WEBPAY, Visa, Mastercard и БЕЛКАРТ" width="7944" height="550">
+                        </a>
+                        <a class="home-webpay__erip" href="{{ url('/dostavka#erip') }}" aria-label="Как оплатить через ЕРИП">
+                            <img src="{{ asset('assets/images/payment/erip-logo-color.svg') }}" alt="Система «Расчёт» ЕРИП" width="1773" height="600">
+                        </a>
+                    </div>
+                @endif
             </div>
             <div class="home-webpay__details">
                 <div class="home-webpay__detail">
