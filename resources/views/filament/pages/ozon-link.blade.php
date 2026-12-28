@@ -28,7 +28,7 @@
             @elseif (! $state['at'])
                 <div class="ozon-link-note">Данные ещё не загружались.</div>
             @else
-                <div class="{{ $state['at']->lt(now()->subHour()) ? 'ozon-link-bad' : 'ozon-link-note' }}">Проверено {{ $state['at']->setTimezone(config('app.timezone'))->format('d.m.Y H:i') }}</div>
+                <div class="{{ $state['at']->lt(now()->subHour()) ? 'ozon-link-bad' : 'ozon-link-note' }}">Проверено {{ $state['at']->setTimezone('Europe/Minsk')->format('d.m.Y H:i') }}</div>
             @endif
             @foreach ($state['errors'] as $error)
                 <div class="ozon-link-bad">{{ $error }}</div>
@@ -71,7 +71,7 @@
         <section class="ozon-link-card">
             <h3>Заказы</h3>
             @if ($postings->isEmpty())
-                <div class="ozon-link-empty">Заказов с Ozon пока нет.</div>
+                <div class="ozon-link-empty">{{ $state['errors'] === [] ? 'Заказов с Ozon пока нет.' : 'Загруженных заказов нет. Ozon ответил с ошибкой, она показана вверху страницы.' }}</div>
             @else
                 <table>
                     <thead><tr><th>Номер</th><th>Статус</th><th>Товары</th><th>Заказан</th><th>Отгрузить до</th></tr></thead>
@@ -81,8 +81,8 @@
                                 <td>{{ $posting->posting_number }}</td>
                                 <td>{{ $posting->statusLabel() }}</td>
                                 <td>@foreach ($posting->products as $item)<div>{{ $item['name'] }} × {{ $item['quantity'] }}, {{ trim($item['price'].' '.$item['currency']) }}</div>@endforeach</td>
-                                <td>{{ $posting->ordered_at?->format('d.m.Y H:i') ?? '—' }}</td>
-                                <td>{{ $posting->ship_by?->format('d.m.Y H:i') ?? '—' }}</td>
+                                <td>{{ $posting->ordered_at?->setTimezone('Europe/Minsk')->format('d.m.Y H:i') ?? '—' }}</td>
+                                <td>{{ $posting->ship_by?->setTimezone('Europe/Minsk')->format('d.m.Y H:i') ?? '—' }}</td>
                             </tr>
                         @endforeach
                     </tbody>

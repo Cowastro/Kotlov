@@ -170,7 +170,7 @@ class OzonSellerApiTest extends TestCase
         ]);
         $telegram = $this->mock(TelegramApi::class);
         $telegram->shouldReceive('sendMessage')->twice()
-            ->withArgs(fn ($chat, string $text): bool => str_contains($text, '100-1') && str_contains($text, 'Люк &lt;1&gt;'))
+            ->withArgs(fn ($chat, string $text): bool => str_contains($text, '100-1') && str_contains($text, 'Люк &lt;1&gt;') && str_contains($text, '30.12.2026 12:00'))
             ->andReturn(['ok' => false], ['ok' => true]);
 
         $this->artisan('ozon:pull')->expectsOutput('metric.ozon_pull.postings=2')->expectsOutput('metric.ozon_pull.notified=0')->assertSuccessful();
@@ -183,7 +183,7 @@ class OzonSellerApiTest extends TestCase
 
         $this->actingAs(User::factory()->create(['role' => 'admin']));
         Livewire::test(OzonLink::class)->assertSee('Готов к продаже')->assertSee('91.00 BYN')->assertSee('90.00 BYN')->assertSee('Мало фото')->assertSee('/liuki/liuk')
-            ->assertSee('ограничено лимитом 2 шт.')->assertSee('100-1')->assertSee('Нужно собрать')->assertSee('Остатки в Ozon не отправляются');
+            ->assertSee('ограничено лимитом 2 шт.')->assertSee('100-1')->assertSee('Нужно собрать')->assertSee('30.12.2026 12:00')->assertSee('Остатки в Ozon не отправляются');
     }
 
     public function test_goods_are_still_read_when_the_key_may_not_read_orders(): void
