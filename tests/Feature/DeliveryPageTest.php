@@ -70,6 +70,7 @@ class DeliveryPageTest extends TestCase
             ->assertSeeText('согласуйте с выбранным магазином до оплаты заказа')
             ->assertSeeText('Онлайн-заказы — круглосуточно, 24/7')
             ->assertSeeText('Поддержка KOTLOV')
+            ->assertSeeInOrder(['home-webpay__actions"', 'Найти магазин', 'Правила заказа и оплаты', 'home-webpay__payment-logos"'], false)
             ->assertDontSeeText('Временно доступны два способа оплаты')
             ->assertSeeInOrder(['/dostavka#webpay', 'assets/images/payment/webpay-payment-systems.png', '/dostavka#erip', 'assets/images/payment/erip-logo-color.svg'], false)
             ->assertSee('/dostavka#order-procedure', false);
@@ -90,6 +91,7 @@ class DeliveryPageTest extends TestCase
             ->assertDontSeeText('Кредит')
             ->assertDontSeeText('Карта рассрочки «Халва»')
             ->assertSeeText('Сейчас онлайн-оплата при оформлении заказа отключена')
+            ->assertSeeInOrder(['id="webpay"', 'id="webpay-title"', 'class="order-steps"', 'Сохраните карт-чек', 'id="erip"', 'id="erip-title"', 'Путь в меню банка', 'KOTLOV.BY', 'class="order-steps"', 'Подтвердите платёж'], false)
             ->assertSeeInOrder(['href="#webpay"', 'href="#erip"', 'id="webpay"', 'Оплатить через WEBPAY', 'id="erip"', 'Введите номер заказа'], false)
             ->assertSee('https://www.webpay.by/', false);
     }
