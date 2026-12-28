@@ -32,6 +32,8 @@ on:
           - configure-openai
           - configure-deal-by
           - configure-ozon
+          - ozon-stock-on
+          - ozon-stock-off
           - enable-deal-by-orders
           - deploy-safe
           - deploy-recover
@@ -61,7 +63,7 @@ jobs:
           set -euo pipefail
 
           case "$TASK" in
-            optimize-clear|artisan-dry-run|artisan-apply|artisan-background|tail-log|diagnose-error-kinds|diagnose-deal-currencies|recover-deal-price-lock|ps-artisan|stop-varmega-image-repair|stop-product-image-repair|audit-pump-graphs|audit-teplodar|audit-unlinked-products|audit-price-integrity|audit-svah-group|audit-belomo|audit-gas-meter-demand|verify-commercial-pdf|research-price-batch|upload-svah-pricelist|configure-openai|configure-deal-by|configure-ozon|enable-deal-by-orders|deploy-safe|deploy-recover) ;;
+            optimize-clear|artisan-dry-run|artisan-apply|artisan-background|tail-log|diagnose-error-kinds|diagnose-deal-currencies|recover-deal-price-lock|ps-artisan|stop-varmega-image-repair|stop-product-image-repair|audit-pump-graphs|audit-teplodar|audit-unlinked-products|audit-price-integrity|audit-svah-group|audit-belomo|audit-gas-meter-demand|verify-commercial-pdf|research-price-batch|upload-svah-pricelist|configure-openai|configure-deal-by|configure-ozon|ozon-stock-on|ozon-stock-off|enable-deal-by-orders|deploy-safe|deploy-recover) ;;
             *) echo "::error::Unsupported task: $TASK"; exit 1 ;;
           esac
 
@@ -201,6 +203,27 @@ jobs:
                 trap - EXIT
                 "$PHP_BIN" artisan optimize:clear >/dev/null
                 echo 'deal_by_orders_enabled=1'
+                ;;
+              ozon-stock-on|ozon-stock-off)
+                test -f .env
+                enabled=false
+                if [[ "$TASK" == ozon-stock-on ]]; then enabled=true; fi
+                umask 077
+                temp_env="$(mktemp "$SERVER_PATH/.env.ozon.XXXXXX")"
+                cleanup() { rm -f "$temp_env"; }
+                trap cleanup EXIT
+                grep -v '^OZON_STOCK_SYNC_ENABLED=' .env > "$temp_env"
+                printf '\nOZON_STOCK_SYNC_ENABLED=%s\n' "$enabled" >> "$temp_env"
+                chmod --reference=.env "$temp_env" 2>/dev/null || chmod 600 "$temp_env"
+                mv "$temp_env" .env
+                trap - EXIT
+                "$PHP_BIN" artisan optimize:clear >/dev/null
+                # Off also takes the goods off sale: Ozon keeps the last number it was given.
+                if [[ "$enabled" == true ]]; then
+                  "$PHP_BIN" artisan ozon:sync-stock --apply
+                else
+                  "$PHP_BIN" artisan ozon:sync-stock --zero --apply
+                fi
                 ;;
               audit-pump-graphs)
                 "$PHP_BIN" storage/app/pump-public-graph-auditor.php
@@ -1323,7 +1346,7 @@ jobs:
             grep -E '^metric\.supplier_fresh\.[a-z0-9_]+\.[a-z_]+=-?[0-9]+$' "$detail_log" || true
             echo "safe_supplier_fresh_end"
           fi
-          if [[ "${ARTISAN_ARGV[0]:-}" == ozon:* ]]; then
+          if [[ "${ARTISAN_ARGV[0]:-}" == ozon:* || "$TASK" == ozon-stock-* ]]; then
             echo "safe_ozon_begin"
             grep -E '^metric\.ozon_(probe|export|stock|candidates|pull)\.[a-z_]+=[0-9]+$' "$detail_log" || true
             grep -E '^audit\.ozon_probe\.(currency=[a-z]+|key_expires=(none|[0-9-]{10})|warehouse=[0-9]+:[a-z0-9-]+)$' "$detail_log" || true

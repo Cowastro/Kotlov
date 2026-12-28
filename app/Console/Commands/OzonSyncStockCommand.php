@@ -10,11 +10,12 @@ use Throwable;
 
 /**
  * Stock of our own 1C warehouse → the FBS warehouse on Ozon, for the goods of ozon_products.json only.
- * Free stock minus what Ozon already reserved, at most «stock_limit». Without --apply nothing is sent.
+ * Free stock minus what Ozon already reserved, at most «stock_limit». Without --apply nothing is sent,
+ * and with it only while the sending is switched on. --zero takes the goods off sale and works at any time.
  */
 class OzonSyncStockCommand extends Command
 {
-    protected $signature = 'ozon:sync-stock {--apply : Send the stock to Ozon}';
+    protected $signature = 'ozon:sync-stock {--apply : Send the stock to Ozon} {--zero : Send 0 for every listed good}';
 
     protected $description = 'Send the free 1C stock of the listed goods to Ozon';
 
@@ -26,6 +27,11 @@ class OzonSyncStockCommand extends Command
 
             return self::FAILURE;
         }
+        if ($this->option('apply') && ! $this->option('zero') && ! config('services.ozon.stock_sync_enabled')) {
+            $this->error('Отправка остатков в Ozon выключена (OZON_STOCK_SYNC_ENABLED).');
+
+            return self::FAILURE;
+        }
         $sent = $failed = 0;
         try {
             $remote = $warehouse > 0 && $client->isConfigured() ? $client->warehouseStocks($warehouse) : [];
@@ -34,7 +40,9 @@ class OzonSyncStockCommand extends Command
                 $row = $remote[(string) $offerId] ?? [];
                 $reserved = (int) ($row['reserved'] ?? 0);
                 $now = isset($row['present']) ? (int) $row['present'] - $reserved : null;
-                ['stock' => $free, 'reason' => $reason] = $stock->available((array) $entry, $reserved);
+                ['stock' => $free, 'reason' => $reason] = $this->option('zero')
+                    ? ['stock' => 0, 'reason' => 'switched_off']
+                    : $stock->available((array) $entry, $reserved);
                 $this->line(sprintf('audit.ozon_stock.item=%s:%s:%d:%s', preg_replace('/[^A-Za-z0-9_-]/', '_', (string) $offerId), $now ?? 'none', $free, $reason));
                 if ($now !== $free && ! ($now === null && $free === 0)) {
                     $changes[] = ['offer_id' => (string) $offerId, 'stock' => $free, 'warehouse_id' => $warehouse];

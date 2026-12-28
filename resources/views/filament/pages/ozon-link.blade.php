@@ -33,7 +33,7 @@
             @foreach ($state['errors'] as $error)
                 <div class="ozon-link-bad">{{ $error }}</div>
             @endforeach
-            <div class="ozon-link-note">{{ $stockOn ? 'Остатки из 1С отправляются в Ozon каждые 10 минут.' : 'Остатки в Ozon не отправляются: нет склада в кабинете или отправка выключена.' }}</div>
+            <div class="ozon-link-note">{{ $stockOn ? 'Остатки из 1С отправляются в Ozon каждые 10 минут.' : 'Остатки в Ozon не отправляются: отправка выключена.' }}</div>
         </div>
 
         <section class="ozon-link-card">
