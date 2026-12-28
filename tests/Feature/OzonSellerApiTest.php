@@ -2,15 +2,21 @@
 
 namespace Tests\Feature;
 
+use App\Filament\Pages\OzonLink;
 use App\Models\Category;
 use App\Models\OneCItem;
+use App\Models\OzonPosting;
 use App\Models\Product;
+use App\Models\User;
 use App\Services\Marketplaces\Ozon\OzonCatalog;
+use App\Services\Marketplaces\Ozon\OzonPull;
+use App\Services\TelegramApi;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\Client\Request;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Sleep;
 use Illuminate\Support\Str;
+use Livewire\Livewire;
 use Tests\TestCase;
 
 class OzonSellerApiTest extends TestCase
@@ -143,6 +149,50 @@ class OzonSellerApiTest extends TestCase
         $item = $this->warehouseItem(['stock_on_hand' => 5, 'cost_gross' => 50]);
         $this->artisan('ozon:candidates')->expectsOutput('audit.ozon_candidates.item='.$item->product_id.':none:liuk:5:90:a:0')
             ->expectsOutput('metric.ozon_candidates.items=1')->assertSuccessful();
+    }
+
+    public function test_goods_and_orders_are_read_and_shown_and_an_order_is_announced_once(): void
+    {
+        $this->warehouseItem(['stock_on_hand' => 5]);
+        $this->catalog(['stock_limit' => 2]);
+        config()->set('services.telegram.bot_token', 't');
+        config()->set('services.telegram.orders_chat_id', '5');
+        $posting = ['posting_number' => '100-1', 'status' => 'awaiting_packaging', 'in_process_at' => '2026-12-28T08:00:00Z', 'shipment_date' => '2026-12-30T09:00:00Z',
+            'addressee' => ['name' => 'Иван Тестовый'],
+            'products' => [['offer_id' => 'K-1', 'name' => 'Люк <1>', 'quantity' => 1, 'price' => ['amount' => '90.00', 'currency' => 'BYN']]]];
+        $second = ['posting_number' => '100-2', 'status' => 'delivered'] + $posting;
+        Http::fake([
+            '*/v3/product/info/list' => Http::response(['items' => [['offer_id' => 'K-1', 'sku' => 681, 'name' => 'Люк', 'price' => '91.00', 'currency_code' => 'BYN',
+                'statuses' => ['status_name' => 'Готов к продаже'], 'stocks' => ['stocks' => [['present' => 3, 'reserved' => 1]]],
+                'errors' => [['code' => 'x', 'texts' => ['message' => 'Мало фото']]]]]]),
+            '*/v4/posting/fbs/list' => fn (Request $r) => Http::response($r['cursor'] === ''
+                ? ['postings' => [$posting], 'has_next' => true, 'cursor' => 'n'] : ['postings' => [$second], 'has_next' => false, 'cursor' => '']),
+        ]);
+        $telegram = $this->mock(TelegramApi::class);
+        $telegram->shouldReceive('sendMessage')->twice()
+            ->withArgs(fn ($chat, string $text): bool => str_contains($text, '100-1') && str_contains($text, 'Люк &lt;1&gt;'))
+            ->andReturn(['ok' => false], ['ok' => true]);
+
+        $this->artisan('ozon:pull')->expectsOutput('metric.ozon_pull.postings=2')->expectsOutput('metric.ozon_pull.notified=0')->assertSuccessful();
+        $this->artisan('ozon:pull')->expectsOutput('metric.ozon_pull.notified=1')->assertSuccessful();
+        $this->artisan('ozon:pull')->expectsOutput('metric.ozon_pull.notified=0')->assertSuccessful();
+
+        $this->assertSame(2, OzonPosting::query()->count());
+        $this->assertStringNotContainsString('Иван', OzonPosting::query()->get()->toJson(JSON_UNESCAPED_UNICODE));
+        Http::assertNotSent(fn (Request $r): bool => ! preg_match('#/v3/product/info/list$|/v4/posting/fbs/list$#', $r->url()));
+
+        $this->actingAs(User::factory()->create(['role' => 'admin']));
+        Livewire::test(OzonLink::class)->assertSee('Готов к продаже')->assertSee('91.00 BYN')->assertSee('90.00 BYN')->assertSee('Мало фото')->assertSee('/liuki/liuk')
+            ->assertSee('ограничено лимитом 2 шт.')->assertSee('100-1')->assertSee('Нужно собрать')->assertSee('Остатки в Ozon не отправляются');
+    }
+
+    public function test_goods_are_still_read_when_the_key_may_not_read_orders(): void
+    {
+        $this->catalog([]);
+        Http::fake(['*/v3/product/info/list' => Http::response(['items' => [['offer_id' => 'K-1']]]), '*' => Http::response(['message' => 'нет роли'], 403)]);
+
+        $this->artisan('ozon:pull')->expectsOutput('metric.ozon_pull.listings=1')->expectsOutput('metric.ozon_pull.failed=1')->assertFailed();
+        $this->assertSame(['Ozon /v4/posting/fbs/list: ответ 403 — нет роли'], OzonPull::state()['errors']);
     }
 
     private function warehouseItem(array $data): OneCItem

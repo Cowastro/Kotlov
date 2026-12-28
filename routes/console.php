@@ -795,6 +795,14 @@ Schedule::command('onec:sync-prices')
     ->when(fn (): bool => OneCReadWindow::isOpen())
     ->withoutOverlapping(10);
 
+// Ozon → /admin/ozon: state of our goods and new orders (announced in the orders chat). Reads only.
+Schedule::command('ozon:pull')
+    ->everyTenMinutes()
+    ->when(fn (): bool => app(\App\Services\Marketplaces\Ozon\OzonClient::class)->isConfigured())
+    ->withoutOverlapping(10)
+    ->runInBackground()
+    ->appendOutputTo(storage_path('logs/ozon-pull.log'));
+
 // Free stock of our own 1C warehouse → Ozon (FBS), only the goods of database/data/ozon_products.json.
 Schedule::command('ozon:sync-stock --apply')
     ->everyTenMinutes()
