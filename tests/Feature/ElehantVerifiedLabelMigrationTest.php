@@ -14,7 +14,7 @@ class ElehantVerifiedLabelMigrationTest extends TestCase
 
     public function test_label_photo_goes_first_and_old_photos_stay(): void
     {
-        $category = Category::query()->create(['name' => 'Счетчики газа', 'slug' => 'schetchiki-gaza', 'is_active' => true]);
+        $category = Category::query()->firstOrCreate(['slug' => 'schetchiki-gaza'], ['name' => 'Счетчики газа', 'is_active' => true]);
         $product = Product::query()->create([
             'category_id' => $category->id,
             'name' => 'Счетчик газа бытовой Элехант СГБ-1,8',
