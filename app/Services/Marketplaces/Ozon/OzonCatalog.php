@@ -7,7 +7,7 @@ use RuntimeException;
 /**
  * The goods we sell on Ozon: database/data/ozon_products.json, only what is listed there ever leaves the site.
  * offer_id => slug of our card, stock_limit, and «card» (what Ozon shows); without «card» the listing is kept
- * by hand in the cabinet and only its stock is sent.
+ * by hand in the cabinet and only its stock is sent. «content» (images, rich) goes with ozon:update-content.
  */
 class OzonCatalog
 {

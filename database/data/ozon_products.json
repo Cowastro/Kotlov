@@ -1,6 +1,57 @@
 {
     "KOTLOV-040163": {
         "slug": "liuk-polimerno-kompozitnyi-15-t-zelenyi-gamma-san",
-        "stock_limit": 2
+        "stock_limit": 2,
+        "content": {
+            "images": [
+                "https://kotlov.by/img/ozon/lyuk-1-5t/1-glavnoe.jpg",
+                "https://kotlov.by/img/ozon/lyuk-1-5t/2-razmery.jpg",
+                "https://kotlov.by/img/ozon/lyuk-1-5t/3-komplekt.jpg",
+                "https://kotlov.by/img/ozon/lyuk-1-5t/4-paz.jpg",
+                "https://kotlov.by/img/ozon/lyuk-1-5t/5-poverhnost.jpg",
+                "https://kotlov.by/img/ozon/lyuk-1-5t/6-svoystva.jpg",
+                "https://kotlov.by/img/ozon/lyuk-1-5t/7-gde.jpg",
+                "https://kotlov.by/img/ozon/lyuk-1-5t/8-ustanovka.jpg",
+                "https://kotlov.by/img/ozon/lyuk-1-5t/9-chertezh.jpg"
+            ],
+            "rich": [
+                {
+                    "title": "Садовый люк для колодца и септика",
+                    "lines": [
+                        "Сделан в Беларуси, завод «Гамма-Сан», Брест.",
+                        "Не ржавеет, не гниёт, красить не нужно.",
+                        "Весит около 20 кг: можно поставить без техники."
+                    ]
+                },
+                {
+                    "title": "Характеристики",
+                    "lines": [
+                        "Материал: полимерно-композитный (полимерпесчаный).",
+                        "Нагрузка: до 1,5 тонны (15 кН, класс А15).",
+                        "Кольцо: внизу 750 мм, вверху 660 мм, высота 50 мм.",
+                        "Крышка: диаметр 620 мм, толщина 25 мм.",
+                        "Проход: 580 мм.",
+                        "Температура: от −60 до +60 °C.",
+                        "Срок службы: 25 лет, гарантия 12 месяцев.",
+                        "В комплекте: крышка и кольцо."
+                    ]
+                },
+                {
+                    "title": "Где ставить",
+                    "lines": [
+                        "На газоне, в саду, на клумбе и пешеходной дорожке.",
+                        "Не для проезда и стоянки машин."
+                    ]
+                },
+                {
+                    "title": "Как установить",
+                    "lines": [
+                        "Измерьте колодец: отверстие основания должно быть не больше 550 мм.",
+                        "Поставьте кольцо по уровню на прочное основание.",
+                        "Уложите крышку, чтобы она лежала всей плоскостью."
+                    ]
+                }
+            ]
+        }
     }
 }

@@ -89,6 +89,48 @@ class OzonClient
         return array_values((array) data_get($this->read('/v1/product/import/info', ['task_id' => $taskId]), 'result.items', []));
     }
 
+    /**
+     * @return array<string, list<string>> characteristics of a card as Ozon keeps them now: id => values
+     */
+    public function productAttributes(string $offerId): array
+    {
+        $rows = (array) ($this->read('/v4/product/info/attributes', ['filter' => ['offer_id' => [$offerId], 'visibility' => 'ALL'], 'limit' => 100])['result'] ?? []);
+        $result = [];
+        foreach ((array) (collect($rows)->firstWhere('offer_id', $offerId)['attributes'] ?? []) as $attribute) {
+            $result[(string) $attribute['id']] = array_map('strval', array_column((array) ($attribute['values'] ?? []), 'value'));
+        }
+
+        return $result;
+    }
+
+    /** @param  list<array<string, mixed>>  $attributes  only these change */
+    public function updateAttributes(string $offerId, array $attributes): int
+    {
+        $task = (int) ($this->write('/v1/product/attributes/update', ['items' => [['offer_id' => $offerId, 'attributes' => $attributes]]])['task_id'] ?? 0);
+        if ($task === 0) {
+            throw new RuntimeException('Ozon не вернул номер задания на обновление.');
+        }
+
+        return $task;
+    }
+
+    /**
+     * Replaces all the pictures of a card, the first one is the main.
+     *
+     * @param  list<string>  $images
+     */
+    public function importPictures(int $productId, array $images): void
+    {
+        $this->write('/v1/product/pictures/import', ['product_id' => $productId, 'images' => $images]);
+    }
+
+    public function contentRating(int $sku): ?float
+    {
+        $rating = data_get($this->read('/v1/product/rating-by-sku', ['skus' => [(string) $sku]]), 'products.0.rating');
+
+        return is_numeric($rating) ? (float) $rating : null;
+    }
+
     /** @return list<array<string, mixed>> FBS orders of the period (a year at most) */
     public function postings(DateTimeInterface $since, DateTimeInterface $to): array
     {
