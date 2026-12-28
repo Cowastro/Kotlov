@@ -177,8 +177,9 @@ return [
         'api_key' => env('OZON_API_KEY', ''),
         'connect_timeout' => (int) env('OZON_API_CONNECT_TIMEOUT', 5),
         'timeout' => (int) env('OZON_API_TIMEOUT', 30),
-        // The FBS warehouse of the cabinet; without it stock is never sent.
-        'warehouse_id' => env('OZON_WAREHOUSE_ID', ''),
+        // The FBS warehouse of the cabinet: «Минск, Селицкого 23/10».
+        'warehouse_id' => env('OZON_WAREHOUSE_ID', '1020005041842960'),
+        // Switched on the server by the Server Artisan tasks ozon-stock-on / ozon-stock-off.
         'stock_sync_enabled' => (bool) env('OZON_STOCK_SYNC_ENABLED', false),
         // 1C is read from 9 to 18; its last evening read serves the night. Older stock is not trusted: Ozon gets 0.
         'stock_max_age_hours' => (int) env('OZON_STOCK_MAX_AGE_HOURS', 18),

@@ -29,7 +29,7 @@ class OzonSellerApiTest extends TestCase
     {
         parent::setUp();
         $this->file = (string) tempnam(sys_get_temp_dir(), 'ozon');
-        config()->set('services.ozon', ['base_url' => 'https://ozon.test', 'client_id' => '1', 'api_key' => 'k', 'warehouse_id' => '77',
+        config()->set('services.ozon', ['base_url' => 'https://ozon.test', 'client_id' => '1', 'api_key' => 'k', 'warehouse_id' => '77', 'stock_sync_enabled' => true,
             'stock_max_age_hours' => 18, 'catalog' => $this->file]);
         Http::preventStrayRequests();
         Sleep::fake();
@@ -116,6 +116,21 @@ class OzonSellerApiTest extends TestCase
         Http::assertSent(fn (Request $r): bool => str_ends_with($r->url(), '/v2/products/stocks') && $r['stocks'][0]['stock'] === 0);
     }
 
+    public function test_switched_off_stock_is_not_sent_but_can_be_zeroed(): void
+    {
+        config()->set('services.ozon.stock_sync_enabled', false);
+        $this->warehouseItem(['stock_on_hand' => 5]);
+        $this->catalog(['stock_limit' => 2]);
+        $this->fakeOzon(['present' => 2, 'reserved' => 0]);
+
+        $this->artisan('ozon:sync-stock --apply')->expectsOutputToContain('выключена')->assertFailed();
+        Http::assertNothingSent();
+
+        $this->artisan('ozon:sync-stock --zero --apply')->expectsOutput('audit.ozon_stock.item=K-1:2:0:switched_off')->assertSuccessful();
+        Http::assertSent(fn (Request $r): bool => str_ends_with($r->url(), '/v2/products/stocks')
+            && $r['stocks'] === [['offer_id' => 'K-1', 'stock' => 0, 'warehouse_id' => 77]]);
+    }
+
     public function test_stock_is_not_sent_without_a_warehouse_or_when_reserves_are_unknown(): void
     {
         $this->warehouseItem(['stock_on_hand' => 5]);
@@ -153,6 +168,7 @@ class OzonSellerApiTest extends TestCase
 
     public function test_goods_and_orders_are_read_and_shown_and_an_order_is_announced_once(): void
     {
+        config()->set('services.ozon.stock_sync_enabled', false);
         $this->warehouseItem(['stock_on_hand' => 5]);
         $this->catalog(['stock_limit' => 2]);
         config()->set('services.telegram.bot_token', 't');
