@@ -18,6 +18,8 @@
         .ozon-link-card th { text-align: left; padding: 8px 12px; font-size: 12px; color: rgb(148, 163, 184); border-bottom: 1px solid rgba(148, 163, 184, .18); }
         .ozon-link-card td { padding: 10px 12px; vertical-align: top; border-bottom: 1px solid rgba(148, 163, 184, .12); }
         .ozon-link-card a { text-decoration: underline; }
+        .ozon-link-good { font-weight: 700; color: rgb(22, 163, 74); }
+        .ozon-link-loss { font-weight: 700; color: rgb(220, 38, 38); }
         .ozon-link-empty { padding: 14px; font-size: 13px; color: rgb(148, 163, 184); }
     </style>
 
@@ -71,6 +73,47 @@
                     @endforeach
                 </tbody>
             </table>
+        </section>
+
+        <section class="ozon-link-card">
+            <h3>Маржа с одной штуки, BYN</h3>
+            <table>
+                <thead><tr><th>Товар</th><th>Цена Ozon</th><th>Себестоимость 1С</th><th>Комиссия Ozon</th><th>Эквайринг, приёмка и выдача</th>@foreach ($regions as $region)<th>{{ $region }}</th>@endforeach</tr></thead>
+                <tbody>
+                    @foreach ($rows as $row)
+                        @php($margin = $row['margin'])
+                        <tr>
+                            <td>{{ $row['product']?->name ?? $row['offer_id'] }}</td>
+                            <td>{{ $row['listing']?->price ?? '—' }}</td>
+                            <td>
+                                @if ($row['cost'])
+                                    {{ number_format($row['cost']['cost'], 2, '.', '') }}<div class="ozon-link-note">{{ $row['cost']['label'] }}, с НДС</div>
+                                @else
+                                    <span class="ozon-link-bad">нет данных</span>
+                                @endif
+                            </td>
+                            @if ($margin)
+                                <td>{{ number_format($margin['commission'], 2, '.', '') }}<div class="ozon-link-note">{{ $margin['percent'] }}%</div></td>
+                                <td>{{ number_format($margin['acquiring'] + $margin['handling'], 2, '.', '') }}</td>
+                                @foreach ($regions as $region)
+                                    @php($to = $margin['regions'][$region])
+                                    <td>
+                                        @if ($to['profit'] === null)
+                                            —
+                                        @else
+                                            <span class="{{ $to['profit'] > 0 ? 'ozon-link-good' : 'ozon-link-loss' }}">{{ number_format($to['profit'], 2, '.', '') }}</span> · {{ $to['percent'] }}%
+                                        @endif
+                                        <div class="ozon-link-note">доставка {{ number_format($to['delivery'], 2, '.', '') }}</div>
+                                    </td>
+                                @endforeach
+                            @else
+                                <td colspan="{{ count($regions) + 2 }}"><span class="ozon-link-note">Комиссия ещё не загружена из Ozon.</span></td>
+                            @endif
+                        </tr>
+                    @endforeach
+                </tbody>
+            </table>
+            <div class="ozon-link-empty">Осталось после себестоимости, комиссии и доставки Ozon. Наши налоги и упаковка не вычтены. При возврате доставка теряется дважды. Тарифы доставки от {{ \Illuminate\Support\Carbon::parse($tariffsFrom)->format('d.m.Y') }}.</div>
         </section>
 
         <section class="ozon-link-card">

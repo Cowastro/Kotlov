@@ -103,6 +103,33 @@ class OzonClient
         return $result;
     }
 
+    /**
+     * @param  list<string>  $offerIds
+     * @return array<string, float> litres of the packed goods, as Ozon keeps the size of the package
+     */
+    public function volumes(array $offerIds): array
+    {
+        $result = [];
+        foreach ((array) ($this->read('/v4/product/info/attributes', ['filter' => ['offer_id' => $offerIds, 'visibility' => 'ALL'], 'limit' => 1000])['result'] ?? []) as $row) {
+            $millimetres = ['mm' => 1.0, 'cm' => 10.0, 'in' => 25.4][$row['dimension_unit'] ?? ''] ?? null;
+            $volume = (float) ($row['depth'] ?? 0) * (float) ($row['width'] ?? 0) * (float) ($row['height'] ?? 0);
+            if ($millimetres !== null && $volume > 0) {
+                $result[(string) $row['offer_id']] = round($volume * $millimetres ** 3 / 1_000_000, 3);
+            }
+        }
+
+        return $result;
+    }
+
+    /**
+     * @param  list<string>  $offerIds
+     * @return list<array<string, mixed>> price, commissions, acquiring
+     */
+    public function prices(array $offerIds): array
+    {
+        return array_values((array) ($this->read('/v5/product/info/prices', ['cursor' => '', 'filter' => ['offer_id' => $offerIds, 'visibility' => 'ALL'], 'limit' => 1000])['items'] ?? []));
+    }
+
     /** @param  list<array<string, mixed>>  $attributes  only these change */
     public function updateAttributes(string $offerId, array $attributes): int
     {

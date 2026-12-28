@@ -14,8 +14,19 @@ class HistoricalPurchaseRate
             return $line;
         }
 
-        $date = substr($line->doc_date, 0, 10);
-        $rate = Cache::rememberForever('nbrb:RUB:'.$date, function () use ($date): float {
+        $rate = self::rub(substr($line->doc_date, 0, 10));
+
+        $converted = clone $line;
+        $converted->price_net *= $rate;
+        $converted->price_gross *= $rate;
+
+        return $converted;
+    }
+
+    /** BYN for one rouble on a date, «Y-m-d» */
+    public static function rub(string $date): float
+    {
+        return Cache::rememberForever('nbrb:RUB:'.$date, function () use ($date): float {
             $data = Http::timeout(10)->retry(2, 250)->get('https://api.nbrb.by/exrates/rates/RUB', [
                 'parammode' => 2, 'ondate' => $date,
             ])->throw()->json();
@@ -26,11 +37,5 @@ class HistoricalPurchaseRate
 
             return $data['Cur_OfficialRate'] / $data['Cur_Scale'];
         });
-
-        $converted = clone $line;
-        $converted->price_net *= $rate;
-        $converted->price_gross *= $rate;
-
-        return $converted;
     }
 }

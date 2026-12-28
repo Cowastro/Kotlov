@@ -9,6 +9,7 @@ use App\Models\Product;
 use App\Services\Integrations\OneCBridge\OneCStock;
 use App\Services\Marketplaces\Ozon\OzonCatalog;
 use App\Services\Marketplaces\Ozon\OzonClient;
+use App\Services\Marketplaces\Ozon\OzonMargin;
 use App\Services\Marketplaces\Ozon\OzonPull;
 use App\Services\Marketplaces\Ozon\OzonStock;
 use BackedEnum;
@@ -19,6 +20,7 @@ use Filament\Notifications\Notification;
 use Filament\Pages\Page;
 use Filament\Schemas\Components\Utilities\Get;
 use Filament\Support\Icons\Heroicon;
+use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Log;
 use Throwable;
 
@@ -82,7 +84,8 @@ class OzonLink extends Page
             ->fillForm(fn (array $arguments): array => ['price' => $this->listing($arguments)?->price])
             ->schema(fn (array $arguments): array => [
                 TextInput::make('price')->label('Новая цена')->suffix($this->listing($arguments)?->currency)
-                    ->numeric()->step(0.01)->minValue(0.01)->maxValue(100000)->required()->live(onBlur: true),
+                    ->numeric()->step(0.01)->minValue(0.01)->maxValue(100000)->required()->live(onBlur: true)
+                    ->helperText(fn (Get $get): ?string => $this->marginLine($this->listing($arguments), $get('price'))),
                 Checkbox::make('confirmed')
                     ->label(fn (Get $get): string => 'Да, поменять '.$this->listing($arguments)?->price.' на '.number_format((float) $get('price'), 2, '.', ''))
                     ->helperText('Новая цена отличается больше чем на '.self::BIG_CHANGE.'%.')
@@ -120,6 +123,24 @@ class OzonLink extends Page
             ? OzonListing::query()->where('offer_id', $offerId)->whereNotNull('price')->whereNotNull('currency')->first() : null;
     }
 
+    /** What a new price leaves, before it is sent. */
+    private function marginLine(?OzonListing $listing, mixed $price): ?string
+    {
+        $slug = app(OzonCatalog::class)->all()[$listing?->offer_id]['slug'] ?? null;
+        $margin = app(OzonMargin::class);
+        $cost = $margin->cost($this->items(Product::query()->where('slug', (string) $slug)->value('id')));
+        $quote = $cost && is_numeric($price) ? $margin->quote($listing?->fees, (float) $price, $cost['cost']) : null;
+
+        return $quote ? 'Останется с одной штуки: '.collect($quote['regions'])
+            ->map(fn (array $region, string $name): string => $name.' '.number_format($region['profit'], 2, '.', ''))->implode(', ').' BYN.' : null;
+    }
+
+    /** @return Collection<int, OneCItem> */
+    private function items(?int $productId): Collection
+    {
+        return $productId ? OneCItem::query()->where('product_id', $productId)->where('is_folder', false)->where('deletion_mark', false)->get() : collect();
+    }
+
     private function isBigChange(?OzonListing $listing, mixed $price): bool
     {
         $old = (float) $listing?->price;
@@ -131,11 +152,13 @@ class OzonLink extends Page
     {
         $listings = OzonListing::query()->get()->keyBy('offer_id');
         $stock = app(OzonStock::class);
+        $margin = app(OzonMargin::class);
         $rows = [];
         foreach (app(OzonCatalog::class)->all() as $offerId => $entry) {
             $listing = $listings->get((string) $offerId);
             $product = Product::query()->where('slug', (string) $entry['slug'])->first();
-            $items = $product ? OneCItem::query()->where('product_id', $product->id)->where('is_folder', false)->where('deletion_mark', false)->get() : collect();
+            $items = $this->items($product?->id);
+            $cost = $margin->cost($items);
             $rows[] = [
                 'offer_id' => (string) $offerId,
                 'listing' => $listing,
@@ -143,6 +166,8 @@ class OzonLink extends Page
                 'free' => $items->isEmpty() ? null : $items->sum(fn (OneCItem $item): float => OneCStock::free($item)),
                 'to_send' => $stock->available((array) $entry, (int) $listing?->reserved),
                 'limit' => (int) $entry['stock_limit'],
+                'cost' => $cost,
+                'margin' => $margin->quote($listing?->fees, (float) $listing?->price, $cost['cost'] ?? null),
             ];
         }
 
@@ -151,6 +176,8 @@ class OzonLink extends Page
             'state' => OzonPull::state(),
             'stockOn' => (bool) config('services.ozon.stock_sync_enabled') && (int) config('services.ozon.warehouse_id') > 0,
             'rows' => $rows,
+            'regions' => array_values(OzonMargin::REGIONS),
+            'tariffsFrom' => $margin->tariffsFrom(),
             'postings' => OzonPosting::query()->orderByDesc('ordered_at')->orderByDesc('id')->limit(100)->get(),
         ];
     }
