@@ -4,7 +4,7 @@ namespace App\Models;
 
 use Illuminate\Database\Eloquent\Model;
 
-/** What Ozon says about one of our goods; filled by ozon:pull, never edited here. */
+/** What Ozon says about one of our goods; filled by ozon:pull, the price also after a change in /admin/ozon. */
 class OzonListing extends Model
 {
     protected $guarded = ['id'];
