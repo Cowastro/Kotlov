@@ -154,20 +154,26 @@ class OzonLink extends Page
         $stock = app(OzonStock::class);
         $margin = app(OzonMargin::class);
         $rows = [];
-        foreach (app(OzonCatalog::class)->all() as $offerId => $entry) {
+        $catalog = app(OzonCatalog::class)->all();
+        $products = Product::query()->whereIn('slug', array_map(fn (array $entry): string => (string) $entry['slug'], array_values($catalog)))->get()->keyBy('slug');
+        foreach ($catalog as $offerId => $entry) {
             $listing = $listings->get((string) $offerId);
-            $product = Product::query()->where('slug', (string) $entry['slug'])->first();
+            $product = $products->get((string) $entry['slug']);
             $items = $this->items($product?->id);
             $cost = $margin->cost($items);
+            $quote = $margin->quote($listing?->fees, (float) $listing?->price, $cost['cost'] ?? null);
+            $toSend = $stock->available((array) $entry, (int) $listing?->reserved);
             $rows[] = [
                 'offer_id' => (string) $offerId,
                 'listing' => $listing,
                 'product' => $product,
                 'free' => $items->isEmpty() ? null : $items->sum(fn (OneCItem $item): float => OneCStock::free($item)),
-                'to_send' => $stock->available((array) $entry, (int) $listing?->reserved),
+                'to_send' => $toSend,
                 'limit' => (int) $entry['stock_limit'],
                 'cost' => $cost,
-                'margin' => $margin->quote($listing?->fees, (float) $listing?->price, $cost['cost'] ?? null),
+                'margin' => $quote,
+                'losses' => array_keys(array_filter($quote['regions'] ?? [], fn (array $region): bool => $region['profit'] !== null && $region['profit'] < 0)),
+                'attention' => ! $product || ! $listing || ! $cost || $listing->problems || ! in_array($toSend['reason'], ['ok', 'limited'], true),
             ];
         }
 
@@ -176,7 +182,12 @@ class OzonLink extends Page
             'state' => OzonPull::state(),
             'stockOn' => (bool) config('services.ozon.stock_sync_enabled') && (int) config('services.ozon.warehouse_id') > 0,
             'rows' => $rows,
-            'regions' => array_values(OzonMargin::REGIONS),
+            'filters' => [
+                'all' => ['Все', count($rows)],
+                'attention' => ['Нужно внимание', count(array_filter(array_column($rows, 'attention')))],
+                'loss' => ['Есть убыток', count(array_filter(array_column($rows, 'losses')))],
+                'empty' => ['Нет остатка', count(array_filter($rows, fn (array $row): bool => ! $row['listing']?->present))],
+            ],
             'tariffsFrom' => $margin->tariffsFrom(),
             'postings' => OzonPosting::query()->orderByDesc('ordered_at')->orderByDesc('id')->limit(100)->get(),
         ];

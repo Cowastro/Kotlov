@@ -325,8 +325,13 @@ class OzonSellerApiTest extends TestCase
         Livewire::test(OzonLink::class)->assertSee('36.74')->assertSee('40.8%')->assertSee('12.5%')->assertSee('закупка 26.05.2026')
             ->mountAction('changePrice', ['offer' => 'K-1'])->assertMountedActionModalSee('Москва 36.74');
 
+        // at 79 the Far East is a loss: the row is found by the filter, but it needs no attention
+        OzonListing::query()->update(['price' => 79, 'present' => 2, 'status' => 'Продаётся']);
+        Livewire::test(OzonLink::class)->assertSee('Есть убыток · 1')->assertSee('Нужно внимание · 0')->assertSee('Нет остатка · 0')
+            ->assertSee('убыток: Дальний Восток')->assertDontSee('нужно внимание');
+
         $item->update(['cost_gross' => null]);
-        Livewire::test(OzonLink::class)->assertSee('нет данных')->assertDontSee('36.74');
+        Livewire::test(OzonLink::class)->assertSee('нет данных')->assertSee('Нужно внимание · 1')->assertSee('Есть убыток · 0')->assertDontSee('36.74');
     }
 
     public function test_the_tariff_table_is_complete(): void

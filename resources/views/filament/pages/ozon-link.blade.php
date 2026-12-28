@@ -20,6 +20,18 @@
         .ozon-link-card a { text-decoration: underline; }
         .ozon-link-good { font-weight: 700; color: rgb(22, 163, 74); }
         .ozon-link-loss { font-weight: 700; color: rgb(220, 38, 38); }
+        .ozon-link-bar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; padding: 10px 14px; border-bottom: 1px solid rgba(148, 163, 184, .18); }
+        .ozon-link-bar input { flex: 1 1 220px; max-width: 340px; padding: 6px 10px; font-size: 13px; border: 1px solid rgba(148, 163, 184, .35); border-radius: 8px; background: transparent; }
+        .ozon-link-bar button { padding: 5px 10px; font-size: 13px; border: 1px solid rgba(148, 163, 184, .35); border-radius: 8px; }
+        .ozon-link-bar button[aria-pressed="true"] { border-color: rgb(217, 119, 6); color: rgb(217, 119, 6); font-weight: 700; }
+        .ozon-link-row { cursor: pointer; }
+        .ozon-link-row:hover { background: rgba(148, 163, 184, .08); }
+        .ozon-link-toggle { display: inline-block; width: 22px; transition: transform .15s; }
+        .ozon-link-toggle[aria-expanded="true"] { transform: rotate(90deg); }
+        .ozon-link-details { display: grid; grid-template-columns: repeat(auto-fit, minmax(270px, 1fr)); gap: 18px; padding: 4px 0 8px 22px; }
+        .ozon-link-details h4 { margin: 0 0 6px; font-weight: 700; }
+        .ozon-link-details dl { display: grid; grid-template-columns: 1fr auto; gap: 4px 14px; margin: 0; }
+        .ozon-link-details dd { margin: 0; text-align: right; font-variant-numeric: tabular-nums; }
         .ozon-link-empty { padding: 14px; font-size: 13px; color: rgb(148, 163, 184); }
     </style>
 
@@ -37,84 +49,6 @@
             @endforeach
             <div class="ozon-link-note">{{ $stockOn ? 'Остатки из 1С отправляются в Ozon каждые 10 минут.' : 'Остатки в Ozon не отправляются: отправка выключена.' }}</div>
         </div>
-
-        <section class="ozon-link-card">
-            <h3>Товары</h3>
-            <table>
-                <thead><tr><th>Товар</th><th>Статус в Ozon</th><th>Цена Ozon</th><th>Цена на сайте</th><th>Остаток Ozon</th><th>Свободно в 1С</th><th>Можно отдать Ozon</th></tr></thead>
-                <tbody>
-                    @foreach ($rows as $row)
-                        @php($listing = $row['listing'])
-                        <tr>
-                            <td>
-                                @if ($row['product'])
-                                    <a href="{{ \App\Support\ProductCanonicalUrl::publicUrl($row['product']) ?? url('/') }}" target="_blank" rel="noopener">{{ $row['product']->name }}</a>
-                                @else
-                                    <span class="ozon-link-bad">Карточка на сайте не найдена</span>
-                                @endif
-                                <div class="ozon-link-note">{{ $row['offer_id'] }}@if ($listing?->sku) · <a href="https://ozon.by/product/{{ $listing->sku }}/" target="_blank" rel="noopener">SKU {{ $listing->sku }}</a>@endif</div>
-                            </td>
-                            <td>
-                                {{ $listing?->status ?? 'нет данных' }}
-                                @if ($listing?->status_note)<div class="ozon-link-note">{{ $listing->status_note }}</div>@endif
-                                @foreach ($listing?->problems ?? [] as $problem)<div class="ozon-link-bad">{{ $problem }}</div>@endforeach
-                            </td>
-                            <td>
-                                {{ $listing?->price ? $listing->price.' '.$listing->currency : '—' }}
-                                @if ($configured && $listing?->price && $listing->currency)
-                                    <div style="margin-top: 6px"><x-filament::button size="xs" color="gray" wire:click="mountAction('changePrice', {{ \Illuminate\Support\Js::from(['offer' => $row['offer_id']]) }})">Изменить цену</x-filament::button></div>
-                                @endif
-                            </td>
-                            <td>{{ $row['product'] ? number_format((float) $row['product']->price, 2, '.', '').' BYN' : '—' }}</td>
-                            <td>{{ $listing ? $listing->present : '—' }}@if ($listing?->reserved)<div class="ozon-link-note">в заказах {{ $listing->reserved }}</div>@endif</td>
-                            <td>{{ $row['free'] === null ? '—' : (int) floor($row['free'] + 0.0001) }}</td>
-                            <td>{{ $row['to_send']['stock'] }}<div class="ozon-link-note">{{ $reasons[$row['to_send']['reason']] ?? '' }}{{ $row['to_send']['reason'] === 'limited' ? ' '.$row['limit'].' шт.' : '' }}</div></td>
-                        </tr>
-                    @endforeach
-                </tbody>
-            </table>
-        </section>
-
-        <section class="ozon-link-card">
-            <h3>Маржа с одной штуки, BYN</h3>
-            <table>
-                <thead><tr><th>Товар</th><th>Цена Ozon</th><th>Себестоимость 1С</th><th>Комиссия Ozon</th><th>Эквайринг, приёмка и выдача</th>@foreach ($regions as $region)<th>{{ $region }}</th>@endforeach</tr></thead>
-                <tbody>
-                    @foreach ($rows as $row)
-                        @php($margin = $row['margin'])
-                        <tr>
-                            <td>{{ $row['product']?->name ?? $row['offer_id'] }}</td>
-                            <td>{{ $row['listing']?->price ?? '—' }}</td>
-                            <td>
-                                @if ($row['cost'])
-                                    {{ number_format($row['cost']['cost'], 2, '.', '') }}<div class="ozon-link-note">{{ $row['cost']['label'] }}, с НДС</div>
-                                @else
-                                    <span class="ozon-link-bad">нет данных</span>
-                                @endif
-                            </td>
-                            @if ($margin)
-                                <td>{{ number_format($margin['commission'], 2, '.', '') }}<div class="ozon-link-note">{{ $margin['percent'] }}%</div></td>
-                                <td>{{ number_format($margin['acquiring'] + $margin['handling'], 2, '.', '') }}</td>
-                                @foreach ($regions as $region)
-                                    @php($to = $margin['regions'][$region])
-                                    <td>
-                                        @if ($to['profit'] === null)
-                                            —
-                                        @else
-                                            <span class="{{ $to['profit'] > 0 ? 'ozon-link-good' : 'ozon-link-loss' }}">{{ number_format($to['profit'], 2, '.', '') }}</span> · {{ $to['percent'] }}%
-                                        @endif
-                                        <div class="ozon-link-note">доставка {{ number_format($to['delivery'], 2, '.', '') }}</div>
-                                    </td>
-                                @endforeach
-                            @else
-                                <td colspan="{{ count($regions) + 2 }}"><span class="ozon-link-note">Комиссия ещё не загружена из Ozon.</span></td>
-                            @endif
-                        </tr>
-                    @endforeach
-                </tbody>
-            </table>
-            <div class="ozon-link-empty">Осталось после себестоимости, комиссии и доставки Ozon. Наши налоги и упаковка не вычтены. При возврате доставка теряется дважды. Тарифы доставки от {{ \Illuminate\Support\Carbon::parse($tariffsFrom)->format('d.m.Y') }}.</div>
-        </section>
 
         <section class="ozon-link-card">
             <h3>Заказы</h3>
@@ -136,6 +70,112 @@
                     </tbody>
                 </table>
             @endif
+        </section>
+
+        <section class="ozon-link-card" x-data="{ search: '', only: 'all', open: {} }">
+            <h3>Товары: {{ count($rows) }}</h3>
+            <div class="ozon-link-bar">
+                <input type="search" x-model="search" placeholder="Название, артикул или SKU" aria-label="Поиск товара">
+                @foreach ($filters as $key => [$label, $count])
+                    <button type="button" x-on:click="only = '{{ $key }}'" x-bind:aria-pressed="(only === '{{ $key }}').toString()">{{ $label }} · {{ $count }}</button>
+                @endforeach
+                <button type="button" x-on:click="open = {}" x-show="Object.values(open).some(Boolean)" x-cloak>Свернуть все</button>
+            </div>
+            <table>
+                <thead><tr><th>Товар</th><th>Статус</th><th>Цена Ozon</th><th>Остаток Ozon</th><th>Маржа с штуки, BYN</th><th></th></tr></thead>
+                @foreach ($rows as $row)
+                    @php
+                        $listing = $row['listing'];
+                        $margin = $row['margin'];
+                        $id = \Illuminate\Support\Js::from($row['offer_id']);
+                        $money = fn (?float $value): string => $value === null ? '—' : number_format($value, 2, '.', '');
+                        $tone = fn (?float $value): string => $value === null ? '' : ($value > 0 ? 'ozon-link-good' : 'ozon-link-loss');
+                    @endphp
+                    <tbody wire:key="ozon-{{ $row['offer_id'] }}"
+                        data-search="{{ mb_strtolower($row['product']?->name.' '.$listing?->name.' '.$row['offer_id'].' '.$listing?->sku) }}"
+                        @if ($row['attention']) data-attention="1" @endif
+                        @if ($row['losses']) data-loss="1" @endif
+                        @if (! $listing?->present) data-empty="1" @endif
+                        x-show="(only === 'all' || $el.dataset[only]) && $el.dataset.search.includes(search.trim().toLowerCase())">
+                        <tr class="ozon-link-row" x-on:click="if (! $event.target.closest('a, button')) open[{{ $id }}] = ! open[{{ $id }}]">
+                            <td>
+                                <button type="button" class="ozon-link-toggle" aria-label="Подробнее" aria-expanded="false" x-bind:aria-expanded="(!! open[{{ $id }}]).toString()" x-on:click="open[{{ $id }}] = ! open[{{ $id }}]">▸</button>{{ $row['product']?->name ?? $listing?->name ?? $row['offer_id'] }}
+                            </td>
+                            <td>{{ $listing?->status ?? 'нет данных' }}@if ($row['attention'])<div class="ozon-link-bad">нужно внимание</div>@endif</td>
+                            <td>{{ $listing?->price ? $listing->price.' '.$listing->currency : '—' }}</td>
+                            <td>{{ $listing ? $listing->present : '—' }}</td>
+                            <td>
+                                @if ($margin && $row['cost'])
+                                    @foreach (['Беларусь', 'Москва'] as $region)
+                                        {{ $region }} <span class="{{ $tone($margin['regions'][$region]['profit']) }}">{{ $money($margin['regions'][$region]['profit']) }}</span>{{ $loop->last ? '' : ' · ' }}
+                                    @endforeach
+                                    @if ($row['losses'])<div class="ozon-link-bad">убыток: {{ implode(', ', $row['losses']) }}</div>@endif
+                                @else
+                                    —
+                                @endif
+                            </td>
+                            <td>
+                                @if ($configured && $listing?->price && $listing->currency)
+                                    <x-filament::button size="xs" color="gray" wire:click="mountAction('changePrice', {{ \Illuminate\Support\Js::from(['offer' => $row['offer_id']]) }})">Изменить цену</x-filament::button>
+                                @endif
+                            </td>
+                        </tr>
+                        <tr x-show="open[{{ $id }}]" x-cloak>
+                            <td colspan="6">
+                                <div class="ozon-link-details">
+                                    <div>
+                                        <h4>Карточка</h4>
+                                        @if ($row['product'])
+                                            <a href="{{ \App\Support\ProductCanonicalUrl::publicUrl($row['product']) ?? url('/') }}" target="_blank" rel="noopener">Открыть на kotlov.by</a>
+                                        @else
+                                            <span class="ozon-link-bad">Карточка на сайте не найдена</span>
+                                        @endif
+                                        @if ($listing?->sku)<div><a href="https://ozon.by/product/{{ $listing->sku }}/" target="_blank" rel="noopener">Открыть на Ozon</a></div>@endif
+                                        <div class="ozon-link-note">{{ $row['offer_id'] }}@if ($listing?->sku) · SKU {{ $listing->sku }}@endif</div>
+                                        @if ($listing?->status_note)<div class="ozon-link-note">{{ $listing->status_note }}</div>@endif
+                                        @foreach ($listing?->problems ?? [] as $problem)<div class="ozon-link-bad">{{ $problem }}</div>@endforeach
+                                    </div>
+                                    <div>
+                                        <h4>Цена и остаток</h4>
+                                        <dl>
+                                            <dt>Цена на сайте</dt><dd>{{ $row['product'] ? $money((float) $row['product']->price).' BYN' : '—' }}</dd>
+                                            <dt>Свободно в 1С</dt><dd>{{ $row['free'] === null ? '—' : (int) floor($row['free'] + 0.0001) }}</dd>
+                                            <dt>В заказах Ozon</dt><dd>{{ (int) $listing?->reserved }}</dd>
+                                            <dt>Можно отдать Ozon</dt><dd>{{ $row['to_send']['stock'] }}</dd>
+                                        </dl>
+                                        <div class="ozon-link-note">{{ $reasons[$row['to_send']['reason']] ?? '' }}{{ $row['to_send']['reason'] === 'limited' ? ' '.$row['limit'].' шт.' : '' }}</div>
+                                    </div>
+                                    <div>
+                                        <h4>Расходы с одной штуки, BYN</h4>
+                                        <dl>
+                                            <dt>Себестоимость 1С</dt>
+                                            <dd>@if ($row['cost']){{ $money($row['cost']['cost']) }}@else<span class="ozon-link-bad">нет данных</span>@endif</dd>
+                                            @if ($margin)
+                                                <dt>Комиссия Ozon, {{ $margin['percent'] }}%</dt><dd>{{ $money($margin['commission']) }}</dd>
+                                                <dt>Эквайринг, приёмка и выдача</dt><dd>{{ $money($margin['acquiring'] + $margin['handling']) }}</dd>
+                                            @endif
+                                        </dl>
+                                        @if ($row['cost'])<div class="ozon-link-note">{{ $row['cost']['label'] }}, с НДС</div>@endif
+                                        @if (! $margin)<div class="ozon-link-note">Комиссия ещё не загружена из Ozon.</div>@endif
+                                    </div>
+                                    @if ($margin)
+                                        <div>
+                                            <h4>Останется по регионам, BYN</h4>
+                                            <dl>
+                                                @foreach ($margin['regions'] as $region => $to)
+                                                    <dt>{{ $region }} <span class="ozon-link-note">доставка {{ $money($to['delivery']) }}</span></dt>
+                                                    <dd><span class="{{ $tone($to['profit']) }}">{{ $money($to['profit']) }}</span>@if ($to['percent'] !== null) · {{ $to['percent'] }}%@endif</dd>
+                                                @endforeach
+                                            </dl>
+                                        </div>
+                                    @endif
+                                </div>
+                            </td>
+                        </tr>
+                    </tbody>
+                @endforeach
+            </table>
+            <div class="ozon-link-empty">Маржа — это остаток после себестоимости, комиссии и доставки Ozon. Наши налоги и упаковка не вычтены. При возврате доставка теряется дважды. Комиссия взята из API Ozon, в кабинете она бывает ниже. Тарифы доставки от {{ \Illuminate\Support\Carbon::parse($tariffsFrom)->format('d.m.Y') }}.</div>
         </section>
     </div>
 </x-filament-panels::page>
