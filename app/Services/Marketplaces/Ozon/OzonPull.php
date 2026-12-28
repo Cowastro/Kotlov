@@ -1,0 +1,123 @@
+<?php
+
+namespace App\Services\Marketplaces\Ozon;
+
+use App\Models\OzonListing;
+use App\Models\OzonPosting;
+use App\Services\TelegramApi;
+use Illuminate\Support\Carbon;
+use Illuminate\Support\Facades\Cache;
+use Throwable;
+
+/** Ozon → site: state of our listed goods and the orders. Only reads from Ozon. */
+class OzonPull
+{
+    private const STATE = 'ozon.pull';
+
+    private const ORDER_DAYS = 60;
+
+    public function __construct(private readonly OzonClient $client, private readonly OzonCatalog $catalog, private readonly TelegramApi $telegram) {}
+
+    /** @return array{listings: int, postings: int, notified: int, errors: list<string>} */
+    public function run(): array
+    {
+        $result = ['listings' => 0, 'postings' => 0, 'notified' => 0, 'errors' => []];
+        // One part failing (a key without the needed role) must not hide the other.
+        foreach (['listings', 'postings'] as $part) {
+            try {
+                $result[$part] = $this->{$part}();
+            } catch (Throwable $e) {
+                report($e);
+                $result['errors'][] = $e->getMessage();
+            }
+        }
+        $result['notified'] = $this->notify();
+        Cache::forever(self::STATE, ['at' => now()->toIso8601String(), 'errors' => $result['errors']]);
+
+        return $result;
+    }
+
+    /** @return array{at: ?Carbon, errors: list<string>} */
+    public static function state(): array
+    {
+        $state = (array) Cache::get(self::STATE, []);
+
+        return ['at' => isset($state['at']) ? Carbon::parse($state['at']) : null, 'errors' => $state['errors'] ?? []];
+    }
+
+    private function listings(): int
+    {
+        $items = [];
+        foreach (array_chunk(array_map('strval', array_keys($this->catalog->all())), 100) as $offers) {
+            array_push($items, ...$this->client->products($offers));
+        }
+        foreach ($items as $item) {
+            $stocks = collect((array) data_get($item, 'stocks.stocks', []));
+            OzonListing::query()->updateOrCreate(['offer_id' => (string) $item['offer_id']], [
+                'sku' => (int) ($item['sku'] ?? 0) ?: null,
+                'name' => mb_substr((string) ($item['name'] ?? ''), 0, 500),
+                'status' => (string) data_get($item, 'statuses.status_name') ?: null,
+                'status_note' => (string) data_get($item, 'statuses.status_description') ?: null,
+                'price' => is_numeric($item['price'] ?? null) ? $item['price'] : null,
+                'currency' => (string) ($item['currency_code'] ?? '') ?: null,
+                'present' => max(0, (int) $stocks->sum('present')),
+                'reserved' => max(0, (int) $stocks->sum('reserved')),
+                'problems' => collect((array) ($item['errors'] ?? []))
+                    ->map(fn (array $e): string => (string) (data_get($e, 'texts.message') ?: data_get($e, 'texts.description') ?: ($e['code'] ?? '')))
+                    ->filter()->unique()->values()->all(),
+                'synced_at' => now(),
+            ]);
+        }
+
+        return count($items);
+    }
+
+    private function postings(): int
+    {
+        $rows = $this->client->postings(now()->subDays(self::ORDER_DAYS), now()->addDay());
+        foreach ($rows as $row) {
+            OzonPosting::query()->updateOrCreate(['posting_number' => (string) $row['posting_number']], [
+                'status' => (string) ($row['status'] ?? 'unknown'),
+                'products' => collect((array) ($row['products'] ?? []))->map(fn (array $p): array => [
+                    'offer_id' => (string) ($p['offer_id'] ?? ''), 'name' => (string) ($p['name'] ?? ''), 'quantity' => (int) ($p['quantity'] ?? 0),
+                    'price' => (string) data_get($p, 'price.amount', ''), 'currency' => (string) data_get($p, 'price.currency', ''),
+                ])->all(),
+                'ordered_at' => $this->time($row['in_process_at'] ?? null),
+                'ship_by' => $this->time($row['shipment_date'] ?? null),
+            ]);
+        }
+
+        return count($rows);
+    }
+
+    /** Each order waiting for us is announced once; a failed message is tried again on the next pull. */
+    private function notify(): int
+    {
+        $chat = config('services.telegram.orders_chat_id');
+        if (! config('services.telegram.bot_token') || ! $chat) {
+            return 0;
+        }
+        $sent = 0;
+        foreach (OzonPosting::query()->whereNull('notified_at')->whereIn('status', OzonPosting::TO_SHIP)->orderBy('id')->limit(20)->get() as $posting) {
+            $lines = collect($posting->products)->map(fn (array $p): string => '  • '.e($p['name']).' ['.e($p['offer_id']).'] × '.$p['quantity'].' шт., '.e(trim($p['price'].' '.$p['currency'])));
+            $answer = $this->telegram->sendMessage($chat, implode("\n", array_filter([
+                '🛒 <b>Новый заказ Ozon '.e($posting->posting_number).'</b>',
+                $lines->implode("\n"),
+                $posting->ship_by ? '📦 Отгрузить до '.$posting->ship_by->format('d.m.Y H:i') : null,
+                'Внесите продажу в 1С вручную.',
+                url('/admin/ozon'),
+            ])), ['parse_mode' => 'HTML']);
+            if ($answer['ok'] ?? false) {
+                $posting->update(['notified_at' => now()]);
+                $sent++;
+            }
+        }
+
+        return $sent;
+    }
+
+    private function time(mixed $value): ?Carbon
+    {
+        return filled($value) ? Carbon::parse((string) $value)->setTimezone(config('app.timezone')) : null;
+    }
+}

@@ -2,6 +2,7 @@
 
 namespace App\Services\Marketplaces\Ozon;
 
+use DateTimeInterface;
 use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Http\Client\Response;
 use Illuminate\Support\Facades\Http;
@@ -86,6 +87,28 @@ class OzonClient
     public function importInfo(int $taskId): array
     {
         return array_values((array) data_get($this->read('/v1/product/import/info', ['task_id' => $taskId]), 'result.items', []));
+    }
+
+    /** @return list<array<string, mixed>> FBS orders of the period (a year at most) */
+    public function postings(DateTimeInterface $since, DateTimeInterface $to): array
+    {
+        $rows = [];
+        $cursor = '';
+        for ($page = 0; $page < 50; $page++) {
+            $answer = $this->read('/v4/posting/fbs/list', ['cursor' => $cursor, 'limit' => 100, 'sort_dir' => 'DESC',
+                'filter' => ['since' => gmdate('Y-m-d\TH:i:s\Z', $since->getTimestamp()), 'to' => gmdate('Y-m-d\TH:i:s\Z', $to->getTimestamp())]]);
+            array_push($rows, ...array_values((array) ($answer['postings'] ?? [])));
+            $next = (string) ($answer['cursor'] ?? '');
+            if (! ($answer['has_next'] ?? false)) {
+                return $rows;
+            }
+            if ($next === '' || $next === $cursor) {
+                break;
+            }
+            $cursor = $next;
+        }
+
+        throw new RuntimeException('Ozon не отдал список заказов полностью.');
     }
 
     /** @return array<string, array<string, mixed>> stock lines of a warehouse by offer_id */

@@ -1325,7 +1325,7 @@ jobs:
           fi
           if [[ "${ARTISAN_ARGV[0]:-}" == ozon:* ]]; then
             echo "safe_ozon_begin"
-            grep -E '^metric\.ozon_(probe|export|stock|candidates)\.[a-z_]+=[0-9]+$' "$detail_log" || true
+            grep -E '^metric\.ozon_(probe|export|stock|candidates|pull)\.[a-z_]+=[0-9]+$' "$detail_log" || true
             grep -E '^audit\.ozon_probe\.(currency=[a-z]+|key_expires=(none|[0-9-]{10})|warehouse=[0-9]+:[a-z0-9-]+)$' "$detail_log" || true
             grep -E '^audit\.ozon_export\.(item|sent)=[A-Za-z0-9_-]+:[a-z_]+$' "$detail_log" || true
             grep -E '^audit\.ozon_export\.(task=[0-9]+|problem=[A-Za-z0-9_-]+:[a-z0-9-]+)$' "$detail_log" || true
