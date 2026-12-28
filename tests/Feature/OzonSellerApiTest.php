@@ -10,6 +10,7 @@ use App\Models\OzonPosting;
 use App\Models\Product;
 use App\Models\User;
 use App\Services\Marketplaces\Ozon\OzonCatalog;
+use App\Services\Marketplaces\Ozon\OzonClient;
 use App\Services\Marketplaces\Ozon\OzonMargin;
 use App\Services\Marketplaces\Ozon\OzonPull;
 use App\Services\TelegramApi;
@@ -323,6 +324,17 @@ class OzonSellerApiTest extends TestCase
         $this->assertSame('90.00', $price('OTHER'));
         Http::assertSentCount(3);
         $this->assertSame($site, (float) Product::query()->firstOrFail()->price);
+    }
+
+    public function test_a_card_still_being_created_has_no_margin_and_no_rating(): void
+    {
+        Http::fake();
+        $fees = ['percent' => 0.0, 'acquiring_percent' => 0.0, 'handling' => 0.0, 'volume_l' => 1.2, 'rub_rate' => 0.0367];
+
+        $this->assertNull(app(OzonMargin::class)->quote($fees, 149, 102));
+        $this->assertNotNull(app(OzonMargin::class)->quote(['percent' => 12.5] + $fees, 149, 102));
+        $this->assertNull(app(OzonClient::class)->contentRating(0));
+        Http::assertNothingSent();
     }
 
     public function test_margin_is_counted_from_the_1c_cost_and_the_fees_of_ozon(): void

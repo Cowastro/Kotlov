@@ -84,7 +84,7 @@ class OzonPull
                 $price = (float) data_get($row, 'price.price');
                 $percent = data_get($row, 'commissions.sales_percent_fbs');
                 $listing = OzonListing::query()->where('offer_id', (string) ($row['offer_id'] ?? ''))->first();
-                if (! $listing || $price <= 0 || ! is_numeric($percent) || ! isset($volumes[$listing->offer_id])
+                if (! $listing || $price <= 0 || ! is_numeric($percent) || (float) $percent <= 0 || ! isset($volumes[$listing->offer_id])
                     || $listing->currency !== 'BYN' || data_get($row, 'price.currency_code') !== 'BYN') {
                     continue;
                 }

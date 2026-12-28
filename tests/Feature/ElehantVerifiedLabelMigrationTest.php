@@ -43,4 +43,21 @@ class ElehantVerifiedLabelMigrationTest extends TestCase
         $migration->up();
         $this->assertSame([$photo, '538-sgb3.jpg'], $product->refresh()->imagePaths());
     }
+
+    public function test_card_text_and_warranty_follow_the_passport(): void
+    {
+        $category = Category::query()->firstOrCreate(['slug' => 'schetchiki-gaza'], ['name' => 'Счетчики газа', 'is_active' => true]);
+        $product = Product::query()->create(['category_id' => $category->id, 'name' => 'Счетчик газа бытовой Элехант СГБ-1,8',
+            'slug' => 'schetchik-gaza-bytovoj-yelexant-sgb-18', 'price' => 128, 'is_active' => true, 'content' => '<p>Гарантия 8 лет</p>',
+            'specs' => [['key' => 'Гарантия', 'value' => '8 лет']]]);
+
+        $this->artisan('catalog:apply-card-content', ['file' => 'elehant_sgb18_content', '--apply' => true])
+            ->expectsOutputToContain('metric.card_content.updated=1')->assertSuccessful();
+
+        $product->refresh();
+        $this->assertSame([['key' => 'Гарантия', 'value' => '6 лет']], $product->specs);
+        $this->assertStringContainsString('№ 15609', $product->content);
+        $this->assertStringNotContainsString('8 лет', $product->content.$product->short_description);
+        $this->assertEquals(128, $product->price);
+    }
 }
