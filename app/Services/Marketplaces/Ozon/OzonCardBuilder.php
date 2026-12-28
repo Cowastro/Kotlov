@@ -18,7 +18,7 @@ class OzonCardBuilder
 
     /**
      * @param  array<string, mixed>  $card
-     * @return array{item: array<string, mixed>, problems: list<string>}
+     * @return array{item: array<string, mixed>, problems: list<string>, notes: list<string>} notes: «optional» characteristics Ozon does not take, the card goes without them
      */
     public function build(string $offerId, array $card): array
     {
@@ -45,17 +45,17 @@ class OzonCardBuilder
             }
         }
         if ($problems !== []) {
-            return ['item' => [], 'problems' => $problems];
+            return ['item' => [], 'problems' => $problems, 'notes' => []];
         }
 
         $found = array_values(array_filter($this->types(), fn (array $t): bool => $this->same($t['type'], $card['type']) && $this->same($t['category'], $card['category'])));
         if (count($found) !== 1) {
-            return ['item' => [], 'problems' => ['категория «'.$card['category'].' / '.$card['type'].'»: найдено '.count($found)]];
+            return ['item' => [], 'problems' => ['категория «'.$card['category'].' / '.$card['type'].'»: найдено '.count($found)], 'notes' => []];
         }
         ['category_id' => $categoryId, 'type_id' => $typeId] = $found[0];
-        [$attributes, $problems] = $this->characteristics($categoryId, $typeId, (array) ($card['attributes'] ?? []));
+        [$attributes, $problems, $notes] = $this->characteristics($categoryId, $typeId, (array) ($card['attributes'] ?? []), (array) ($card['optional'] ?? []));
 
-        return ['problems' => $problems, 'item' => [
+        return ['problems' => $problems, 'notes' => $notes, 'item' => [
             'offer_id' => $offerId,
             'name' => (string) $card['name'],
             'description_category_id' => $categoryId,
@@ -78,25 +78,30 @@ class OzonCardBuilder
 
     /**
      * @param  array<string, mixed>  $wanted  name => value or values
-     * @return array{0: list<array<string, mixed>>, 1: list<string>}
+     * @param  array<string, mixed>  $optional  the same, but a refused one is only noted
+     * @return array{0: list<array<string, mixed>>, 1: list<string>, 2: list<string>}
      */
-    private function characteristics(int $categoryId, int $typeId, array $wanted): array
+    private function characteristics(int $categoryId, int $typeId, array $wanted, array $optional): array
     {
         $known = $this->attributes[$categoryId.':'.$typeId] ??= $this->client->attributes($categoryId, $typeId);
-        $result = $problems = $given = [];
-        foreach ($wanted as $name => $values) {
+        $result = $problems = $notes = $given = [];
+        foreach ($wanted + $optional as $name => $values) {
+            if (array_key_exists($name, $wanted)) {
+                $refused = &$problems;
+            } else {
+                $refused = &$notes;
+            }
             $matches = array_values(array_filter($known, fn (array $a): bool => $this->same((string) $a['name'], (string) $name)));
             if (count($matches) !== 1) {
-                $problems[] = "характеристика «{$name}»: найдено ".count($matches);
+                $refused[] = "характеристика «{$name}»: найдено ".count($matches);
 
                 continue;
             }
             $attribute = $matches[0];
             $id = (int) $attribute['id'];
-            $given[] = $id;
             $values = array_values((array) $values);
             if (count($values) > 1 && ! ($attribute['is_collection'] ?? false)) {
-                $problems[] = "характеристика «{$name}» принимает одно значение";
+                $refused[] = "характеристика «{$name}» принимает одно значение";
 
                 continue;
             }
@@ -110,17 +115,21 @@ class OzonCardBuilder
                 }
                 $options = $this->client->searchAttributeValues($categoryId, $typeId, $id, $value);
                 $exact = array_values(array_filter($options, fn (array $o): bool => $this->same((string) $o['value'], $value)));
+                // «Элехант» and «ЭЛЕХАНТ» are two brands: the same spelling wins.
+                usort($exact, fn (array $a, array $b): int => ((string) $b['value'] === $value) <=> ((string) $a['value'] === $value));
                 if ($exact === []) {
-                    $problems[] = "характеристика «{$name}»: в списке Ozon нет «{$value}»".($options ? ' (есть: '.implode('; ', array_slice(array_column($options, 'value'), 0, 5)).')' : '');
+                    $refused[] = "характеристика «{$name}»: в списке Ozon нет «{$value}»".($options ? ' (есть: '.implode('; ', array_slice(array_column($options, 'value'), 0, 5)).')' : '');
 
                     continue;
                 }
                 $rows[] = ['dictionary_value_id' => (int) $exact[0]['id'], 'value' => (string) $exact[0]['value']];
             }
             if ($rows !== []) {
+                $given[] = $id;
                 $result[] = ['complex_id' => 0, 'id' => $id, 'values' => $rows];
             }
         }
+        unset($refused);
         foreach ($known as $attribute) {
             // 8229 «Тип» comes from type_id.
             if (($attribute['is_required'] ?? false) && (int) $attribute['id'] !== 8229 && ! in_array((int) $attribute['id'], $given, true)) {
@@ -128,7 +137,7 @@ class OzonCardBuilder
             }
         }
 
-        return [$result, $problems];
+        return [$result, $problems, $notes];
     }
 
     /** @return list<array{category: string, type: string, category_id: int, type_id: int}> */
