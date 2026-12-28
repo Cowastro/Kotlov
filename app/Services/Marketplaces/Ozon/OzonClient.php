@@ -170,6 +170,10 @@ class OzonClient
 
     public function contentRating(int $sku): ?float
     {
+        // A card being created has no SKU yet, and no rating.
+        if ($sku <= 0) {
+            return null;
+        }
         $rating = data_get($this->read('/v1/product/rating-by-sku', ['skus' => [(string) $sku]]), 'products.0.rating');
 
         return is_numeric($rating) ? (float) $rating : null;

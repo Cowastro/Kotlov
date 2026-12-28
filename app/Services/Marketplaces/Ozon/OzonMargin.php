@@ -51,7 +51,8 @@ class OzonMargin
                 return null;
             }
         }
-        if ($price <= 0 || $fees['volume_l'] <= 0 || $fees['rub_rate'] <= 0) {
+        // Ozon answers 0 % while it is still creating the card: that is «not known yet», not a free sale.
+        if ($price <= 0 || $fees['percent'] <= 0 || $fees['volume_l'] <= 0 || $fees['rub_rate'] <= 0) {
             return null;
         }
         $commission = $price * $fees['percent'] / 100;
