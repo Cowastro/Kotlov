@@ -93,7 +93,9 @@ class OzonCardBuilder
             }
             $matches = array_values(array_filter($known, fn (array $a): bool => $this->same((string) $a['name'], (string) $name)));
             if (count($matches) !== 1) {
-                $refused[] = "характеристика «{$name}»: найдено ".count($matches);
+                $stem = mb_strtolower(mb_substr((string) $name, 0, 5));
+                $alike = array_filter(array_column($known, 'name'), fn ($n): bool => str_contains(mb_strtolower((string) $n), $stem));
+                $refused[] = "характеристика «{$name}»: найдено ".count($matches).($alike ? ' (похожие: '.implode('; ', array_slice($alike, 0, 6)).')' : '');
 
                 continue;
             }
