@@ -1,0 +1,187 @@
+<?php
+
+namespace Tests\Feature;
+
+use App\Models\Category;
+use App\Models\OneCItem;
+use App\Models\Product;
+use App\Services\Marketplaces\Ozon\OzonCatalog;
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Http\Client\Request;
+use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Sleep;
+use Illuminate\Support\Str;
+use Tests\TestCase;
+
+class OzonSellerApiTest extends TestCase
+{
+    use RefreshDatabase;
+
+    private string $file;
+
+    protected function setUp(): void
+    {
+        parent::setUp();
+        $this->file = (string) tempnam(sys_get_temp_dir(), 'ozon');
+        config()->set('services.ozon', ['base_url' => 'https://ozon.test', 'client_id' => '1', 'api_key' => 'k', 'warehouse_id' => '77',
+            'stock_max_age_hours' => 18, 'catalog' => $this->file]);
+        Http::preventStrayRequests();
+        Sleep::fake();
+    }
+
+    protected function tearDown(): void
+    {
+        @unlink($this->file);
+        parent::tearDown();
+    }
+
+    public function test_the_shipped_list_is_readable(): void
+    {
+        config()->set('services.ozon.catalog', database_path('data/ozon_products.json'));
+
+        foreach (app(OzonCatalog::class)->all() as $offerId => $entry) {
+            $this->assertNotEmpty($entry['slug'], $offerId);
+            $this->assertGreaterThan(0, $entry['stock_limit'], $offerId);
+        }
+    }
+
+    public function test_a_card_is_checked_and_sent_without_paid_services(): void
+    {
+        $this->catalog(['card' => $this->card()]);
+        $this->fakeOzon();
+
+        $this->artisan('ozon:export-products')->expectsOutput('audit.ozon_export.item=K-1:ready')->assertSuccessful();
+        Http::assertNotSent(fn (Request $r): bool => str_ends_with($r->url(), '/v3/product/import'));
+
+        $this->artisan('ozon:export-products --apply')->assertFailed();
+        Http::assertNotSent(fn (Request $r): bool => str_ends_with($r->url(), '/v3/product/import'));
+
+        $this->artisan('ozon:export-products --offer=K-1 --apply')->expectsOutput('audit.ozon_export.sent=K-1:imported')->assertSuccessful();
+        Http::assertSent(function (Request $r): bool {
+            if (! str_ends_with($r->url(), '/v3/product/import')) {
+                return false;
+            }
+            $item = $r['items'][0];
+            $this->assertSame(['1', 'k'], [$r->header('Client-Id')[0], $r->header('Api-Key')[0]]);
+            $this->assertSame([10, 20, '90.00', 'BYN', '0.2'], [$item['description_category_id'], $item['type_id'], $item['price'], $item['currency_code'], $item['vat']]);
+            $this->assertSame([['operation' => 'DISABLE', 'type' => 'REVIEWS_PROMO']], $item['promotions']);
+            $this->assertSame(['dictionary_value_id' => 5, 'value' => 'Зелёный'], $item['attributes'][0]['values'][0]);
+            $this->assertSame(['value' => '750'], $item['attributes'][1]['values'][0]);
+
+            return true;
+        });
+    }
+
+    public function test_a_card_with_gaps_is_never_sent(): void
+    {
+        $card = $this->card();
+        $card['attributes'] = ['Цвет товара' => ['Синий'], 'Нет такой' => 'x'];
+        $this->catalog(['card' => $card]);
+        $this->fakeOzon();
+
+        $this->artisan('ozon:export-products --offer=K-1 --apply')
+            ->expectsOutputToContain('в списке Ozon нет «Синий»')
+            ->expectsOutputToContain('«Нет такой»: найдено 0')
+            ->expectsOutputToContain('нет обязательной характеристики «Диаметр, мм»')
+            ->assertFailed();
+        Http::assertNotSent(fn (Request $r): bool => str_ends_with($r->url(), '/v3/product/import'));
+    }
+
+    public function test_free_1c_stock_minus_ozon_reserve_is_sent_up_to_the_limit(): void
+    {
+        $item = $this->warehouseItem(['stock_on_hand' => 5, 'stock_reserved' => 1]);
+        $this->catalog(['stock_limit' => 10]);
+        $this->fakeOzon(['present' => 3, 'reserved' => 1]);
+
+        $this->artisan('ozon:sync-stock')->expectsOutput('audit.ozon_stock.item=K-1:2:3:ok')->assertSuccessful();
+        Http::assertNotSent(fn (Request $r): bool => str_ends_with($r->url(), '/v2/products/stocks'));
+
+        $this->artisan('ozon:sync-stock --apply')->expectsOutput('metric.ozon_stock.sent=1')->assertSuccessful();
+        Http::assertSent(fn (Request $r): bool => str_ends_with($r->url(), '/v2/products/stocks')
+            && $r['stocks'] === [['offer_id' => 'K-1', 'stock' => 3, 'warehouse_id' => 77]]);
+
+        $this->catalog(['stock_limit' => 2]);
+        $this->artisan('ozon:sync-stock --apply')->expectsOutput('audit.ozon_stock.item=K-1:2:2:limited')
+            ->expectsOutput('metric.ozon_stock.changes=0')->assertSuccessful();
+
+        // The agent has been off for too long: nothing is promised.
+        $item->update(['stock_synced_at' => now()->subHours(19)]);
+        $this->artisan('ozon:sync-stock --apply')->expectsOutput('audit.ozon_stock.item=K-1:2:0:stale')->assertSuccessful();
+        Http::assertSent(fn (Request $r): bool => str_ends_with($r->url(), '/v2/products/stocks') && $r['stocks'][0]['stock'] === 0);
+    }
+
+    public function test_stock_is_not_sent_without_a_warehouse_or_when_reserves_are_unknown(): void
+    {
+        $this->warehouseItem(['stock_on_hand' => 5]);
+        $this->catalog(['stock_limit' => 10]);
+        Http::fake(['*' => Http::response(['message' => 'нет доступа'], 403)]);
+        $this->artisan('ozon:sync-stock --apply')->expectsOutputToContain('ответ 403 — нет доступа')->assertFailed();
+        Http::assertNotSent(fn (Request $r): bool => str_ends_with($r->url(), '/v2/products/stocks'));
+
+        config()->set('services.ozon.warehouse_id', '');
+        $this->artisan('ozon:sync-stock --apply')->expectsOutputToContain('OZON_WAREHOUSE_ID')->assertFailed();
+    }
+
+    public function test_probe_only_reads(): void
+    {
+        Http::fake([
+            '*/v1/seller/info' => Http::response(['company' => ['currency' => 'BYN']]),
+            '*/v1/roles' => Http::response(['expires_at' => '2027-06-28T00:00:00Z', 'roles' => []]),
+            '*/v4/product/info/limit' => Http::response(['daily_create' => ['limit' => 10, 'usage' => 1]]),
+            '*/v2/warehouse/list' => Http::response(['warehouses' => []]),
+        ]);
+        $this->artisan('ozon:probe')->expectsOutput('audit.ozon_probe.currency=byn')->expectsOutput('audit.ozon_probe.key_expires=2027-06-28')
+            ->expectsOutput('metric.ozon_probe.create_left=9')->expectsOutput('metric.ozon_probe.warehouses=0')->assertSuccessful();
+        Http::assertSent(fn (Request $r): bool => str_ends_with($r->url(), '/v1/seller/info') && $r->body() === '{}');
+
+        config()->set('services.ozon.api_key', '');
+        $this->artisan('ozon:probe')->expectsOutput('metric.ozon_probe.configured=0')->assertFailed();
+    }
+
+    public function test_candidates_show_no_cost(): void
+    {
+        $item = $this->warehouseItem(['stock_on_hand' => 5, 'cost_gross' => 50]);
+        $this->artisan('ozon:candidates')->expectsOutput('audit.ozon_candidates.item='.$item->product_id.':none:liuk:5:90:a:0')
+            ->expectsOutput('metric.ozon_candidates.items=1')->assertSuccessful();
+    }
+
+    private function warehouseItem(array $data): OneCItem
+    {
+        $category = Category::query()->forceCreate(['name' => 'Люки', 'slug' => 'liuki', 'is_active' => true]);
+        $product = Product::query()->forceCreate(['category_id' => $category->id, 'name' => 'Люк', 'slug' => 'liuk', 'price' => 90, 'is_active' => true]);
+
+        return OneCItem::query()->forceCreate($data + ['ref_key' => (string) Str::uuid(), 'description' => 'Люк', 'product_id' => $product->id, 'stock_synced_at' => now()]);
+    }
+
+    private function catalog(array $entry): void
+    {
+        file_put_contents($this->file, json_encode(['K-1' => $entry + ['slug' => 'liuk', 'stock_limit' => 1]]));
+    }
+
+    /** @return array<string, mixed> */
+    private function card(): array
+    {
+        return ['name' => 'Люк', 'category' => 'Водосточные системы', 'type' => 'Люк канализационный', 'price' => 90, 'vat' => '0.2',
+            'depth_mm' => 770, 'width_mm' => 770, 'height_mm' => 60, 'weight_g' => 22000, 'images' => ['https://kotlov.by/img/a.png'],
+            'attributes' => ['Цвет товара' => ['зеленый'], 'Диаметр, мм' => 750]];
+    }
+
+    private function fakeOzon(array $stock = []): void
+    {
+        Http::fake([
+            '*/v1/description-category/tree' => Http::response(['result' => [['description_category_id' => 1, 'category_name' => 'Строительство', 'children' => [
+                ['description_category_id' => 10, 'category_name' => 'Водосточные системы', 'children' => [['type_id' => 20, 'type_name' => 'Люк канализационный', 'children' => []]]],
+            ]]]]),
+            '*/v1/description-category/attribute' => Http::response(['result' => [
+                ['id' => 100, 'name' => 'Цвет товара', 'dictionary_id' => 9, 'is_collection' => true, 'is_required' => false],
+                ['id' => 101, 'name' => 'Диаметр, мм', 'dictionary_id' => 0, 'is_collection' => false, 'is_required' => true],
+                ['id' => 8229, 'name' => 'Тип', 'dictionary_id' => 1, 'is_collection' => false, 'is_required' => true],
+            ]]),
+            '*/v1/description-category/attribute/values/search' => Http::response(['result' => [['id' => 5, 'value' => 'Зелёный']]]),
+            '*/v3/product/import' => Http::response(['result' => ['task_id' => 42]]),
+            '*/v1/product/import/info' => Http::response(['result' => ['items' => [['offer_id' => 'K-1', 'status' => 'imported', 'errors' => []]]]]),
+            '*/v1/product/info/warehouse/stocks' => Http::response(['stocks' => [['offer_id' => 'K-1'] + $stock], 'has_next' => false, 'cursor' => '']),
+            '*/v2/products/stocks' => Http::response(['result' => [['offer_id' => 'K-1', 'updated' => true, 'errors' => []]]]),
+        ]);
+    }
+}

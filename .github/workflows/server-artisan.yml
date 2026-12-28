@@ -31,6 +31,7 @@ on:
           - upload-svah-pricelist
           - configure-openai
           - configure-deal-by
+          - configure-ozon
           - enable-deal-by-orders
           - deploy-safe
           - deploy-recover
@@ -60,7 +61,7 @@ jobs:
           set -euo pipefail
 
           case "$TASK" in
-            optimize-clear|artisan-dry-run|artisan-apply|artisan-background|tail-log|diagnose-error-kinds|diagnose-deal-currencies|recover-deal-price-lock|ps-artisan|stop-varmega-image-repair|stop-product-image-repair|audit-pump-graphs|audit-teplodar|audit-unlinked-products|audit-price-integrity|audit-svah-group|audit-belomo|audit-gas-meter-demand|verify-commercial-pdf|research-price-batch|upload-svah-pricelist|configure-openai|configure-deal-by|enable-deal-by-orders|deploy-safe|deploy-recover) ;;
+            optimize-clear|artisan-dry-run|artisan-apply|artisan-background|tail-log|diagnose-error-kinds|diagnose-deal-currencies|recover-deal-price-lock|ps-artisan|stop-varmega-image-repair|stop-product-image-repair|audit-pump-graphs|audit-teplodar|audit-unlinked-products|audit-price-integrity|audit-svah-group|audit-belomo|audit-gas-meter-demand|verify-commercial-pdf|research-price-batch|upload-svah-pricelist|configure-openai|configure-deal-by|configure-ozon|enable-deal-by-orders|deploy-safe|deploy-recover) ;;
             *) echo "::error::Unsupported task: $TASK"; exit 1 ;;
           esac
 
@@ -127,7 +128,7 @@ jobs:
           scp -q -i ~/.ssh/server_key -P "$port" tools/export-pump-graphs.php "$SERVER_USER@$SERVER_HOST:$server_path/storage/app/pump-public-graph-auditor.php"
 
       - name: Run remote task
-        if: inputs.task != 'configure-openai' && inputs.task != 'configure-deal-by' && inputs.task != 'upload-svah-pricelist'
+        if: inputs.task != 'configure-openai' && inputs.task != 'configure-deal-by' && inputs.task != 'configure-ozon' && inputs.task != 'upload-svah-pricelist'
         env:
           TASK: ${{ inputs.task }}
           ARTISAN_ARGS: ${{ inputs.artisan_args }}
@@ -1322,6 +1323,16 @@ jobs:
             grep -E '^metric\.supplier_fresh\.[a-z0-9_]+\.[a-z_]+=-?[0-9]+$' "$detail_log" || true
             echo "safe_supplier_fresh_end"
           fi
+          if [[ "${ARTISAN_ARGV[0]:-}" == ozon:* ]]; then
+            echo "safe_ozon_begin"
+            grep -E '^metric\.ozon_(probe|export|stock|candidates)\.[a-z_]+=[0-9]+$' "$detail_log" || true
+            grep -E '^audit\.ozon_probe\.(currency=[a-z]+|key_expires=(none|[0-9-]{10})|warehouse=[0-9]+:[a-z0-9-]+)$' "$detail_log" || true
+            grep -E '^audit\.ozon_export\.(item|sent)=[A-Za-z0-9_-]+:[a-z_]+$' "$detail_log" || true
+            grep -E '^audit\.ozon_export\.(task=[0-9]+|problem=[A-Za-z0-9_-]+:[a-z0-9-]+)$' "$detail_log" || true
+            grep -E '^audit\.ozon_stock\.item=[A-Za-z0-9_-]+:(none|-?[0-9]+):[0-9]+:[a-z0-9_]+$' "$detail_log" || true
+            grep -E '^audit\.ozon_candidates\.item=[0-9]+:[a-z0-9-]+:[a-z0-9-]+:[0-9]+:[0-9]+:[abcn]:[0-9]+$' "$detail_log" || true
+            echo "safe_ozon_end"
+          fi
           if [[ "${ARTISAN_ARGV[0]:-}" == "deal:order-inbox-status" ]]; then
             echo "safe_deal_order_inbox_begin"
             grep -E '^metric\.deal_order_inbox\.[a-z_]+=-?[0-9]+$' "$detail_log" || true
@@ -1734,6 +1745,50 @@ jobs:
           SCRIPT
           )
           remote_script="${remote_script/__DEAL_BY_TOKEN_LITERAL__/$token_literal}"
+
+          ssh -i ~/.ssh/server_key -p "$port" "$SERVER_USER@$SERVER_HOST" \
+            "SERVER_PATH='$server_path' PHP_BIN='$php_bin' bash -s" \
+            <<< "$remote_script"
+
+      - name: Configure Ozon production secrets
+        if: inputs.task == 'configure-ozon'
+        env:
+          OZON_CLIENT_ID: ${{ secrets.OZON_CLIENT_ID }}
+          OZON_API_KEY: ${{ secrets.OZON_API_KEY }}
+          SERVER_HOST: ${{ secrets.SERVER_HOST }}
+          SERVER_PORT: ${{ secrets.SERVER_PORT }}
+          SERVER_USER: ${{ secrets.SERVER_USER }}
+          SERVER_PATH: ${{ secrets.SERVER_PATH }}
+          PHP_BIN: ${{ secrets.SERVER_PHP_BIN }}
+        run: |
+          set -euo pipefail
+          # Both go into .env as they are: only the characters Ozon uses.
+          [[ "$OZON_CLIENT_ID" =~ ^[0-9]+$ ]] || { echo "::error::OZON_CLIENT_ID must be a number."; exit 1; }
+          [[ "$OZON_API_KEY" =~ ^[A-Za-z0-9_-]+$ ]] || { echo "::error::OZON_API_KEY has unexpected characters."; exit 1; }
+
+          port="${SERVER_PORT:-22}"
+          php_bin="${PHP_BIN:-/opt/alt/php83/usr/bin/php}"
+          server_path="${SERVER_PATH:-/var/www/h209767/data/www/new.kotlov.by}"
+
+          remote_script=$(cat <<'SCRIPT'
+          set -euo pipefail
+          cd "$SERVER_PATH"
+          test -f .env
+          umask 077
+          temp_env="$(mktemp "$SERVER_PATH/.env.ozon.XXXXXX")"
+          cleanup() { rm -f "$temp_env"; }
+          trap cleanup EXIT
+          grep -vE '^OZON_(CLIENT_ID|API_KEY)=' .env > "$temp_env"
+          printf '\nOZON_CLIENT_ID=%s\nOZON_API_KEY=%s\n' '__OZON_CLIENT_ID__' '__OZON_API_KEY__' >> "$temp_env"
+          chmod --reference=.env "$temp_env" 2>/dev/null || chmod 600 "$temp_env"
+          mv "$temp_env" .env
+          trap - EXIT
+          "$PHP_BIN" artisan optimize:clear >/dev/null
+          echo 'ozon_key_configured=1'
+          SCRIPT
+          )
+          remote_script="${remote_script/__OZON_CLIENT_ID__/$OZON_CLIENT_ID}"
+          remote_script="${remote_script/__OZON_API_KEY__/$OZON_API_KEY}"
 
           ssh -i ~/.ssh/server_key -p "$port" "$SERVER_USER@$SERVER_HOST" \
             "SERVER_PATH='$server_path' PHP_BIN='$php_bin' bash -s" \

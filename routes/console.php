@@ -795,6 +795,13 @@ Schedule::command('onec:sync-prices')
     ->when(fn (): bool => OneCReadWindow::isOpen())
     ->withoutOverlapping(10);
 
+// Free stock of our own 1C warehouse → Ozon (FBS), only the goods of database/data/ozon_products.json.
+Schedule::command('ozon:sync-stock --apply')
+    ->everyTenMinutes()
+    ->when(fn (): bool => (bool) config('services.ozon.stock_sync_enabled') && (int) config('services.ozon.warehouse_id') > 0)
+    ->withoutOverlapping(10)
+    ->appendOutputTo(storage_path('logs/ozon-stock.log'));
+
 // «Мост 1С»: stock and reserve of the selling warehouse, read-only.
 Schedule::command('onec:sync-stock')
     ->timezone(OneCReadWindow::TIMEZONE)
