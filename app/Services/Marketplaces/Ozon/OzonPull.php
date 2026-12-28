@@ -103,7 +103,7 @@ class OzonPull
             $answer = $this->telegram->sendMessage($chat, implode("\n", array_filter([
                 '🛒 <b>Новый заказ Ozon '.e($posting->posting_number).'</b>',
                 $lines->implode("\n"),
-                $posting->ship_by ? '📦 Отгрузить до '.$posting->ship_by->format('d.m.Y H:i') : null,
+                $posting->ship_by ? '📦 Отгрузить до '.$posting->ship_by->setTimezone('Europe/Minsk')->format('d.m.Y H:i') : null,
                 'Внесите продажу в 1С вручную.',
                 url('/admin/ozon'),
             ])), ['parse_mode' => 'HTML']);
