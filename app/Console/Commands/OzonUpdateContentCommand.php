@@ -70,11 +70,12 @@ class OzonUpdateContentCommand extends Command
             $this->wait($client, $task, $offerId);
             $after = $client->productAttributes($offerId);
             foreach ($before as $attribute => $values) {
-                if ((int) $attribute !== (int) $rich['id'] && ($after[$attribute] ?? null) !== $values) {
+                // Ozon returns several values (two colours) in any order.
+                if ((int) $attribute !== (int) $rich['id'] && collect($after[$attribute] ?? [])->sort()->values()->all() !== collect($values)->sort()->values()->all()) {
                     return $problem('lost '.$attribute);
                 }
             }
-            $client->importPictures((int) $product['id'], array_values($content['images']));
+            $this->wait($client, $client->importPictures($offerId, array_values($content['images'])), $offerId);
             $this->line('audit.ozon_content.item='.$id.':sent');
             $now = collect($client->products([$offerId]))->firstWhere('offer_id', $offerId);
             if ((float) ($now['price'] ?? 0) !== (float) ($product['price'] ?? 0)) {
@@ -100,11 +101,11 @@ class OzonUpdateContentCommand extends Command
                 return;
             }
             if ($status !== 'pending') {
-                throw new RuntimeException('Ozon не принял описание: '.data_get($row, 'errors.0.message', data_get($row, 'errors.0.code', $status)));
+                throw new RuntimeException('Ozon не принял изменения: '.data_get($row, 'errors.0.message', data_get($row, 'errors.0.code', $status)));
             }
         }
 
-        throw new RuntimeException('Ozon долго обрабатывает описание, фото не отправлены.');
+        throw new RuntimeException('Ozon долго обрабатывает изменения.');
     }
 
     /** @param  array<string, mixed>  $product */
