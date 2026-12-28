@@ -50,7 +50,10 @@ class OzonSellerApiTest extends TestCase
 
         foreach (app(OzonCatalog::class)->all() as $offerId => $entry) {
             $this->assertNotEmpty($entry['slug'], $offerId);
-            $this->assertGreaterThan(0, $entry['stock_limit'], $offerId);
+            $this->assertGreaterThanOrEqual(0, $entry['stock_limit'], $offerId);
+            foreach ([...($entry['card']['images'] ?? []), ...($entry['content']['images'] ?? [])] as $image) {
+                $this->assertFileExists(public_path(str_replace('https://kotlov.by/', '', $image)));
+            }
         }
     }
 
@@ -94,6 +97,32 @@ class OzonSellerApiTest extends TestCase
             ->expectsOutputToContain('нет обязательной характеристики «Диаметр, мм»')
             ->assertFailed();
         Http::assertNotSent(fn (Request $r): bool => str_ends_with($r->url(), '/v3/product/import'));
+    }
+
+    public function test_optional_characteristics_never_stop_a_card_and_the_exact_spelling_wins(): void
+    {
+        $card = $this->card();
+        $card['attributes']['Цвет товара'] = 'Элехант';
+        $card['optional'] = ['Нет такой' => 'x'];
+        $this->catalog(['card' => $card]);
+        Http::fake(['*/v1/description-category/attribute/values/search' => Http::response(['result' => [['id' => 6, 'value' => 'ЭЛЕХАНТ'], ['id' => 7, 'value' => 'Элехант']]])]);
+        $this->fakeOzon();
+
+        $this->artisan('ozon:export-products --offer=K-1 --apply')
+            ->expectsOutput('audit.ozon_export.note=K-1:xarakteristika-net-takoi-naideno-0')
+            ->expectsOutput('audit.ozon_export.sent=K-1:imported')->assertSuccessful();
+        Http::assertSent(fn (Request $r): bool => str_ends_with($r->url(), '/v3/product/import')
+            && $r['items'][0]['attributes'][0]['values'][0] === ['dictionary_value_id' => 7, 'value' => 'Элехант']);
+    }
+
+    public function test_a_listed_good_with_zero_limit_is_not_put_on_sale(): void
+    {
+        $this->warehouseItem(['stock_on_hand' => 5, 'stock_reserved' => 0]);
+        $this->catalog(['stock_limit' => 0]);
+        $this->fakeOzon();
+
+        $this->artisan('ozon:sync-stock --apply')->expectsOutput('metric.ozon_stock.changes=0')->assertSuccessful();
+        Http::assertNotSent(fn (Request $r): bool => str_ends_with($r->url(), '/v2/products/stocks'));
     }
 
     public function test_free_1c_stock_minus_ozon_reserve_is_sent_up_to_the_limit(): void

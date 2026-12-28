@@ -50,11 +50,14 @@ class OzonExportProductsCommand extends Command
 
                     continue;
                 }
-                ['item' => $item, 'problems' => $problems] = $builder->build((string) $offerId, (array) $entry['card']);
+                ['item' => $item, 'problems' => $problems, 'notes' => $notes] = $builder->build((string) $offerId, (array) $entry['card']);
                 $this->line('audit.ozon_export.item='.$this->safe($offerId).':'.($problems === [] ? 'ready' : 'problems'));
                 foreach ($problems as $problem) {
                     $this->warn('  '.$problem);
                     $this->line('audit.ozon_export.problem='.$this->safe($offerId).':'.Str::slug(Str::limit($problem, 200, '')));
+                }
+                foreach ($notes as $note) {
+                    $this->line('audit.ozon_export.note='.$this->safe($offerId).':'.Str::slug(Str::limit($note, 200, '')));
                 }
                 $problems === [] ? $items[] = $item : $failed++;
             }
