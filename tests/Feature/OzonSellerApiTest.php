@@ -12,6 +12,7 @@ use App\Services\Marketplaces\Ozon\OzonCatalog;
 use App\Services\Marketplaces\Ozon\OzonPull;
 use App\Services\TelegramApi;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Http\Client\Factory as HttpFactory;
 use Illuminate\Http\Client\Request;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Sleep;
@@ -200,6 +201,59 @@ class OzonSellerApiTest extends TestCase
         $this->actingAs(User::factory()->create(['role' => 'admin']));
         Livewire::test(OzonLink::class)->assertSee('Готов к продаже')->assertSee('91.00 BYN')->assertSee('90.00 BYN')->assertSee('Мало фото')->assertSee('/liuki/liuk')
             ->assertSee('ограничено лимитом 2 шт.')->assertSee('100-1')->assertSee('Нужно собрать')->assertSee('30.12.2026 12:00')->assertSee('Остатки в Ozon не отправляются');
+    }
+
+    public function test_pictures_and_rich_text_are_sent_and_a_lost_characteristic_is_noticed(): void
+    {
+        $image = 'https://kotlov.by/img/ozon/a.jpg';
+        $this->catalog(['content' => ['images' => [$image], 'rich' => [['title' => 'Люк', 'lines' => ['Не ржавеет.']]]]]);
+        $kept = [['id' => 100, 'values' => [['value' => 'Зелёный']]]];
+        Http::fake([
+            $image => Http::response('x', 200, ['Content-Type' => 'image/jpeg']),
+            '*/v3/product/info/list' => Http::response(['items' => [['offer_id' => 'K-1', 'id' => 7, 'sku' => 681, 'price' => '90.00', 'description_category_id' => 10, 'type_id' => 20]]]),
+            '*/v1/description-category/attribute' => Http::response(['result' => [['id' => 11, 'name' => 'Rich-контент JSON']]]),
+            '*/v4/product/info/attributes' => Http::response(['result' => [['offer_id' => 'K-1', 'attributes' => $kept]]]),
+            '*/v1/product/attributes/update' => Http::response(['task_id' => 5]),
+            '*/v1/product/import/info' => Http::response(['result' => ['items' => [['offer_id' => 'K-1', 'status' => 'imported', 'errors' => []]]]]),
+            '*/v1/product/pictures/import' => Http::response(['result' => ['pictures' => []]]),
+            '*/v1/product/rating-by-sku' => Http::response(['products' => [['sku' => 681, 'rating' => 82.0]]]),
+        ]);
+        $sent = fn (string $path) => fn (Request $r): bool => str_ends_with($r->url(), $path);
+
+        $this->artisan('ozon:update-content --offer=K-1')->expectsOutput('audit.ozon_content.item=K-1:ready')->assertSuccessful();
+        Http::assertNotSent($sent('/v1/product/attributes/update'));
+        Http::assertNotSent($sent('/v1/product/pictures/import'));
+
+        $this->artisan('ozon:update-content --offer=K-1 --apply')->expectsOutput('audit.ozon_content.item=K-1:sent')
+            ->expectsOutput('metric.ozon_content.rating=82')->assertSuccessful();
+        Http::assertSent(fn (Request $r): bool => $sent('/v1/product/pictures/import')($r) && $r['product_id'] === 7 && $r['images'] === [$image]);
+        Http::assertSent(function (Request $r) use ($sent): bool {
+            if (! $sent('/v1/product/attributes/update')($r)) {
+                return false;
+            }
+            $this->assertSame(['K-1', [11]], [$r['items'][0]['offer_id'], array_column($r['items'][0]['attributes'], 'id')]);
+            $rich = json_decode($r['items'][0]['attributes'][0]['values'][0]['value'], true);
+            $this->assertSame(['Не ржавеет.'], $rich['content'][0]['text']['content']);
+
+            return true;
+        });
+
+        Http::assertNotSent($sent('/v3/product/import'));
+        $reads = 0;
+        Http::swap(new HttpFactory);
+        Http::fake([
+            $image => Http::response('x', 200, ['Content-Type' => 'image/jpeg']),
+            '*/v3/product/info/list' => Http::response(['items' => [['offer_id' => 'K-1', 'id' => 7, 'sku' => 681, 'price' => '90.00', 'description_category_id' => 10, 'type_id' => 20]]]),
+            '*/v1/description-category/attribute' => Http::response(['result' => [['id' => 11, 'name' => 'Rich-контент JSON']]]),
+            '*/v4/product/info/attributes' => function () use (&$reads, $kept) {
+                return Http::response(['result' => [['offer_id' => 'K-1', 'attributes' => $reads++ === 0 ? $kept : []]]]);
+            },
+            '*/v1/product/attributes/update' => Http::response(['task_id' => 5]),
+            '*/v1/product/import/info' => Http::response(['result' => ['items' => [['offer_id' => 'K-1', 'status' => 'imported']]]]),
+            '*' => Http::response([]),
+        ]);
+        $this->artisan('ozon:update-content --offer=K-1 --apply')->expectsOutput('audit.ozon_content.problem=K-1:lost-100')->assertFailed();
+        Http::assertNotSent($sent('/v1/product/pictures/import'));
     }
 
     public function test_goods_are_still_read_when_the_key_may_not_read_orders(): void
