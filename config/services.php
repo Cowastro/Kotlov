@@ -171,6 +171,19 @@ return [
         'orders_recheck_days' => (int) env('DEAL_BY_ORDERS_RECHECK_DAYS', 3),
     ],
 
+    'ozon' => [
+        'base_url' => env('OZON_API_BASE_URL', 'https://api-seller.ozon.ru'),
+        'client_id' => env('OZON_CLIENT_ID', ''),
+        'api_key' => env('OZON_API_KEY', ''),
+        'connect_timeout' => (int) env('OZON_API_CONNECT_TIMEOUT', 5),
+        'timeout' => (int) env('OZON_API_TIMEOUT', 30),
+        // The FBS warehouse of the cabinet; without it stock is never sent.
+        'warehouse_id' => env('OZON_WAREHOUSE_ID', ''),
+        'stock_sync_enabled' => (bool) env('OZON_STOCK_SYNC_ENABLED', false),
+        // 1C is read from 9 to 18; its last evening read serves the night. Older stock is not trusted: Ozon gets 0.
+        'stock_max_age_hours' => (int) env('OZON_STOCK_MAX_AGE_HOURS', 18),
+    ],
+
     'webpay' => [
         'enabled' => (bool) env('WEBPAY_ENABLED', false),
         'test_mode' => (bool) env('WEBPAY_TEST_MODE', true),

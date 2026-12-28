@@ -1,0 +1,178 @@
+<?php
+
+namespace App\Services\Marketplaces\Ozon;
+
+use Illuminate\Http\Client\ConnectionException;
+use Illuminate\Http\Client\Response;
+use Illuminate\Support\Facades\Http;
+use LogicException;
+use RuntimeException;
+use Throwable;
+
+/** Ozon Seller API (docs.ozon.ru/api/seller, read on 28.12.2026). Every method is a POST with a JSON body. */
+class OzonClient
+{
+    public function isConfigured(): bool
+    {
+        return $this->setting('client_id') !== '' && $this->setting('api_key') !== '';
+    }
+
+    /** @return array<string, mixed> company, ratings, subscription */
+    public function sellerInfo(): array
+    {
+        return $this->read('/v1/seller/info');
+    }
+
+    /** @return array<string, mixed> expires_at, roles */
+    public function roles(): array
+    {
+        return $this->read('/v1/roles');
+    }
+
+    /** @return array<string, mixed> */
+    public function limits(): array
+    {
+        return $this->read('/v4/product/info/limit');
+    }
+
+    /** @return list<array<string, mixed>> */
+    public function warehouses(): array
+    {
+        return array_values((array) ($this->read('/v2/warehouse/list', ['limit' => 200])['warehouses'] ?? []));
+    }
+
+    /** @return list<array<string, mixed>> */
+    public function categoryTree(): array
+    {
+        return array_values((array) ($this->read('/v1/description-category/tree', ['language' => 'DEFAULT'])['result'] ?? []));
+    }
+
+    /** @return list<array<string, mixed>> */
+    public function attributes(int $categoryId, int $typeId): array
+    {
+        return array_values((array) ($this->read('/v1/description-category/attribute',
+            ['description_category_id' => $categoryId, 'type_id' => $typeId, 'language' => 'DEFAULT'])['result'] ?? []));
+    }
+
+    /** @return list<array<string, mixed>> */
+    public function searchAttributeValues(int $categoryId, int $typeId, int $attributeId, string $value): array
+    {
+        return array_values((array) ($this->read('/v1/description-category/attribute/values/search', [
+            'description_category_id' => $categoryId, 'type_id' => $typeId, 'attribute_id' => $attributeId, 'value' => $value, 'limit' => 100,
+        ])['result'] ?? []));
+    }
+
+    /**
+     * @param  list<string>  $offerIds
+     * @return list<array<string, mixed>>
+     */
+    public function products(array $offerIds): array
+    {
+        return $offerIds === [] ? [] : array_values((array) ($this->read('/v3/product/info/list', ['offer_id' => $offerIds])['items'] ?? []));
+    }
+
+    /** @param  list<array<string, mixed>>  $items */
+    public function importProducts(array $items): int
+    {
+        $task = (int) data_get($this->write('/v3/product/import', ['items' => $items]), 'result.task_id', 0);
+        if ($task === 0) {
+            throw new RuntimeException('Ozon не вернул номер задания на загрузку.');
+        }
+
+        return $task;
+    }
+
+    /** @return list<array<string, mixed>> */
+    public function importInfo(int $taskId): array
+    {
+        return array_values((array) data_get($this->read('/v1/product/import/info', ['task_id' => $taskId]), 'result.items', []));
+    }
+
+    /** @return array<string, array<string, mixed>> stock lines of a warehouse by offer_id */
+    public function warehouseStocks(int $warehouseId): array
+    {
+        $rows = [];
+        $cursor = '';
+        for ($page = 0; $page < 50; $page++) {
+            $answer = $this->read('/v1/product/info/warehouse/stocks', ['warehouse_id' => $warehouseId, 'limit' => 1000, 'cursor' => $cursor]);
+            foreach ((array) ($answer['stocks'] ?? []) as $row) {
+                $rows[(string) ($row['offer_id'] ?? '')] = $row;
+            }
+            $next = (string) ($answer['cursor'] ?? '');
+            if (! ($answer['has_next'] ?? false)) {
+                return $rows;
+            }
+            if ($next === '' || $next === $cursor) {
+                break;
+            }
+            $cursor = $next;
+        }
+
+        // A part of the reserves would let us promise goods that are already sold.
+        throw new RuntimeException('Ozon не отдал остатки склада полностью.');
+    }
+
+    /**
+     * @param  list<array{offer_id: string, stock: int, warehouse_id: int}>  $stocks  at most 100
+     * @return list<array<string, mixed>>
+     */
+    public function updateStocks(array $stocks): array
+    {
+        return array_values((array) ($this->write('/v2/products/stocks', ['stocks' => $stocks])['result'] ?? []));
+    }
+
+    /**
+     * @param  array<string, mixed>  $body
+     * @return array<string, mixed>
+     */
+    private function read(string $path, array $body = []): array
+    {
+        return $this->send($path, $body, 3);
+    }
+
+    /**
+     * One attempt: a repeated write could start a second import.
+     *
+     * @param  array<string, mixed>  $body
+     * @return array<string, mixed>
+     */
+    private function write(string $path, array $body): array
+    {
+        return $this->send($path, $body, 1);
+    }
+
+    /**
+     * @param  array<string, mixed>  $body
+     * @return array<string, mixed>
+     */
+    private function send(string $path, array $body, int $tries): array
+    {
+        if (! $this->isConfigured()) {
+            throw new LogicException('OZON_CLIENT_ID и OZON_API_KEY не настроены.');
+        }
+
+        /** @var Response $response */
+        $response = Http::acceptJson()
+            ->withHeaders(['Client-Id' => $this->setting('client_id'), 'Api-Key' => $this->setting('api_key')])
+            ->connectTimeout((int) config('services.ozon.connect_timeout', 5))
+            ->timeout((int) config('services.ozon.timeout', 30))
+            ->retry($tries, 500, fn (Throwable $e): bool => $e instanceof ConnectionException
+                || in_array($e->getCode(), [429, 500, 502, 503, 504], true), throw: false)
+            ->withBody(json_encode($body === [] ? (object) [] : $body, JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR), 'application/json')
+            ->post(rtrim($this->setting('base_url'), '/').$path);
+
+        $payload = $response->json();
+        if (! $response->successful() || ! is_array($payload)) {
+            $reason = is_array($payload) ? trim((string) ($payload['message'] ?? '')) : '';
+
+            throw new RuntimeException('Ozon '.$path.': ответ '.$response->status().($reason !== '' ? ' — '.$reason : ''));
+        }
+
+        return $payload;
+    }
+
+    private function setting(string $key): string
+    {
+        return trim((string) config('services.ozon.'.$key));
+    }
+}
