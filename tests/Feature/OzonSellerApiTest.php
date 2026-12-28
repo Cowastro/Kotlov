@@ -209,11 +209,11 @@ class OzonSellerApiTest extends TestCase
     public function test_pictures_and_rich_text_are_sent_and_a_lost_characteristic_is_noticed(): void
     {
         $image = 'https://kotlov.by/img/ozon/a.jpg';
-        $this->catalog(['content' => ['images' => [$image], 'rich' => [['title' => 'Люк', 'lines' => ['Не ржавеет.']]]]]);
+        $this->catalog(['content' => ['images' => [$image, $image.'?2'], 'rich' => [['title' => 'Люк', 'lines' => ['Не ржавеет.']]]]]);
         $kept = [['id' => 100, 'values' => [['value' => 'Зелёный'], ['value' => 'Серый']]]];
         $swapped = [['id' => 100, 'values' => [['value' => 'Серый'], ['value' => 'Зелёный']]]];
         Http::fake([
-            $image => Http::response('x', 200, ['Content-Type' => 'image/jpeg']),
+            $image.'*' => Http::response('x', 200, ['Content-Type' => 'image/jpeg']),
             '*/v3/product/info/list' => Http::response(['items' => [['offer_id' => 'K-1', 'id' => 7, 'sku' => 681, 'price' => '90.00', 'description_category_id' => 10, 'type_id' => 20]]]),
             '*/v1/description-category/attribute' => Http::response(['result' => [['id' => 11, 'name' => 'Rich-контент JSON']]]),
             '*/v4/product/info/attributes' => Http::sequence()->push(['result' => [['offer_id' => 'K-1', 'attributes' => $kept]]])
@@ -232,7 +232,7 @@ class OzonSellerApiTest extends TestCase
 
         $this->artisan('ozon:update-content --offer=K-1 --apply')->expectsOutput('audit.ozon_content.item=K-1:sent')
             ->expectsOutput('metric.ozon_content.rating=82')->assertSuccessful();
-        Http::assertSent(fn (Request $r): bool => $sent('/v2/product/pictures/import')($r) && $r['items'] === [['offer_id' => 'K-1', 'images' => [$image]]]);
+        Http::assertSent(fn (Request $r): bool => $sent('/v2/product/pictures/import')($r) && $r['items'] === [['offer_id' => 'K-1', 'primary_image' => $image, 'images' => [$image.'?2']]]);
         Http::assertSent(function (Request $r) use ($sent): bool {
             if (! $sent('/v1/product/attributes/update')($r)) {
                 return false;
@@ -248,7 +248,7 @@ class OzonSellerApiTest extends TestCase
         $reads = 0;
         Http::swap(new HttpFactory);
         Http::fake([
-            $image => Http::response('x', 200, ['Content-Type' => 'image/jpeg']),
+            $image.'*' => Http::response('x', 200, ['Content-Type' => 'image/jpeg']),
             '*/v3/product/info/list' => Http::response(['items' => [['offer_id' => 'K-1', 'id' => 7, 'sku' => 681, 'price' => '90.00', 'description_category_id' => 10, 'type_id' => 20]]]),
             '*/v1/description-category/attribute' => Http::response(['result' => [['id' => 11, 'name' => 'Rich-контент JSON']]]),
             '*/v4/product/info/attributes' => function () use (&$reads, $kept) {

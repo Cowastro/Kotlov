@@ -137,13 +137,14 @@ class OzonClient
     }
 
     /**
-     * Replaces all the pictures of a card, the first one is the main.
+     * Replaces all the pictures of a card, the first one is the main. It is sent on its own:
+     * without primary_image Ozon keeps the old main picture in front of the new ones.
      *
      * @param  list<string>  $images
      */
     public function importPictures(string $offerId, array $images): int
     {
-        return $this->task('/v2/product/pictures/import', ['offer_id' => $offerId, 'images' => $images]);
+        return $this->task('/v2/product/pictures/import', ['offer_id' => $offerId, 'primary_image' => $images[0], 'images' => array_slice($images, 1)]);
     }
 
     /** @param  array<string, mixed>  $item */
