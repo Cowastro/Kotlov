@@ -55,8 +55,10 @@ class ApplyCardContentCommandTest extends TestCase
         $this->assertStringNotContainsString('750 ± 5 мм', $new->content);
         $this->assertSame('img/products/gamma-san/lyuk-polimerno-kompozitnyi-1-5t-chertezh.webp', $stocked->fresh()->imagePaths()[1]);
 
-        $this->get('/lyuki-i-dozhdepriemniki/'.$new->slug)->assertOk()->assertSee('800 ± 5 мм')->assertSee($stocked->slug);
-        $this->get('/lyuki-i-dozhdepriemniki/'.$stocked->slug)->assertOk()->assertSee('750 ± 5 мм')->assertSee($new->slug);
+        // Hidden until the hatches by the old passport are sold: no page and no link to it.
+        $this->assertFalse((bool) $new->is_active);
+        $this->get('/lyuki-i-dozhdepriemniki/'.$new->slug)->assertRedirect();
+        $this->get('/lyuki-i-dozhdepriemniki/'.$stocked->slug)->assertOk()->assertSee('750 ± 5 мм')->assertDontSee($new->slug);
     }
 
     public function test_a_card_gets_a_new_name(): void
