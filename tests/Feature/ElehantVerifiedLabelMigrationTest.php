@@ -12,7 +12,7 @@ class ElehantVerifiedLabelMigrationTest extends TestCase
 {
     use RefreshDatabase;
 
-    public function test_label_photo_goes_first_and_old_photos_stay(): void
+    public function test_main_photo_is_replaced_by_the_labelled_one(): void
     {
         $category = Category::query()->firstOrCreate(['slug' => 'schetchiki-gaza'], ['name' => 'Счетчики газа', 'is_active' => true]);
         $product = Product::query()->create([
@@ -31,16 +31,16 @@ class ElehantVerifiedLabelMigrationTest extends TestCase
         $migration->up();
 
         $product->refresh();
-        $this->assertSame([$photo, '295-sgb1.jpg', '258-sgb2.jpg'], $product->imagePaths());
+        $this->assertSame([$photo, '258-sgb2.jpg'], $product->imagePaths());
         $this->assertSame('/'.$photo, $product->imageUrl(0));
         $this->assertFileExists(public_path($photo));
         $this->assertEquals(128, $product->price);
 
         $migration->down();
-        $this->assertSame(['295-sgb1.jpg', '258-sgb2.jpg'], $product->refresh()->imagePaths());
+        $this->assertSame(['product/007/007059/295-sgb1.jpg', '258-sgb2.jpg'], $product->refresh()->imagePaths());
 
-        DB::table('products')->where('id', $product->id)->update(['images' => json_encode(json_encode(['295-sgb1.jpg']))]);
+        DB::table('products')->where('id', $product->id)->update(['images' => json_encode(json_encode(['007/007059/295-sgb1.jpg', '538-sgb3.jpg']))]);
         $migration->up();
-        $this->assertSame([$photo, '295-sgb1.jpg'], $product->refresh()->imagePaths());
+        $this->assertSame([$photo, '538-sgb3.jpg'], $product->refresh()->imagePaths());
     }
 }

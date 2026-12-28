@@ -4,13 +4,15 @@ use Illuminate\Database\Migrations\Migration;
 use Illuminate\Support\Facades\DB;
 
 /**
- * Элехант СГБ-1,8: первым фото карточки — снимок с ярлычком «Поверен в РБ», прежние фото остаются следом.
+ * Элехант СГБ-1,8: на главном фото карточки появляется ярлычок «Поверен в РБ», остальные фото не меняются.
  */
 return new class extends Migration
 {
     private const SLUG = 'schetchik-gaza-bytovoj-yelexant-sgb-18';
 
     private const PHOTO = 'img/products/elehant/sgb-1-8-poveren-v-rb.jpg';
+
+    private const ORIGINAL = 'product/007/007059/295-sgb1.jpg';
 
     public function up(): void
     {
@@ -19,7 +21,7 @@ return new class extends Migration
 
     public function down(): void
     {
-        $this->rewrite(fn (array $images) => $images);
+        $this->rewrite(fn (array $images) => [self::ORIGINAL, ...$images]);
     }
 
     private function rewrite(callable $build): void
@@ -38,7 +40,7 @@ return new class extends Migration
             $images = array_filter([(string) $product->images]);
         }
 
-        $rest = array_values(array_filter($images, fn ($path) => $path !== self::PHOTO));
+        $rest = array_values(array_filter($images, fn ($path) => ! in_array(basename((string) $path), [basename(self::PHOTO), basename(self::ORIGINAL)], true)));
 
         DB::table('products')->where('id', $product->id)->update([
             'images' => json_encode($build($rest), JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE),
