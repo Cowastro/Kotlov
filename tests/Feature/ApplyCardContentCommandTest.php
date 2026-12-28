@@ -29,11 +29,34 @@ class ApplyCardContentCommandTest extends TestCase
         $this->assertStringContainsString('%city%', $card->meta_title);
         $this->assertSame('img/products/gamma-san/lyuk-polimerno-kompozitnyi-3t-chertezh.webp', $card->imagePaths()[1]);
         $small = Product::query()->where('slug', 'liuk-polimerno-kompozitnyi-15-t-zelenyi-gamma-san')->first();
-        $this->assertStringContainsString('диаметр внизу — 800 ± 5 мм', $small->content);
-        $this->assertContains(['key' => 'Диаметр обечайки внизу', 'value' => '800 мм'], $small->specs);
+        $this->assertStringContainsString('диаметр внизу — 750 ± 5 мм', $small->content);
+        $this->assertContains(['key' => 'Диаметр обечайки внизу', 'value' => '750 мм'], $small->specs);
 
         $this->artisan('catalog:apply-card-content', ['file' => 'gamma_san_lyuki_content', '--apply' => true])
             ->expectsOutputToContain('metric.card_content.updated=0')->assertSuccessful();
+    }
+
+    public function test_the_hatch_by_the_new_passport_is_a_card_of_its_own(): void
+    {
+        $category = Category::query()->firstOrCreate(['slug' => 'lyuki-i-dozhdepriemniki'], ['name' => 'Люки', 'is_active' => true]);
+        $stocked = Product::query()->create(['name' => 'Люк полимерно-композитный 1,5 т зелёный «Гамма-Сан»', 'slug' => 'liuk-polimerno-kompozitnyi-15-t-zelenyi-gamma-san',
+            'category_id' => $category->id, 'price' => 55, 'is_active' => true]);
+
+        $this->artisan('integration:create-onec-card', ['code' => 'gamma-san-800', 'category' => '-', '--without-row' => true, '--like' => $stocked->id,
+            '--title' => 'Люк полимерно-композитный 1,5 т зелёный «Гамма-Сан», обечайка 800 мм', '--apply' => true])->assertSuccessful();
+        $this->artisan('catalog:apply-card-content', ['file' => 'gamma_san_lyuki_content', '--apply' => true])
+            ->expectsOutputToContain('metric.card_content.updated=2')->assertSuccessful();
+
+        $new = Product::query()->where('slug', 'liuk-polimerno-kompozitnyi-15-t-zelenyi-gamma-san-obecaika-800-mm')->firstOrFail();
+        $this->assertSame(0.0, (float) $new->price);
+        $this->assertFalse((bool) $new->in_stock);
+        $this->assertContains(['key' => 'Диаметр обечайки внизу', 'value' => '800 мм'], $new->specs);
+        $this->assertSame('img/products/gamma-san/lyuk-polimerno-kompozitnyi-1-5t-chertezh-800.webp', $new->imagePaths()[1]);
+        $this->assertStringNotContainsString('750 ± 5 мм', $new->content);
+        $this->assertSame('img/products/gamma-san/lyuk-polimerno-kompozitnyi-1-5t-chertezh.webp', $stocked->fresh()->imagePaths()[1]);
+
+        $this->get('/lyuki-i-dozhdepriemniki/'.$new->slug)->assertOk()->assertSee('800 ± 5 мм')->assertSee($stocked->slug);
+        $this->get('/lyuki-i-dozhdepriemniki/'.$stocked->slug)->assertOk()->assertSee('750 ± 5 мм')->assertSee($new->slug);
     }
 
     public function test_a_card_gets_a_new_name(): void
