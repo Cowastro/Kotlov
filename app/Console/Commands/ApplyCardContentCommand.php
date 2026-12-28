@@ -9,7 +9,8 @@ use Illuminate\Support\Str;
 
 /**
  * Hand-written content for our own cards, kept in git: database/data/<file>.json maps a card slug to
- * name, content, short_description, meta_title, meta_description, h1, specs ([{key, value}]) and images (paths under public/img/…).
+ * name, content, short_description, meta_title, meta_description, h1, specs ([{key, value}]), images (paths under public/img/…)
+ * and is_active (false hides the card from buyers).
  * Only the given fields change; a missing card or photo is reported and skipped.
  *
  *   php artisan catalog:apply-card-content gamma_san_lyuki_content          # dry run
@@ -17,7 +18,7 @@ use Illuminate\Support\Str;
  */
 class ApplyCardContentCommand extends Command
 {
-    private const FIELDS = ['name', 'content', 'short_description', 'meta_title', 'meta_description', 'h1', 'images', 'specs'];
+    private const FIELDS = ['name', 'content', 'short_description', 'meta_title', 'meta_description', 'h1', 'images', 'specs', 'is_active'];
 
     protected $signature = 'catalog:apply-card-content
         {file : JSON file name in database/data (without .json)}
