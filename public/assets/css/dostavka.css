@@ -227,6 +227,46 @@
 .delivery-payment, .delivery-return { display: flex; align-items: flex-start; gap: 13px; }
 .delivery-payment p { margin-top: 6px; }
 
+.payment-guide__header, .payment-guide__links {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 6px 18px;
+}
+.payment-guide__header { justify-content: space-between; gap: 16px; margin-bottom: 20px; }
+.payment-guide__header h2 { margin: 0; }
+.payment-guide__header a { width: min(100%, 520px); }
+.payment-guide__header img { display: block; width: 100%; height: auto; }
+.payment-guide__header .payment-guide__erip { width: 122px; }
+.payment-guide__info { margin-top: 14px; }
+.payment-guide__info .delivery-payment > div { min-width: 0; overflow-wrap: anywhere; }
+.payment-guide__links a { margin-top: 6px; }
+.payment-guide__route {
+    margin-bottom: 16px;
+    padding: 18px 22px;
+    background: var(--delivery-wash);
+    border-radius: 14px;
+}
+.payment-guide__route ol {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px 12px;
+    margin: 8px 0 0;
+    padding: 0;
+    list-style: none;
+    color: var(--delivery-muted);
+    font-size: 15px;
+}
+.payment-guide__route li { display: flex; align-items: center; gap: 12px; overflow-wrap: anywhere; }
+.payment-guide__route li:last-child { color: var(--delivery-ink); font-weight: 700; }
+.payment-guide__route svg { width: 15px; height: 15px; flex: none; color: var(--delivery-red); }
+@media (max-width: 760px) {
+    .delivery-page .payment-guide .order-steps, .payment-guide__info { grid-template-columns: minmax(0, 1fr); }
+    .payment-guide__route ol { flex-direction: column; }
+    .payment-guide__route { padding: 16px; }
+    .payment-guide__header .payment-guide__erip { width: 94px; }
+}
+
 @media (max-width: 1050px) {
     .delivery-methods { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
