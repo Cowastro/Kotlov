@@ -106,12 +106,7 @@ class OzonClient
     /** @param  list<array<string, mixed>>  $attributes  only these change */
     public function updateAttributes(string $offerId, array $attributes): int
     {
-        $task = (int) ($this->write('/v1/product/attributes/update', ['items' => [['offer_id' => $offerId, 'attributes' => $attributes]]])['task_id'] ?? 0);
-        if ($task === 0) {
-            throw new RuntimeException('Ozon не вернул номер задания на обновление.');
-        }
-
-        return $task;
+        return $this->task('/v1/product/attributes/update', ['offer_id' => $offerId, 'attributes' => $attributes]);
     }
 
     /**
@@ -119,9 +114,20 @@ class OzonClient
      *
      * @param  list<string>  $images
      */
-    public function importPictures(int $productId, array $images): void
+    public function importPictures(string $offerId, array $images): int
     {
-        $this->write('/v1/product/pictures/import', ['product_id' => $productId, 'images' => $images]);
+        return $this->task('/v2/product/pictures/import', ['offer_id' => $offerId, 'images' => $images]);
+    }
+
+    /** @param  array<string, mixed>  $item */
+    private function task(string $path, array $item): int
+    {
+        $task = (int) ($this->write($path, ['items' => [$item]])['task_id'] ?? 0);
+        if ($task === 0) {
+            throw new RuntimeException('Ozon не вернул номер задания на обновление.');
+        }
+
+        return $task;
     }
 
     public function contentRating(int $sku): ?float

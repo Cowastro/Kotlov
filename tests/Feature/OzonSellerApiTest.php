@@ -207,26 +207,29 @@ class OzonSellerApiTest extends TestCase
     {
         $image = 'https://kotlov.by/img/ozon/a.jpg';
         $this->catalog(['content' => ['images' => [$image], 'rich' => [['title' => 'Люк', 'lines' => ['Не ржавеет.']]]]]);
-        $kept = [['id' => 100, 'values' => [['value' => 'Зелёный']]]];
+        $kept = [['id' => 100, 'values' => [['value' => 'Зелёный'], ['value' => 'Серый']]]];
+        $swapped = [['id' => 100, 'values' => [['value' => 'Серый'], ['value' => 'Зелёный']]]];
         Http::fake([
             $image => Http::response('x', 200, ['Content-Type' => 'image/jpeg']),
             '*/v3/product/info/list' => Http::response(['items' => [['offer_id' => 'K-1', 'id' => 7, 'sku' => 681, 'price' => '90.00', 'description_category_id' => 10, 'type_id' => 20]]]),
             '*/v1/description-category/attribute' => Http::response(['result' => [['id' => 11, 'name' => 'Rich-контент JSON']]]),
-            '*/v4/product/info/attributes' => Http::response(['result' => [['offer_id' => 'K-1', 'attributes' => $kept]]]),
+            '*/v4/product/info/attributes' => Http::sequence()->push(['result' => [['offer_id' => 'K-1', 'attributes' => $kept]]])
+                ->push(['result' => [['offer_id' => 'K-1', 'attributes' => $kept]]])
+                ->push(['result' => [['offer_id' => 'K-1', 'attributes' => $swapped]]]),
             '*/v1/product/attributes/update' => Http::response(['task_id' => 5]),
             '*/v1/product/import/info' => Http::response(['result' => ['items' => [['offer_id' => 'K-1', 'status' => 'imported', 'errors' => []]]]]),
-            '*/v1/product/pictures/import' => Http::response(['result' => ['pictures' => []]]),
+            '*/v2/product/pictures/import' => Http::response(['task_id' => 6]),
             '*/v1/product/rating-by-sku' => Http::response(['products' => [['sku' => 681, 'rating' => 82.0]]]),
         ]);
         $sent = fn (string $path) => fn (Request $r): bool => str_ends_with($r->url(), $path);
 
         $this->artisan('ozon:update-content --offer=K-1')->expectsOutput('audit.ozon_content.item=K-1:ready')->assertSuccessful();
         Http::assertNotSent($sent('/v1/product/attributes/update'));
-        Http::assertNotSent($sent('/v1/product/pictures/import'));
+        Http::assertNotSent($sent('/v2/product/pictures/import'));
 
         $this->artisan('ozon:update-content --offer=K-1 --apply')->expectsOutput('audit.ozon_content.item=K-1:sent')
             ->expectsOutput('metric.ozon_content.rating=82')->assertSuccessful();
-        Http::assertSent(fn (Request $r): bool => $sent('/v1/product/pictures/import')($r) && $r['product_id'] === 7 && $r['images'] === [$image]);
+        Http::assertSent(fn (Request $r): bool => $sent('/v2/product/pictures/import')($r) && $r['items'] === [['offer_id' => 'K-1', 'images' => [$image]]]);
         Http::assertSent(function (Request $r) use ($sent): bool {
             if (! $sent('/v1/product/attributes/update')($r)) {
                 return false;
@@ -253,7 +256,7 @@ class OzonSellerApiTest extends TestCase
             '*' => Http::response([]),
         ]);
         $this->artisan('ozon:update-content --offer=K-1 --apply')->expectsOutput('audit.ozon_content.problem=K-1:lost-100')->assertFailed();
-        Http::assertNotSent($sent('/v1/product/pictures/import'));
+        Http::assertNotSent($sent('/v2/product/pictures/import'));
     }
 
     public function test_goods_are_still_read_when_the_key_may_not_read_orders(): void
