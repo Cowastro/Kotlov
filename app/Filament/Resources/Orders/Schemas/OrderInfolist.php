@@ -858,6 +858,14 @@ class OrderInfolist
                         ]),
                 ])->columnSpan(1),
 
+                Section::make('Обращения и переписка клиента')
+                    ->icon('heroicon-o-chat-bubble-left-right')
+                    ->columnSpanFull()
+                    ->compact()
+                    ->visible(fn (Order $record): bool => app(\App\Services\Crm\ContactRequestContext::class)->canReadOrder($record, auth()->user()))
+                    ->schema([ViewEntry::make('customer_crm_history')->hiddenLabel()
+                        ->view('filament.resources.orders.client-history')]),
+
                 Section::make('Звонки клиента')
                     ->description('Все входящие и исходящие разговоры по номеру клиента, независимо от того, к какому заказу звонок был привязан первоначально.')
                     ->icon('heroicon-o-phone')
