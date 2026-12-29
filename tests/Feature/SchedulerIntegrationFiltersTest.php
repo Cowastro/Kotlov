@@ -59,7 +59,7 @@ class SchedulerIntegrationFiltersTest extends TestCase
     {
         $events = collect(app(Schedule::class)->events())
             ->filter(fn ($event) => str_contains($event->command ?? '', ' onec:'));
-        $this->assertCount(7, $events);
+        $this->assertCount(8, $events);
 
         // Sunday: no weekday restriction. The UTC server clock must not shift the window.
         foreach (['2026-11-29 05:59:00', '2026-11-29 15:00:00', '2026-11-29 20:00:00'] as $utc) {
