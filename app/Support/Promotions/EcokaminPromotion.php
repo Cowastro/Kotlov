@@ -15,7 +15,7 @@ use Illuminate\Support\Facades\Cache;
  */
 final class EcokaminPromotion
 {
-    public const CACHE_KEY = 'ecokamin-promotion:showcase:v5';
+    public const CACHE_KEY = 'ecokamin-promotion:showcase:v6';
 
     /** «Новогодний подарок»: one fireplace, −45 %, with its own end date after the December promotion. */
     public const GIFT_CAMPAIGN = 'ecokamin-newyear-2027';
@@ -24,14 +24,14 @@ final class EcokaminPromotion
 
     public const GIFT_ENDS_AT = '2027-01-15 23:59:59';
 
-    /** The three offers of the home banners: name pattern, landing anchor and copy (December 2026). */
+    /** The three offers of the home banners: name pattern, landing anchor and copy (January 2027). */
     public const OFFERS = [
-        'gigant' => ['pattern' => '/гигант|родос/u', 'anchor' => 'kaminy', 'kicker' => 'Новинка декабря', 'title' => 'Камины Гигант и Родос',
+        'gigant' => ['pattern' => '/гигант|родос/u', 'anchor' => 'kaminy', 'kicker' => 'Камины −25%', 'title' => 'Камины Гигант и Родос',
             'text' => 'Мадрид на дровнике Гигант, Мюнхен Гигант, Родос 800 и 900.'],
         'topki' => ['pattern' => '/вега|дельта/u', 'anchor' => 'topki', 'kicker' => 'Каминные топки', 'title' => 'Вега и Дельта',
-            'text' => '−25% с белым шамотом из наличия, угловые Дельта −28%, остальные −20%.'],
+            'text' => '−25% с белым шамотом из наличия, остальные −20%.'],
         'praga' => ['pattern' => '/праг.*углов|деревеньк/u', 'anchor' => 'kaminy', 'kicker' => 'Из наличия', 'title' => 'Прага и Деревенька',
-            'text' => 'Угловые левые камины Прага −30%, печь-камин Деревенька с двумя конфорками −25%.'],
+            'text' => 'Камины Прага −20%, печь-камин Деревенька с двумя конфорками −25%.'],
     ];
 
     /** One hit per series, in this order on the home slide. */

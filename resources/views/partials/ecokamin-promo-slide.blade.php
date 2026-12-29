@@ -29,11 +29,11 @@
             @endif
             <h2 class="eco-promo-slide__title"><small>до</small>−{{ $ecokaminPromoMaxDiscount }}%</h2>
             @if($ecoDelta)
-            <p>Вега и Дельта с белым шамотом из наличия −25%, угловые Дельта −28%, остальные −20%; Альфа и Primo 700 по акционным ценам.</p>
+            <p>Вега и Дельта с белым шамотом из наличия −25%, остальные −20%; Альфа и Primo 700 по акционным ценам.</p>
             @elseif($ecoFireplaces)
-            <p>Новинки декабря: Мадрид и Мюнхен Гигант, Родос 800/900 −25%; угловые Прага −30%; Деревенька −25%; Бавария −15%.</p>
+            <p>Мадрид и Мюнхен Гигант, Родос 800/900 −25%; Прага −20%; Деревенька −25%; Бавария −15%.</p>
             @else
-            <p>Мадрид и Мюнхен Гигант, Родос −25%, угловые Прага −30%, топки Вега и Дельта до −28%, Деревенька −25% — по ценам производителя.</p>
+            <p>Мадрид и Мюнхен Гигант, Родос −25%, Прага −20%, топки Вега и Дельта до −25%, Деревенька −25% — по ценам производителя.</p>
             @endif
             <div class="eco-promo-slide__timer" data-eco-countdown="{{ $ecoEnds->toIso8601String() }}" aria-label="До конца акции">
                 <span><b data-unit="d">–</b><small>дней</small></span>
@@ -49,7 +49,7 @@
                 <a href="{{ route('promotions.ecokamin') }}#bavaria" class="eco-promo-slide__more">Деревенька −25%, Бавария −15%</a>
                 @else
                 <a href="{{ route('promotions.ecokamin') }}" class="tf-btn btn-white">Все товары акции</a>
-                <a href="{{ route('promotions.ecokamin') }}#topki" class="eco-promo-slide__more">Топки до −28%</a>
+                <a href="{{ route('promotions.ecokamin') }}#topki" class="eco-promo-slide__more">Топки до −25%</a>
                 @endif
             </div>
         </div>

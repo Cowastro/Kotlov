@@ -15,8 +15,13 @@ use Illuminate\Support\Facades\DB;
  * ecokamin_sale_2026_12.json: article, regular and promotional rouble price). New: Мюнхен and Мадрид Гигант −25%,
  * Родос 800/900 −25%, the corner left Прага from stock −30%, Деревенька −25%, Вега and Дельта with white chamotte
  * from stock −25%; the November items continue (−15…−28%). Cards of the running campaign that the lists do not name
- * (Альфа, Primo) keep their November prices: «остальные акции ноября продлеваются». Everything ends on 31.12.2026;
- * catalog:expire-sale-campaigns then restores the regular price.
+ * (Альфа, Primo) keep their November prices: «остальные акции ноября продлеваются».
+ *
+ * The mailing of 29.12.2026 «Акции в январе 2027» extends everything to 31.01.2027 except two offers it no longer names:
+ * the corner left Прага −30% and the corner Дельта −28% run to 31.12.2026, then `january_rub` applies (Прага −20%,
+ * Дельта −25% with white chamotte, −20% the rest). routes/console.php re-runs the command on 1 January for them and on
+ * 16 January, when the «Новогодний подарок» fireplace returns to −25%. catalog:expire-sale-campaigns restores the
+ * regular prices after the end date.
  *
  *   php artisan catalog:apply-ecokamin-december-sale            # dry run
  *   php artisan catalog:apply-ecokamin-december-sale --apply
@@ -28,6 +33,9 @@ class ApplyEcokaminDecemberSaleCommand extends Command
     protected $description = 'ЭкоКамин December 2026 promotion from the maker\'s price lists';
 
     private const DATA = 'database/data/ecokamin_sale_2026_12.json';
+
+    /** The last moment of the offers that the January mailing does not extend. */
+    public const DECEMBER_ENDS_AT = '2026-12-31 23:59:59';
 
     /** ЭкоКамин sells to us 25% below any retail price, the promotional one included. */
     public const DEALER_DISCOUNT = 25;
@@ -64,7 +72,14 @@ class ApplyEcokaminDecemberSaleCommand extends Command
         }
         $rate = EcokaminChannel::rubRate();
         $endsAt = CarbonImmutable::parse(ApplyEcokaminOctoberSaleCommand::ENDS_AT, 'Europe/Minsk')->utc();
+        if (now()->gte($endsAt)) {
+            $this->error('Акция закончилась: цены не меняем.');
+
+            return self::FAILURE;
+        }
+        $decemberEndsAt = CarbonImmutable::parse(self::DECEMBER_ENDS_AT, 'Europe/Minsk')->utc();
         $campaign = ApplyEcokaminOctoberSaleCommand::CAMPAIGN;
+        $giftId = EcokaminPromotion::giftProduct()?->id;
 
         $stats = ['price_rows' => count($byArticle), 'rows_on_site' => 0, 'rows_missing' => 0, 'promo' => 0, 'kept_november' => 0, 'low_margin' => 0, 'changed' => 0, 'purchase_set' => 0];
         $writes = [];
@@ -80,10 +95,16 @@ class ApplyEcokaminDecemberSaleCommand extends Command
                 continue;
             }
             $stats['rows_on_site']++;
+            $isDecemberOffer = isset($row['january_rub']) && now()->lt($decemberEndsAt);
+            $promoRub = isset($row['january_rub']) && ! $isDecemberOffer ? $row['january_rub'] : $row['promo_rub'];
             foreach ($ids as $id) {
-                $price = round($row['promo_rub'] * $rate, 2);
+                // The gift fireplace has a deeper discount with its own end date.
+                if ($id === $giftId) {
+                    continue;
+                }
+                $price = round($promoRub * $rate, 2);
                 $priceOld = round($row['regular_rub'] * $rate, 2);
-                $writes[$id] = ['price' => $price, 'price_old' => $priceOld, 'is_sale' => true, 'sale_campaign' => $campaign, 'sale_ends_at' => $endsAt];
+                $writes[$id] = ['price' => $price, 'price_old' => $priceOld, 'is_sale' => true, 'sale_campaign' => $campaign, 'sale_ends_at' => $isDecemberOffer ? $decemberEndsAt : $endsAt];
             }
         }
 

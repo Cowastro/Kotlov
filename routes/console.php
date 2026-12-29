@@ -640,6 +640,14 @@ Schedule::command('catalog:finish-offer-cards')
     ->runInBackground()
     ->appendOutputTo(storage_path('logs/offer-cards.log'));
 
+// ЭкоКамин, January 2027: right after the expiry job the December-only offers get their January price (1 January) and
+// the «Новогодний подарок» fireplace returns to −25% (16 January). Idempotent, so the whole day is covered.
+Schedule::command('catalog:apply-ecokamin-december-sale --apply')
+    ->hourlyAt(10)
+    ->timezone('Europe/Minsk')
+    ->when(fn (): bool => in_array(now('Europe/Minsk')->toDateString(), ['2027-01-01', '2027-01-16'], true))
+    ->withoutOverlapping(30);
+
 Schedule::command('catalog:expire-sale-campaigns --apply')
     ->hourlyAt(5)
     ->timezone($supplierSyncTimezone)
