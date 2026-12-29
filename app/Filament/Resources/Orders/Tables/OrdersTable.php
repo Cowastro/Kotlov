@@ -723,6 +723,7 @@ class OrdersTable
                     ->action(fn (ListOrders $livewire) => $livewire->selectOrderTab('all')),
             ])
             ->recordActions([
+                \App\Filament\Resources\Orders\Actions\RestoreOrderFromArchiveAction::make(),
                 ManageOrderDealAction::make()->iconButton()->tooltip('Этап сделки и контроль'),
                 Action::make('advanceWorkflow')
                     ->label(fn (Order $record): string => self::compactWorkflowLabel($record))
