@@ -114,7 +114,7 @@ CustomerOrderReturns: requested → ready → received → refunded; rejected/cl
 | Канал/действие | Источник и подтверждающий | Блокер/эффекты | Следующий шаг/доказательство |
 |---|---|---|---|
 | supplier_sources → supplier_import_runs → preview_items | Настроенный файл/источник; оператор проверяет хеш/валюту/колонки/тип файла | Preview/staging не публикация. Ошибка/частичный файл не нули | Полный diff конкретной версии, подтверждение применения |
-| supplier:import | SupplierAdapter и файл | --dry-run **только первые 10 строк**; обычный запуск сохраняет staging | Задача 4 добавит полный diff; текущий образец не приёмка всего файла |
+| supplier:import | SupplierAdapter и файл | --dry-run **только первые 10 строк**; обычный запуск сохраняет staging | Полный read-only diff версии: `supplier:price-diff` ([price-diff.md](price-diff.md)); dry-run по-прежнему не приёмка всего файла. Применение версии — следующий шаг задачи 4 |
 | SupplierPriceImport/Item | Legacy staging и утверждённые SKU-связи | Матч по имени — риск, filename не хеш. Нет надёжного duplicate-file без content hash | Проверенная связь и версия; не новый товар по имени |
 | Reviewed импорт (ApplyReviewedKarina и аналоги) | Предварительно проверенное решение | Реально меняет каталог/цены; не audit | Снимок до/после, конкурирующая версия, контролируемый откат |
 | IntegrationSource/ExchangeRun/Product | Отдельный текущий канал обмена | Не путать с legacy; настройки секретны; сбой не нулевой остаток | Успешный свежий обмен/точный offer и stock timestamp |
