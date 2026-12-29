@@ -25,6 +25,11 @@
         .ozon-link-bar input { flex: 1 1 220px; max-width: 340px; padding: 6px 10px; font-size: 13px; border: 1px solid rgba(148, 163, 184, .35); border-radius: 8px; background: transparent; }
         .ozon-link-bar button { padding: 5px 10px; font-size: 13px; border: 1px solid rgba(148, 163, 184, .35); border-radius: 8px; }
         .ozon-link-bar button[aria-pressed="true"] { border-color: rgb(217, 119, 6); color: rgb(217, 119, 6); font-weight: 700; }
+        .ozon-link-bar button:disabled { opacity: .4; cursor: default; }
+        .ozon-link-pages { border-top: 1px solid rgba(148, 163, 184, .18); border-bottom: 0; }
+        .ozon-link-pages .ozon-link-note { margin-right: auto; }
+        .ozon-link-per { font-size: 13px; }
+        .ozon-link-goods { scroll-margin-top: 80px; }
         .ozon-link-row { cursor: pointer; }
         .ozon-link-row:hover { background: rgba(148, 163, 184, .08); }
         .ozon-link-toggle { display: inline-block; width: 22px; transition: transform .15s; }
@@ -73,12 +78,23 @@
             @endif
         </section>
 
-        <section class="ozon-link-card" x-data="{ search: '', only: 'all', open: {} }">
+        <section class="ozon-link-card ozon-link-goods" x-data="{
+            search: '', only: 'all', open: {}, page: 1, per: 20, found: 0, shown: [],
+            get pages() { return Math.max(1, Math.ceil(this.found / this.per)) },
+            refresh() {
+                const text = this.search.trim().toLowerCase()
+                const match = [...this.$root.querySelectorAll('tbody[data-offer]')].filter((row) => (this.only === 'all' || row.dataset[this.only]) && row.dataset.search.includes(text))
+                this.found = match.length
+                this.page = Math.min(this.page, this.pages)
+                this.shown = match.slice((this.page - 1) * this.per, this.page * this.per).map((row) => row.dataset.offer)
+            },
+            go(page) { this.page = page; this.$nextTick(() => this.$root.scrollIntoView({ block: 'start' })) },
+        }" x-effect="refresh()">
             <h3>Товары: {{ count($rows) }}</h3>
             <div class="ozon-link-bar">
-                <input type="search" x-model="search" placeholder="Название, артикул или SKU" aria-label="Поиск товара">
+                <input type="search" x-model="search" x-on:input="page = 1" placeholder="Название, артикул или SKU" aria-label="Поиск товара">
                 @foreach ($filters as $key => [$label, $count])
-                    <button type="button" x-on:click="only = '{{ $key }}'" x-bind:aria-pressed="(only === '{{ $key }}').toString()">{{ $label }} · {{ $count }}</button>
+                    <button type="button" x-on:click="only = '{{ $key }}'; page = 1" x-bind:aria-pressed="(only === '{{ $key }}').toString()">{{ $label }} · {{ $count }}</button>
                 @endforeach
                 <button type="button" x-on:click="open = {}" x-show="Object.values(open).some(Boolean)" x-cloak>Свернуть все</button>
             </div>
@@ -92,12 +108,13 @@
                         $money = fn (?float $value): string => $value === null ? '—' : number_format($value, 2, '.', '');
                         $tone = fn (?float $value): string => $value === null ? '' : ($value > 0 ? 'ozon-link-good' : 'ozon-link-loss');
                     @endphp
-                    <tbody wire:key="ozon-{{ $row['offer_id'] }}"
+                    <tbody wire:key="ozon-{{ $row['offer_id'] }}" data-offer="{{ $row['offer_id'] }}"
                         data-search="{{ mb_strtolower($row['product']?->name.' '.$listing?->name.' '.$row['offer_id'].' '.$listing?->sku) }}"
                         @if ($row['attention']) data-attention="1" @endif
                         @if ($row['losses']) data-loss="1" @endif
                         @if (! $listing?->present) data-empty="1" @endif
-                        x-show="(only === 'all' || $el.dataset[only]) && $el.dataset.search.includes(search.trim().toLowerCase())">
+                        @if ($loop->index >= 20) x-cloak @endif
+                        x-show="shown.includes($el.dataset.offer)">
                         <tr class="ozon-link-row" x-on:click="if (! $event.target.closest('a, button')) open[{{ $id }}] = ! open[{{ $id }}]">
                             <td>
                                 <button type="button" class="ozon-link-toggle" aria-label="Подробнее" aria-expanded="false" x-bind:aria-expanded="(!! open[{{ $id }}]).toString()" x-on:click="open[{{ $id }}] = ! open[{{ $id }}]">▸</button>{{ $row['product']?->name ?? $listing?->name ?? $row['offer_id'] }}
@@ -185,6 +202,19 @@
                     </tbody>
                 @endforeach
             </table>
+            <div class="ozon-link-empty" x-show="found === 0" x-cloak>Ничего не найдено.</div>
+            <div class="ozon-link-bar ozon-link-pages" x-show="found > 0" x-cloak>
+                <span class="ozon-link-note" x-text="`Показано ${(page - 1) * per + 1}–${Math.min(page * per, found)} из ${found}`"></span>
+                <button type="button" x-on:click="go(page - 1)" x-bind:disabled="page <= 1" x-show="pages > 1">Назад</button>
+                <template x-for="number in pages" x-bind:key="number">
+                    <button type="button" x-show="pages > 1" x-on:click="go(number)" x-bind:aria-pressed="(page === number).toString()" x-text="number"></button>
+                </template>
+                <button type="button" x-on:click="go(page + 1)" x-bind:disabled="page >= pages" x-show="pages > 1">Вперёд</button>
+                <span class="ozon-link-per">На странице:</span>
+                @foreach ([20 => '20', 50 => '50', 100000 => 'Все'] as $size => $label)
+                    <button type="button" x-on:click="per = {{ $size }}; page = 1" x-bind:aria-pressed="(per === {{ $size }}).toString()">{{ $label }}</button>
+                @endforeach
+            </div>
             <div class="ozon-link-empty">Маржа — это остаток после себестоимости, комиссии и доставки Ozon. Процент маржи = этот остаток / цена продажи Ozon × 100%. Наши налоги и упаковка не вычтены. При возврате доставка теряется дважды. Комиссия взята из API Ozon, в кабинете она бывает ниже. Тарифы доставки от {{ \Illuminate\Support\Carbon::parse($tariffsFrom)->format('d.m.Y') }}.</div>
         </section>
     </div>
