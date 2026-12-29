@@ -197,6 +197,20 @@ class OzonClient
         return $result;
     }
 
+    /**
+     * Ties barcodes to cards; the ones a card already has stay.
+     *
+     * @param  list<array{barcode: string, sku: int}>  $barcodes  at most 100
+     * @return list<array{barcode: string, message: string}> the refused ones
+     */
+    public function addBarcodes(array $barcodes): array
+    {
+        $answer = $this->write('/v1/barcode/add', ['barcodes' => array_map(fn (array $row): array => ['barcode' => $row['barcode'], 'sku' => $row['sku']], $barcodes)]);
+
+        return array_values(array_map(fn (array $error): array => ['barcode' => (string) ($error['barcode'] ?? ''),
+            'message' => (string) (($error['error'] ?? null) ?: ($error['message'] ?? null) ?: ($error['code'] ?? ''))], (array) ($answer['errors'] ?? [])));
+    }
+
     /** @return list<array<string, mixed>> FBS orders of the period (a year at most) */
     public function postings(DateTimeInterface $since, DateTimeInterface $to): array
     {
