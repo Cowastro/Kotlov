@@ -91,6 +91,10 @@ class OzonBarcodesTest extends TestCase
         $this->answer($task, [$this->row('K-1', '5901234123457', (string) Str::uuid())]);
         $this->assertSame('package', app(OzonBarcodes::class)->plan()['K-1']['reason']);
 
+        Http::fake(['*/v1/barcode/add' => Http::response(['message' => 'Bad barcode'], 400)]);
+        $this->answer($task, [$this->row('K-1', '5901234123457')]);
+        $this->artisan('ozon:barcodes --apply')->expectsOutput('audit.ozon_barcodes.failed=ozon-v1barcodeadd-otvet-400-bad-barcode')->assertFailed();
+
         $this->answer($task, [], 500);
         $this->artisan('ozon:barcodes --apply')->assertFailed();
     }
