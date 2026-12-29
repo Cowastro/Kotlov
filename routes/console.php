@@ -825,6 +825,13 @@ Schedule::command('onec:sync-stock')
     ->when(fn (): bool => OneCReadWindow::isOpen())
     ->withoutOverlapping(10);
 
+// The site and Ozon sell by this stock: the orders chat is told when it stops coming.
+Schedule::command('onec:watch-stock')
+    ->timezone(OneCReadWindow::TIMEZONE)
+    ->everyTenMinutes()
+    ->when(fn (): bool => OneCReadWindow::isOpen())
+    ->withoutOverlapping(10);
+
 // «Мост 1С»: the cost of cards after the purchases posted in 1C (the last 10 days, every morning).
 Schedule::command('onec:sync-purchases --days=10')
     ->timezone(OneCReadWindow::TIMEZONE)

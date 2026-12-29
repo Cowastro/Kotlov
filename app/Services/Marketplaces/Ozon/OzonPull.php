@@ -135,7 +135,7 @@ class OzonPull
                 '🛒 <b>Новый заказ Ozon '.e($posting->posting_number).'</b>',
                 $lines->implode("\n"),
                 $posting->ship_by ? '📦 Отгрузить до '.$posting->ship_by->setTimezone('Europe/Minsk')->format('d.m.Y H:i') : null,
-                'Внесите продажу в 1С вручную.',
+                'Внесите продажу в 1С, проведите и отметьте «Внесён в 1С» на странице Ozon.',
                 url('/admin/ozon'),
             ])), ['parse_mode' => 'HTML']);
             if ($answer['ok'] ?? false) {

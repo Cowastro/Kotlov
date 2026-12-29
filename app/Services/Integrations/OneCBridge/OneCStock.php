@@ -59,8 +59,17 @@ class OneCStock
         if ($part['code'] !== 200) {
             return 'Остатки не прочитаны: 1С ответила '.$part['code'];
         }
+        // Without the reserves everything sold but not shipped would look free, and a broken answer would look like an
+        // empty warehouse: the previous stock stays.
+        $reserves = ODataReadTaskHandler::part($task, 'reserves');
+        if ($reserves['code'] !== 200) {
+            return 'Остатки не обновлены: резервы не прочитаны, 1С ответила '.($reserves['code'] ?? 'без данных');
+        }
+        if (! is_array(data_get($part['json'], 'value')) || ! is_array(data_get($reserves['json'], 'value'))) {
+            return 'Остатки не обновлены: ответ 1С неполный';
+        }
         $stock = [];
-        foreach ((array) data_get($part['json'], 'value', []) as $row) {
+        foreach ($part['json']['value'] as $row) {
             $key = strtolower((string) ($row['Номенклатура_Key'] ?? ''));
             if ($key === '') {
                 continue;
@@ -70,9 +79,8 @@ class OneCStock
             $stock[$key][1] += (float) ($row['КОтгрузкеBalance'] ?? 0);
         }
         // What the orders hold; the larger of the two registers counts (one of them may not be kept in this 1C).
-        $reserves = ODataReadTaskHandler::part($task, 'reserves');
         $held = [];
-        foreach ($reserves['code'] === 200 ? (array) data_get($reserves['json'], 'value', []) : [] as $row) {
+        foreach ($reserves['json']['value'] as $row) {
             $key = strtolower((string) ($row['Номенклатура_Key'] ?? ''));
             if ($key !== '') {
                 $held[$key] = ($held[$key] ?? 0.0) + (float) ($row['ВРезервеBalance'] ?? 0) + (float) ($row['КОтгрузкеBalance'] ?? 0);
