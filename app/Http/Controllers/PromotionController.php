@@ -74,8 +74,8 @@ class PromotionController extends Controller
         $bavariaProducts = $products->filter($isBavaria)->values();
         $fireplaceProducts = $products->reject(fn (Product $product): bool => EcokaminPromotion::isFirebox($product) || $isBavaria($product))->values();
         $endsAt = EcokaminPromotion::endsAt();
-        $title = 'Акция ЭкоКамин: скидки до 30% на камины, топки и печи-камины | KOTLOV';
-        $description = 'Угловые левые камины Прага −30%, Мадрид и Мюнхен Гигант, Родос 800/900, Деревенька −25%, топки Вега и Дельта до −28%, Альфа до −25%, камины Мадрид, Рио, Крит, Эклипс −20%, Мюнхен, Три стекла и печи-камины Бавария −15% до '.$endsAt->format('d.m.Y').'. Цены на сайте уже со скидкой, доставка по Беларуси.';
+        $title = 'Акция ЭкоКамин: скидки до 25% на камины, топки и печи-камины | KOTLOV';
+        $description = 'Мадрид и Мюнхен Гигант, Родос 800/900, Деревенька −25%, топки Вега и Дельта до −25%, Альфа до −25%, камины Прага, Мадрид, Рио, Крит, Эклипс −20%, Мюнхен, Три стекла и печи-камины Бавария −15% до '.$endsAt->format('d.m.Y').'. Цены на сайте уже со скидкой, доставка по Беларуси.';
         $canonical = 'https://kotlov.by/akcii/ecokamin-skidki';
 
         $giftProduct = EcokaminPromotion::giftProduct();

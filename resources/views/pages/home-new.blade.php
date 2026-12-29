@@ -496,7 +496,7 @@
                             @if(($ecokaminPromoHits ?? collect())->isNotEmpty())
                             <h3 class="s-title">Акция ЭкоКамин — скидки до {{ $ecokaminPromoMaxDiscount }}%</h3>
                             <p class="s-desc text-body-1 cl-text-2">
-                                Угловые камины Прага −30%, топки Дельта, Вега, Альфа и Primo 700, камины Мадрид, Рио, Родос, Мюнхен и печи-камины Бавария по акционным ценам производителя до {{ \App\Support\Promotions\EcokaminPromotion::endsAt()->format('d.m.Y') }}. Поможем подобрать модель, дымоход и комплектацию.
+                                Камины Прага, топки Дельта, Вега, Альфа и Primo 700, камины Мадрид, Рио, Родос, Мюнхен и печи-камины Бавария по акционным ценам производителя до {{ \App\Support\Promotions\EcokaminPromotion::endsAt()->format('d.m.Y') }}. Поможем подобрать модель, дымоход и комплектацию.
                             </p>
                             @else
                             <h3 class="s-title">Каминные топки ЭкоКамин АЛЬФА</h3>

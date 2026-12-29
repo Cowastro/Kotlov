@@ -7,6 +7,8 @@ use App\Models\Brand;
 use App\Models\Category;
 use App\Models\Product;
 use App\Models\Supplier;
+use App\Services\CartCouponService;
+use App\Support\Promotions\EcokaminPromotion;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Cache;
@@ -93,13 +95,13 @@ class EcokaminOctoberSaleTest extends TestCase
         // The online-order 3 % does not stack with the promotion.
         $this->assertFalse($rio->qualifiesForOnlineOrderDiscount());
         $this->assertTrue($other->fresh()->qualifiesForOnlineOrderDiscount());
-        $this->assertSame(2000.0, app(\App\Services\CartCouponService::class)->onlineOrderDiscountSubtotal([
+        $this->assertSame(2000.0, app(CartCouponService::class)->onlineOrderDiscountSubtotal([
             ['id' => $rio->id, 'price' => 7941.71, 'quantity' => 1, 'category_slug' => 'kaminy'],
             ['id' => $other->id, 'price' => 2000, 'quantity' => 1, 'category_slug' => 'kaminy'],
         ]));
 
         Cache::flush();
-        $this->get('/akcii/ecokamin-skidki')->assertOk()->assertSee('img/promotions/ecokamin-2026-12/topki.webp', false)->assertSee($rio->name)->assertDontSee('Альфа 01/100');
+        $this->get('/akcii/ecokamin-skidki')->assertOk()->assertSee('img/promotions/ecokamin-2027-01/topki.webp', false)->assertSee($rio->name)->assertDontSee('Альфа 01/100');
         $this->get('/akcii/ecokamin-skidki')->assertOk()
             ->assertSee('data-eco-filter', false)
             ->assertSee('data-filter-type="topki"', false)
@@ -121,18 +123,18 @@ class EcokaminOctoberSaleTest extends TestCase
         $delta1400->forceFill(['category_id' => $topki->id])->save();
         $delta700->forceFill(['category_id' => $topki->id])->save();
         $delta1000->forceFill(['category_id' => $topki->id])->save();
-        \App\Support\Promotions\EcokaminPromotion::forget();
+        EcokaminPromotion::forget();
         $pechiKaminy = Category::query()->create(['slug' => 'pechi-kaminy', 'name' => 'Печи-камины', 'parent_id' => 0, 'is_active' => true]);
         foreach ([$rio, $munich, $krit] as $fireplace) {
             $fireplace->forceFill(['category_id' => $pechiKaminy->id])->save();
         }
-        \App\Support\Promotions\EcokaminPromotion::forget();
+        EcokaminPromotion::forget();
         $this->get('/pechi-kaminy')->assertOk()->assertSee('eco-promo-slide__kicker">Камины и печи-камины</span>', false)->assertSee('Все камины по акции')->assertSee('Рио КР206')->assertDontSee('Дельта 800 три стекла');
         Category::query()->create(['slug' => 'pechki', 'name' => 'Печи', 'parent_id' => 0, 'is_active' => true]);
         $this->get('/pechki')->assertOk()->assertSee('eco-promo-slide__kicker">Камины и печи-камины</span>', false)->assertSee('Рио КР206');
         $this->get('/topki')->assertOk()->assertSee('eco-promo-slide__kicker">Каминные топки</span>', false)->assertSee('Дельта 800 три стекла')->assertSee('Все топки по акции')->assertDontSee('Рио КР206');
 
-        Carbon::setTestNow('2027-01-01 00:05:00');
+        Carbon::setTestNow('2027-02-01 00:05:00');
         $this->assertFalse($rio->fresh()->isPublicSale());
         $this->artisan('catalog:expire-sale-campaigns --apply')->expectsOutputToContain('metric.sale_campaigns.restored=6')->assertSuccessful();
         $rio = $rio->fresh();

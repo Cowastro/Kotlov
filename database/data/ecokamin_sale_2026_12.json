@@ -11,7 +11,10 @@
   "name": "Камин МЮНХЕН ГИГАНТ черный, шамот черный",
   "regular_rub": 164990.0,
   "promo_rub": 123743.0,
-  "percent": 25
+  "percent": 25,
+  "slugs": [
+   "kamin-miunxen-gigant-cernyi-samot-cernyi"
+  ]
  },
  {
   "article": "PKN195",
@@ -164,14 +167,16 @@
   "name": "Камин ПРАГА УГЛОВОЙ левый черный",
   "regular_rub": 208990.0,
   "promo_rub": 146293.0,
-  "percent": 30
+  "percent": 30,
+  "january_rub": 167192.0
  },
  {
   "article": "KP204GL",
   "name": "Камин ПРАГА УГЛОВОЙ левый графит",
   "regular_rub": 208990.0,
   "promo_rub": 146293.0,
-  "percent": 30
+  "percent": 30,
+  "january_rub": 167192.0
  },
  {
   "article": "PKN176M",
@@ -846,56 +851,72 @@
   "name": "Топка ДЕЛЬТА 800R два стекла правая принтинг",
   "regular_rub": 406990.0,
   "promo_rub": 293033.0,
-  "percent": 28
+  "percent": 28,
+  "january_rub": 305243.0
+ },
+ {
+  "article": "TDN800L",
+  "name": "Топка ДЕЛЬТА 800L два стекла левая, принтинг",
+  "regular_rub": 406990.0,
+  "promo_rub": 293033.0,
+  "percent": 28,
+  "january_rub": 305243.0
  },
  {
   "article": "TDN800LB",
   "name": "Топка ДЕЛЬТА 800LB два стекла левая принтинг черный шамот",
   "regular_rub": 406990.0,
   "promo_rub": 293033.0,
-  "percent": 28
+  "percent": 28,
+  "january_rub": 325592.0
  },
  {
   "article": "TDN800RB",
   "name": "Топка ДЕЛЬТА 800RB два стекла правая принтинг черный шамот",
   "regular_rub": 406990.0,
   "promo_rub": 293033.0,
-  "percent": 28
+  "percent": 28,
+  "january_rub": 325592.0
  },
  {
   "article": "TDN800RPB",
   "name": "Топка ДЕЛЬТА 800RРВ два стекла правая принтинг подовое горение черный шамот",
   "regular_rub": 406990.0,
   "promo_rub": 293033.0,
-  "percent": 28
+  "percent": 28,
+  "january_rub": 325592.0
  },
  {
   "article": "TDNP1000L",
   "name": "Топка ДЕЛЬТА 1000L два стекла левая принтинг",
   "regular_rub": 494990.0,
   "promo_rub": 356393.0,
-  "percent": 28
+  "percent": 28,
+  "january_rub": 371243.0
  },
  {
   "article": "TDNP1000LB",
   "name": "Топка ДЕЛЬТА 1000LB два стекла левая принтинг черный шамот",
   "regular_rub": 494990.0,
   "promo_rub": 356393.0,
-  "percent": 28
+  "percent": 28,
+  "january_rub": 395992.0
  },
  {
   "article": "TDNP1000R",
   "name": "Топка ДЕЛЬТА 1000R два стекла правая принтинг",
   "regular_rub": 494990.0,
   "promo_rub": 356393.0,
-  "percent": 28
+  "percent": 28,
+  "january_rub": 371243.0
  },
  {
   "article": "TDNP1000RB",
   "name": "Топка ДЕЛЬТА 1000RB два стекла правая принтинг черный шамот",
   "regular_rub": 494990.0,
   "promo_rub": 356393.0,
-  "percent": 28
+  "percent": 28,
+  "january_rub": 395992.0
  },
  {
   "article": "TDN700PB",
@@ -1178,6 +1199,16 @@
   "percent": 20,
   "slugs": [
    "kamin-aliaska"
+  ]
+ },
+ {
+  "article": "KM215GLB",
+  "name": "Камин МАДРИД на дровнике Гигант слева графит, черный шамот",
+  "regular_rub": 274990.0,
+  "promo_rub": 206243.0,
+  "percent": 25,
+  "slugs": [
+   "kamin-madrid-na-drovnike-gigant-sleva-grafit-cernyi-samot"
   ]
  }
 ]

@@ -47,7 +47,7 @@
         <div class="ny-slide__copy">
             <div class="ny-slide__mast"><strong>KOTLOV</strong><i></i><span>ЭкоКамин</span><i></i><span>до {{ $nyEnds->format('d.m.Y') }}</span></div>
             <h2 class="ny-slide__title">Новогодний <em>ценопад</em></h2>
-            <p>Камины, каминные топки и печи-камины ЭкоКамин по новогодним ценам. Скидка уже в цене — успейте до боя курантов.</p>
+            <p>Камины, каминные топки и печи-камины ЭкоКамин по новогодним ценам. Скидка уже в цене — успейте до конца января.</p>
             <span class="ny-slide__tag ny-slide__tag--mobile" aria-hidden="true"><span class="ny-slide__tag-hole"></span><small>скидки до</small><b>−{{ $nyMax }}%</b><span class="ny-slide__tag-bow"></span></span>
             <div class="ny-slide__timer" data-eco-countdown="{{ $nyEnds->toIso8601String() }}" aria-label="До конца акции">
                 <span><b data-unit="d">–</b><small>дней</small></span><em>:</em>
@@ -56,7 +56,7 @@
             </div>
             <div class="ny-slide__actions">
                 <a href="{{ route('promotions.ecokamin') }}" class="tf-btn ny-slide__btn">Все товары акции</a>
-                <a href="/blog/akcii-ekokamin-dekabr-2026-skidki-do-30" class="ny-slide__more">Все акции декабря</a>
+                <a href="/blog/akcii-ekokamin-dekabr-2026-skidki-do-30" class="ny-slide__more">Подробнее об акции</a>
             </div>
         </div>
 
