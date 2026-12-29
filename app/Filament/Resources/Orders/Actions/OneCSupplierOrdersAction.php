@@ -37,7 +37,7 @@ class OneCSupplierOrdersAction
                 && app(OneCSupplierOrderExport::class)->groups($record) !== [])
             ->modalHeading('Заказы поставщикам в 1С')
             ->modalDescription(new HtmlString('По одному непроведённому «Заказу поставщику» на каждого поставщика: позиции этого заказа с маршрутом «Закупить у поставщика». '
-                .'Контрагент подбирается по связи CRM, УНП или проведённым закупкам. Проверьте договор и входные цены. Остальное — из схемы, сделанной по образцу заказа поставщику из 1С.'))
+                .'Контрагент подбирается по связи CRM, УНП или проведённым закупкам. Если входная цена неизвестна, отправляется условная цена 1 BYN с НДС за единицу. Замените её в 1С перед проведением. Остальное — из схемы заказа поставщику.'))
             ->modalWidth(Width::FiveExtraLarge)
             ->modalSubmitActionLabel('Отправить в 1С')
             ->modalSubmitAction(fn (Order $record, Action $action, array $arguments) => self::pending($record, $arguments) > 0 ? $action : false)
@@ -140,7 +140,8 @@ class OneCSupplierOrdersAction
             $rows = collect($group['lines'])->map(fn (array $l): string => '<tr><td style="padding:3px 8px">'.e($l['name']).'</td><td style="padding:3px 8px">'
                 .($l['key'] ? '<span style="color:#16a34a">✓ '.e((string) $l['onec_code']).'</span>' : '<span style="color:#b91c1c">'.e((string) $l['problem']).'</span>')
                 .'</td><td style="padding:3px 8px;text-align:right">'.e((string) $l['qty']).'</td><td style="padding:3px 8px;text-align:right">'
-                .e($l['purchase_price'] !== null ? number_format((float) $l['purchase_price'], 2, ',', ' ') : '—').'</td></tr>')->implode('');
+                .($l['purchase_price'] !== null ? e(number_format((float) $l['purchase_price'], 2, ',', ' '))
+                    : '<span style="color:#d97706">1,00 BYN с НДС · условная цена</span>').'</td></tr>')->implode('');
             $state = $sent
                 ? '<p style="margin:6px 0 0;color:#16a34a">В 1С: '.e($group['record']->onec_order_number ?: 'в очереди агента')
                     .($group['record']->onec_order_number ? ($group['record']->onec_posted ? ' · проведён' : ' · не проведён') : '').'</p>'
@@ -169,7 +170,9 @@ class OneCSupplierOrdersAction
                         return app(OneCOrderExport::class)->contracts($get('counterparty.'.$key), $org ?: null);
                     });
             }
-            $fields[] = Section::make($group['supplier']->name.' · '.number_format($group['total'], 2, ',', ' ').' BYN')->compact()->schema($children);
+            $provisional = collect($group['lines'])->contains(fn (array $line): bool => $line['purchase_price'] === null);
+            $fields[] = Section::make($group['supplier']->name.' · '.number_format($group['total'], 2, ',', ' ').' BYN'
+                .($provisional ? ' · есть условные цены' : ''))->compact()->schema($children);
         }
 
         return $fields;
