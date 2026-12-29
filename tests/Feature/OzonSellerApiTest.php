@@ -215,6 +215,7 @@ class OzonSellerApiTest extends TestCase
                 'statuses' => ['status_name' => 'Готов к продаже'], 'stocks' => ['stocks' => [['present' => 3, 'reserved' => 1]]],
                 'errors' => [['code' => 'x', 'texts' => ['message' => 'Мало фото']]]]]]),
             ...$this->fees(price: '91.00'),
+            '*/v1/product/rating-by-sku' => Http::response(['products' => [['sku' => 681, 'rating' => 62.5]]]),
             '*/v4/posting/fbs/list' => fn (Request $r) => Http::response($r['cursor'] === ''
                 ? ['postings' => [$posting], 'has_next' => true, 'cursor' => 'n'] : ['postings' => [$second], 'has_next' => false, 'cursor' => '']),
         ]);
@@ -229,7 +230,7 @@ class OzonSellerApiTest extends TestCase
 
         $this->assertSame(2, OzonPosting::query()->count());
         $this->assertStringNotContainsString('Иван', OzonPosting::query()->get()->toJson(JSON_UNESCAPED_UNICODE));
-        Http::assertNotSent(fn (Request $r): bool => ! preg_match('#/v3/product/info/list$|/v4/product/info/attributes$|/v5/product/info/prices$|/v4/posting/fbs/list$|nbrb#', $r->url()));
+        Http::assertNotSent(fn (Request $r): bool => ! preg_match('#/v3/product/info/list$|/v4/product/info/attributes$|/v5/product/info/prices$|/v1/product/rating-by-sku$|/v4/posting/fbs/list$|nbrb#', $r->url()));
 
         $this->actingAs(User::factory()->create(['role' => 'admin']));
         Livewire::test(OzonLink::class)->assertSee('Готов к продаже')->assertSee('91.00 BYN')->assertSee('90.00 BYN')->assertSee('Мало фото')->assertSee('/liuki/liuk')

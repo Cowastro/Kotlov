@@ -179,6 +179,24 @@ class OzonClient
         return is_numeric($rating) ? (float) $rating : null;
     }
 
+    /**
+     * @param  list<int>  $skus
+     * @return array<int, float>
+     */
+    public function contentRatings(array $skus): array
+    {
+        $result = [];
+        foreach (array_chunk($skus, 100) as $chunk) {
+            foreach ((array) ($this->read('/v1/product/rating-by-sku', ['skus' => array_map('strval', $chunk)])['products'] ?? []) as $row) {
+                if (is_numeric($row['rating'] ?? null)) {
+                    $result[(int) ($row['sku'] ?? 0)] = (float) $row['rating'];
+                }
+            }
+        }
+
+        return $result;
+    }
+
     /** @return list<array<string, mixed>> FBS orders of the period (a year at most) */
     public function postings(DateTimeInterface $since, DateTimeInterface $to): array
     {

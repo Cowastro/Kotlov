@@ -9,5 +9,5 @@ class OzonListing extends Model
 {
     protected $guarded = ['id'];
 
-    protected $casts = ['price' => 'decimal:2', 'problems' => 'array', 'fees' => 'array', 'synced_at' => 'datetime'];
+    protected $casts = ['price' => 'decimal:2', 'problems' => 'array', 'fees' => 'array', 'price_index' => 'array', 'barcodes' => 'array', 'content_rating' => 'float', 'synced_at' => 'datetime'];
 }

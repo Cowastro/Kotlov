@@ -21,6 +21,9 @@ class OzonMargin
     /** Goods up to this price, in roubles, travel cheaper. */
     private const CHEAP_RUB = 300;
 
+    /** The least profit from the cost, in percent, on a sale to Moscow. */
+    public const MIN_MARKUP = 18;
+
     /** @var array<string, mixed>|null */
     private ?array $tariffs = null;
 
@@ -67,6 +70,31 @@ class OzonMargin
 
         return ['commission' => round($commission, 2), 'percent' => (float) $fees['percent'], 'acquiring' => round($acquiring, 2),
             'handling' => round((float) $fees['handling'], 2), 'regions' => $regions];
+    }
+
+    /**
+     * The lowest whole price that still leaves MIN_MARKUP.
+     *
+     * @param  array<string, mixed>|null  $fees  OzonListing::fees
+     */
+    public function floor(?array $fees, ?float $cost): ?int
+    {
+        if ($cost === null || $cost <= 0 || $this->quote($fees, 1, $cost) === null) {
+            return null;
+        }
+        $kept = 1 - ($fees['percent'] + $fees['acquiring_percent']) / 100;
+        if ($kept <= 0) {
+            return null;
+        }
+        foreach ([true, false] as $cheap) {
+            $delivery = $this->delivery((float) $fees['volume_l'], $cheap)['Москва'] * $fees['rub_rate'];
+            $price = (int) ceil(round(($cost * (1 + self::MIN_MARKUP / 100) + $fees['handling'] + $delivery) / $kept, 4));
+            if ($cheap && $price / $fees['rub_rate'] <= self::CHEAP_RUB) {
+                return $price;
+            }
+        }
+
+        return $price;
     }
 
     /** @return array<string, float> roubles by the shown regions */

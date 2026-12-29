@@ -21,6 +21,11 @@
         .ozon-link-price { white-space: nowrap; font-variant-numeric: tabular-nums; }
         .ozon-link-good { font-weight: 700; color: rgb(22, 163, 74); }
         .ozon-link-loss { font-weight: 700; color: rgb(220, 38, 38); }
+        .ozon-link-index { display: inline-block; padding: 1px 8px; border-radius: 999px; font-size: 12px; font-weight: 700; white-space: nowrap; background: rgba(148, 163, 184, .16); }
+        .ozon-link-index[data-color="super"], .ozon-link-index[data-color="green"] { color: rgb(22, 163, 74); background: rgba(22, 163, 74, .12); }
+        .ozon-link-index[data-color="yellow"] { color: rgb(180, 83, 9); background: rgba(217, 119, 6, .14); }
+        .ozon-link-index[data-color="red"] { color: rgb(220, 38, 38); background: rgba(220, 38, 38, .12); }
+        .ozon-link-advice { margin-top: 4px; max-width: 220px; font-size: 12px; line-height: 1.4; }
         .ozon-link-bar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; padding: 10px 14px; border-bottom: 1px solid rgba(148, 163, 184, .18); }
         .ozon-link-bar input { flex: 1 1 220px; max-width: 340px; padding: 6px 10px; font-size: 13px; border: 1px solid rgba(148, 163, 184, .35); border-radius: 8px; background: transparent; }
         .ozon-link-bar button { padding: 5px 10px; font-size: 13px; border: 1px solid rgba(148, 163, 184, .35); border-radius: 8px; }
@@ -110,7 +115,7 @@
                 <button type="button" x-on:click="open = {}" x-show="Object.values(open).some(Boolean)" x-cloak>Свернуть все</button>
             </div>
             <table>
-                <thead><tr><th>Товар</th><th>Статус</th><th>Цена Ozon</th><th>Цена KOTLOV</th><th>Остаток Ozon</th><th>Маржа с 1 шт.<div class="ozon-link-note">BYN · % от цены Ozon</div></th><th></th></tr></thead>
+                <thead><tr><th>Товар</th><th>Статус</th><th>Цена Ozon</th><th>Индекс цен</th><th>Цена KOTLOV</th><th>Остаток Ozon</th><th>Маржа с 1 шт.<div class="ozon-link-note">BYN · % от цены Ozon</div></th><th></th></tr></thead>
                 @foreach ($rows as $row)
                     @php
                         $listing = $row['listing'];
@@ -123,6 +128,9 @@
                         data-search="{{ str_replace('ё', 'е', mb_strtolower($row['product']?->name.' '.$listing?->name.' '.$row['offer_id'].' '.$listing?->sku)) }}"
                         @if ($row['attention']) data-attention="1" @endif
                         @if ($row['losses']) data-loss="1" @endif
+                        @if ($row['color'] === 'red') data-red="1" @endif
+                        @if (($row['advice']['action'] ?? null) === 'lower') data-lower="1" @endif
+                        @if ($row['no_barcode']) data-nobarcode="1" @endif
                         @if (! $listing?->present) data-empty="1" @endif
                         @if ($loop->index >= 20) x-cloak @endif
                         x-show="shown.includes($el.dataset.offer)">
@@ -132,6 +140,14 @@
                             </td>
                             <td>{{ $listing?->status ?? 'нет данных' }}@if ($row['attention'])<div class="ozon-link-bad">нужно внимание</div>@endif</td>
                             <td class="ozon-link-price">{{ $listing?->price ? $listing->price.' '.$listing->currency : '—' }}</td>
+                            <td>
+                                @if ($row['color'])
+                                    <span class="ozon-link-index" data-color="{{ $row['color'] }}">{{ $indexLabels[$row['color']] }}</span>
+                                    @if ($row['advice'])<div class="ozon-link-advice {{ $row['advice']['action'] === 'lower' ? 'ozon-link-good' : '' }}">{{ $row['advice']['text'] }}</div>@endif
+                                @else
+                                    —
+                                @endif
+                            </td>
                             <td class="ozon-link-price">
                                 @if ($row['product'] && (float) $row['product']->price > 0)
                                     <a href="{{ \App\Support\ProductCanonicalUrl::publicUrl($row['product']) ?? url('/') }}" target="_blank" rel="noopener">{{ $money((float) $row['product']->price) }} BYN</a>
@@ -159,7 +175,7 @@
                             </td>
                         </tr>
                         <tr x-show="open[{{ $id }}]" x-cloak>
-                            <td colspan="7">
+                            <td colspan="8">
                                 <div class="ozon-link-details">
                                     <div>
                                         <h4>Карточка</h4>
@@ -170,6 +186,13 @@
                                         @endif
                                         @if ($listing?->sku)<div><a href="https://ozon.by/product/{{ $listing->sku }}/" target="_blank" rel="noopener">Открыть на Ozon</a></div>@endif
                                         <div class="ozon-link-note">{{ $row['offer_id'] }}@if ($listing?->sku) · SKU {{ $listing->sku }}@endif</div>
+                                        <div>Штрихкод:
+                                            @if ($listing?->barcodes === null)<span class="ozon-link-note">нет данных</span>
+                                            @elseif ($row['no_barcode'])<span class="ozon-link-bad">нет</span>
+                                            @else{{ implode(', ', $listing->barcodes) }}@endif
+                                        </div>
+                                        @if ($listing?->content_rating !== null)<div>Заполнение карточки: {{ $listing->content_rating }} из 100</div>@endif
+                                        @if ($listing?->fees['volume_l'] ?? null)<div>Объём упаковки: {{ $listing->fees['volume_l'] }} л</div>@endif
                                         @if ($listing?->status_note)<div class="ozon-link-note">{{ $listing->status_note }}</div>@endif
                                         @foreach ($listing?->problems ?? [] as $problem)<div class="ozon-link-bad">{{ $problem }}</div>@endforeach
                                     </div>
@@ -183,6 +206,22 @@
                                             <dt>Можно отдать Ozon</dt><dd>{{ $row['to_send']['stock'] }}</dd>
                                         </dl>
                                         <div class="ozon-link-note">{{ $reasons[$row['to_send']['reason']] ?? '' }}{{ $row['to_send']['reason'] === 'limited' ? ' '.$row['limit'].' шт.' : '' }}</div>
+                                    </div>
+                                    <div>
+                                        <h4>Цены конкурентов</h4>
+                                        <dl>
+                                            @foreach ($listing?->price_index['sources'] ?? [] as $source => $offer)
+                                                <dt>{{ $indexSources[$source] }}@if ($offer['index']) <span class="ozon-link-note">индекс {{ $offer['index'] }}</span>@endif</dt><dd>{{ $money($offer['price']) }} {{ $offer['currency'] }}</dd>
+                                            @endforeach
+                                            <dt>Наш минимум <span class="ozon-link-note">{{ \App\Services\Marketplaces\Ozon\OzonMargin::MIN_MARKUP }}% от закупки</span></dt><dd>{{ $row['floor'] === null ? '—' : $row['floor'].' BYN' }}</dd>
+                                        </dl>
+                                        @if (! ($listing?->price_index['sources'] ?? []))<div class="ozon-link-note">Ozon не нашёл такой же товар у других.</div>@endif
+                                        @if ($row['history']->isNotEmpty())
+                                            <div class="ozon-link-note">История: индекс, наша цена / конкурент</div>
+                                            @foreach ($row['history'] as $change)
+                                                <div class="ozon-link-note">{{ $change->created_at->setTimezone('Europe/Minsk')->format('d.m.Y') }}: {{ mb_strtolower($indexLabels[$change->color] ?? $change->color) }}, {{ $change->price ?? '—' }} / {{ $change->rival_price ?? '—' }}</div>
+                                            @endforeach
+                                        @endif
                                     </div>
                                     <div>
                                         <h4>Расходы с одной штуки, BYN</h4>
@@ -227,6 +266,7 @@
                     <button type="button" x-on:click="per = {{ $size }}; page = 1" x-bind:aria-pressed="(per === {{ $size }}).toString()">{{ $label }}</button>
                 @endforeach
             </div>
+            <div class="ozon-link-empty">Индекс цен считает Ozon по цене для России: от него зависит место в поиске только у покупателей из России, штрафов за «Невыгодный» нет. Подсказка сравнивает нас с самой низкой ценой конкурента и не опускается ниже прибыли {{ \App\Services\Marketplaces\Ozon\OzonMargin::MIN_MARKUP }}% от закупки при доставке в Москву. Цены сами не меняются.</div>
             <div class="ozon-link-empty">Маржа — это остаток после себестоимости, комиссии и доставки Ozon. Процент маржи = этот остаток / цена продажи Ozon × 100%. Наши налоги и упаковка не вычтены. При возврате доставка теряется дважды. Комиссия взята из API Ozon, в кабинете она бывает ниже. Тарифы доставки от {{ \Illuminate\Support\Carbon::parse($tariffsFrom)->format('d.m.Y') }}.</div>
         </section>
     </div>

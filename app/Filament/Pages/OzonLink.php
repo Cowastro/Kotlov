@@ -3,6 +3,7 @@
 namespace App\Filament\Pages;
 
 use App\Models\OneCItem;
+use App\Models\OzonIndexChange;
 use App\Models\OzonListing;
 use App\Models\OzonPosting;
 use App\Models\Product;
@@ -10,6 +11,7 @@ use App\Services\Integrations\OneCBridge\OneCStock;
 use App\Services\Marketplaces\Ozon\OzonCatalog;
 use App\Services\Marketplaces\Ozon\OzonClient;
 use App\Services\Marketplaces\Ozon\OzonMargin;
+use App\Services\Marketplaces\Ozon\OzonPriceIndex;
 use App\Services\Marketplaces\Ozon\OzonPull;
 use App\Services\Marketplaces\Ozon\OzonStock;
 use BackedEnum;
@@ -161,7 +163,7 @@ class OzonLink extends Page
         $quote = $cost && is_numeric($price) ? $margin->quote($listing?->fees, (float) $price, $cost['cost']) : null;
 
         return $quote ? 'Останется с одной штуки: '.collect($quote['regions'])
-            ->map(fn (array $region, string $name): string => $name.' '.number_format($region['profit'], 2, '.', ''))->implode(', ').' BYN.' : null;
+            ->map(fn (array $region, string $name): string => $name.' '.number_format($region['profit'], 2, '.', ''))->implode(', ').' BYN. Минимум для прибыли '.OzonMargin::MIN_MARKUP.' % от закупки: '.$margin->floor($listing?->fees, $cost['cost']).' BYN.' : null;
     }
 
     /** @return Collection<int, OneCItem> */
@@ -182,6 +184,8 @@ class OzonLink extends Page
         $listings = OzonListing::query()->get()->keyBy('offer_id');
         $stock = app(OzonStock::class);
         $margin = app(OzonMargin::class);
+        $index = app(OzonPriceIndex::class);
+        $history = OzonIndexChange::query()->where('created_at', '>=', now()->subDays(90))->orderByDesc('id')->get()->groupBy('offer_id');
         $rows = [];
         $catalog = app(OzonCatalog::class)->all();
         $products = Product::query()->whereIn('slug', array_map(fn (array $entry): string => (string) $entry['slug'], array_values($catalog)))->get()->keyBy('slug');
@@ -201,6 +205,11 @@ class OzonLink extends Page
                 'limit' => (int) $entry['stock_limit'],
                 'cost' => $cost,
                 'margin' => $quote,
+                'floor' => $margin->floor($listing?->fees, $cost['cost'] ?? null),
+                'color' => $listing?->price_index['color'] ?? null,
+                'advice' => $index->advice($listing, $cost['cost'] ?? null, (bool) ($entry['keep_price'] ?? false)),
+                'history' => $history->get((string) $offerId, collect())->take(6),
+                'no_barcode' => $listing?->barcodes === [],
                 'losses' => array_keys(array_filter($quote['regions'] ?? [], fn (array $region): bool => $region['profit'] !== null && $region['profit'] < 0)),
                 'attention' => ! $product || ! $listing || ! $cost || $listing->problems || ! in_array($toSend['reason'], ['ok', 'limited'], true),
             ];
@@ -214,9 +223,14 @@ class OzonLink extends Page
             'filters' => [
                 'all' => ['Все', count($rows)],
                 'attention' => ['Нужно внимание', count(array_filter(array_column($rows, 'attention')))],
+                'red' => ['Невыгодные', count(array_filter($rows, fn (array $row): bool => $row['color'] === 'red'))],
+                'lower' => ['Можно снизить', count(array_filter($rows, fn (array $row): bool => ($row['advice']['action'] ?? null) === 'lower'))],
+                'nobarcode' => ['Без штрихкода', count(array_filter(array_column($rows, 'no_barcode')))],
                 'loss' => ['Есть убыток', count(array_filter(array_column($rows, 'losses')))],
                 'empty' => ['Нет остатка', count(array_filter($rows, fn (array $row): bool => ! $row['listing']?->present))],
             ],
+            'indexLabels' => OzonPriceIndex::LABELS,
+            'indexSources' => OzonPriceIndex::SOURCES,
             'tariffsFrom' => $margin->tariffsFrom(),
             'postings' => OzonPosting::query()->orderByDesc('ordered_at')->orderByDesc('id')->limit(100)->get(),
         ];
