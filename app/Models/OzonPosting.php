@@ -28,9 +28,16 @@ class OzonPosting extends Model
     /** Waiting for us. */
     public const TO_SHIP = ['awaiting_approve', 'awaiting_verification', 'awaiting_packaging', 'awaiting_deliver'];
 
+    /** Still in our hands: Ozon keeps its own reserve for them. */
+    public const NOT_SHIPPED = ['awaiting_registration', 'acceptance_in_progress', ...self::TO_SHIP];
+
+    /** Nothing left the warehouse for good. */
+    public const CANCELLED = ['cancelled', 'cancelled_from_split_pending'];
+
     protected $guarded = ['id'];
 
-    protected $casts = ['products' => 'array', 'ordered_at' => 'datetime', 'ship_by' => 'datetime', 'notified_at' => 'datetime'];
+    protected $casts = ['products' => 'array', 'ordered_at' => 'datetime', 'ship_by' => 'datetime', 'notified_at' => 'datetime',
+        'onec_entered_at' => 'datetime'];
 
     public function statusLabel(): string
     {

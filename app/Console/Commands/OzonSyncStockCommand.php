@@ -10,7 +10,7 @@ use Throwable;
 
 /**
  * Stock of our own 1C warehouse → the FBS warehouse on Ozon, for the goods of ozon_products.json only.
- * Free stock minus what Ozon already reserved, at most «stock_limit». Without --apply nothing is sent,
+ * Free stock minus Ozon and site orders 1C does not know of (OzonHolds), at most «stock_limit». Without --apply nothing is sent,
  * and with it only while the sending is switched on. --zero takes the goods off sale and works at any time.
  */
 class OzonSyncStockCommand extends Command
@@ -42,7 +42,7 @@ class OzonSyncStockCommand extends Command
                 $now = isset($row['present']) ? (int) $row['present'] - $reserved : null;
                 ['stock' => $free, 'reason' => $reason] = $this->option('zero')
                     ? ['stock' => 0, 'reason' => 'switched_off']
-                    : $stock->available((array) $entry, $reserved);
+                    : $stock->available((string) $offerId, (array) $entry, $reserved);
                 $this->line(sprintf('audit.ozon_stock.item=%s:%s:%d:%s', preg_replace('/[^A-Za-z0-9_-]/', '_', (string) $offerId), $now ?? 'none', $free, $reason));
                 if ($now !== $free && ! ($now === null && $free === 0)) {
                     $changes[] = ['offer_id' => (string) $offerId, 'stock' => $free, 'warehouse_id' => $warehouse];

@@ -73,6 +73,35 @@ class OzonLink extends Page
         ];
     }
 
+    /** Until this mark the pieces of the order are kept back from sale. */
+    public function onecEnteredAction(): Action
+    {
+        return Action::make('onecEntered')
+            ->label('Внесён в 1С')
+            ->requiresConfirmation()
+            ->modalHeading(fn (array $arguments): string => 'Заказ '.($this->posting($arguments)?->posting_number ?? '').' внесён в 1С?')
+            ->modalDescription('Отмечайте, когда продажа внесена в 1С и проведена. До этого товар заказа не выставляется на Ozon повторно.')
+            ->modalSubmitActionLabel('Да, внесён и проведён')
+            ->action(fn (array $arguments) => $this->posting($arguments)?->update(['onec_entered_at' => now(), 'onec_entered_by' => auth()->id()]));
+    }
+
+    public function onecNotEnteredAction(): Action
+    {
+        return Action::make('onecNotEntered')
+            ->label('Снять отметку')
+            ->requiresConfirmation()
+            ->modalHeading(fn (array $arguments): string => 'Снять отметку с заказа '.($this->posting($arguments)?->posting_number ?? '').'?')
+            ->modalDescription('Товар заказа снова будет вычитаться из остатка для Ozon.')
+            ->modalSubmitActionLabel('Снять отметку')
+            ->action(fn (array $arguments) => $this->posting($arguments)?->update(['onec_entered_at' => null, 'onec_entered_by' => null]));
+    }
+
+    /** @param  array<string, mixed>  $arguments  come from the browser */
+    private function posting(array $arguments): ?OzonPosting
+    {
+        return OzonPosting::query()->find((int) ($arguments['posting'] ?? 0));
+    }
+
     public function changePriceAction(): Action
     {
         return Action::make('changePrice')
@@ -162,7 +191,7 @@ class OzonLink extends Page
             $items = $this->items($product?->id);
             $cost = $margin->cost($items);
             $quote = $margin->quote($listing?->fees, (float) $listing?->price, $cost['cost'] ?? null);
-            $toSend = $stock->available((array) $entry, (int) $listing?->reserved);
+            $toSend = $stock->available((string) $offerId, (array) $entry, (int) $listing?->reserved);
             $rows[] = [
                 'offer_id' => (string) $offerId,
                 'listing' => $listing,

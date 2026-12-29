@@ -62,7 +62,7 @@
                 <div class="ozon-link-empty">{{ $state['errors'] === [] ? 'Заказов с Ozon пока нет.' : 'Загруженных заказов нет. Ozon ответил с ошибкой, она показана вверху страницы.' }}</div>
             @else
                 <table>
-                    <thead><tr><th>Номер</th><th>Статус</th><th>Товары</th><th>Заказан</th><th>Отгрузить до</th></tr></thead>
+                    <thead><tr><th>Номер</th><th>Статус</th><th>Товары</th><th>Заказан</th><th>Отгрузить до</th><th>1С</th></tr></thead>
                     <tbody>
                         @foreach ($postings as $posting)
                             <tr>
@@ -71,6 +71,17 @@
                                 <td>@foreach ($posting->products as $item)<div>{{ $item['name'] }} × {{ $item['quantity'] }}, {{ trim($item['price'].' '.$item['currency']) }}</div>@endforeach</td>
                                 <td>{{ $posting->ordered_at?->setTimezone('Europe/Minsk')->format('d.m.Y H:i') ?? '—' }}</td>
                                 <td>{{ $posting->ship_by?->setTimezone('Europe/Minsk')->format('d.m.Y H:i') ?? '—' }}</td>
+                                <td>
+                                    @if ($posting->onec_entered_at)
+                                        <div>внесён {{ $posting->onec_entered_at->setTimezone('Europe/Minsk')->format('d.m.Y H:i') }}</div>
+                                        <x-filament::button size="xs" color="gray" wire:click="mountAction('onecNotEntered', {{ \Illuminate\Support\Js::from(['posting' => $posting->id]) }})">Снять отметку</x-filament::button>
+                                    @elseif (! in_array($posting->status, \App\Models\OzonPosting::CANCELLED, true))
+                                        <div class="ozon-link-bad">не внесён</div>
+                                        <x-filament::button size="xs" color="gray" wire:click="mountAction('onecEntered', {{ \Illuminate\Support\Js::from(['posting' => $posting->id]) }})">Внесён в 1С</x-filament::button>
+                                    @else
+                                        —
+                                    @endif
+                                </td>
                             </tr>
                         @endforeach
                     </tbody>
@@ -82,7 +93,7 @@
             search: '', only: 'all', open: {}, page: 1, per: 20, found: 0, shown: [],
             get pages() { return Math.max(1, Math.ceil(this.found / this.per)) },
             refresh() {
-                const text = this.search.trim().toLowerCase()
+                const text = this.search.trim().toLowerCase().replaceAll('ё', 'е')
                 const match = [...this.$root.querySelectorAll('tbody[data-offer]')].filter((row) => (this.only === 'all' || row.dataset[this.only]) && row.dataset.search.includes(text))
                 this.found = match.length
                 this.page = Math.min(this.page, this.pages)
@@ -109,7 +120,7 @@
                         $tone = fn (?float $value): string => $value === null ? '' : ($value > 0 ? 'ozon-link-good' : 'ozon-link-loss');
                     @endphp
                     <tbody wire:key="ozon-{{ $row['offer_id'] }}" data-offer="{{ $row['offer_id'] }}"
-                        data-search="{{ mb_strtolower($row['product']?->name.' '.$listing?->name.' '.$row['offer_id'].' '.$listing?->sku) }}"
+                        data-search="{{ str_replace('ё', 'е', mb_strtolower($row['product']?->name.' '.$listing?->name.' '.$row['offer_id'].' '.$listing?->sku)) }}"
                         @if ($row['attention']) data-attention="1" @endif
                         @if ($row['losses']) data-loss="1" @endif
                         @if (! $listing?->present) data-empty="1" @endif
@@ -167,7 +178,8 @@
                                         <dl>
                                             <dt>Цена на сайте</dt><dd>{{ $row['product'] ? $money((float) $row['product']->price).' BYN' : '—' }}</dd>
                                             <dt>Свободно в 1С</dt><dd>{{ $row['free'] === null ? '—' : (int) floor($row['free'] + 0.0001) }}</dd>
-                                            <dt>В заказах Ozon</dt><dd>{{ (int) $listing?->reserved }}</dd>
+                                            <dt>Заказы Ozon не в 1С</dt><dd>{{ $row['to_send']['ozon_held'] }}</dd>
+                                            <dt>Заказы сайта не в 1С</dt><dd>{{ $row['to_send']['site_held'] }}</dd>
                                             <dt>Можно отдать Ozon</dt><dd>{{ $row['to_send']['stock'] }}</dd>
                                         </dl>
                                         <div class="ozon-link-note">{{ $reasons[$row['to_send']['reason']] ?? '' }}{{ $row['to_send']['reason'] === 'limited' ? ' '.$row['limit'].' шт.' : '' }}</div>
