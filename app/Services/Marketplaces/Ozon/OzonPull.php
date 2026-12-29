@@ -17,14 +17,14 @@ class OzonPull
 
     private const ORDER_DAYS = 60;
 
-    public function __construct(private readonly OzonClient $client, private readonly OzonCatalog $catalog, private readonly TelegramApi $telegram) {}
+    public function __construct(private readonly OzonClient $client, private readonly OzonCatalog $catalog, private readonly TelegramApi $telegram, private readonly OzonIndexWatch $index) {}
 
-    /** @return array{listings: int, fees: int, postings: int, notified: int, errors: list<string>} */
+    /** @return array{listings: int, fees: int, ratings: int, postings: int, notified: int, errors: list<string>} */
     public function run(): array
     {
-        $result = ['listings' => 0, 'fees' => 0, 'postings' => 0, 'notified' => 0, 'errors' => []];
+        $result = ['listings' => 0, 'fees' => 0, 'ratings' => 0, 'postings' => 0, 'notified' => 0, 'errors' => []];
         // One part failing (a key without the needed role) must not hide the other.
-        foreach (['listings', 'fees', 'postings'] as $part) {
+        foreach (['listings', 'fees', 'ratings', 'postings'] as $part) {
             try {
                 $result[$part] = $this->{$part}();
             } catch (Throwable $e) {
@@ -33,6 +33,14 @@ class OzonPull
             }
         }
         $result['notified'] = $this->notify();
+        try {
+            // After the fees: they carry the rate for a competitor's price in roubles.
+            $this->index->record(OzonListing::query()->whereIn('offer_id', array_map('strval', array_keys($this->catalog->all())))->get());
+            $this->index->digest();
+        } catch (Throwable $e) {
+            report($e);
+            $result['errors'][] = 'История индекса цен не записана.';
+        }
         Cache::forever(self::STATE, ['at' => now()->toIso8601String(), 'errors' => $result['errors']]);
 
         return $result;
@@ -54,7 +62,11 @@ class OzonPull
         }
         foreach ($items as $item) {
             $stocks = collect((array) data_get($item, 'stocks.stocks', []));
+            $index = OzonPriceIndex::parse($item);
             OzonListing::query()->updateOrCreate(['offer_id' => (string) $item['offer_id']], [
+                ...($index ? ['price_index' => $index] : []),
+                // No such field in the answer is «not known», an empty one is «no barcode».
+                ...(is_array($item['barcodes'] ?? null) ? ['barcodes' => array_values(array_filter(array_map('strval', $item['barcodes'])))] : []),
                 'sku' => (int) ($item['sku'] ?? 0) ?: null,
                 'name' => mb_substr((string) ($item['name'] ?? ''), 0, 500),
                 'status' => (string) data_get($item, 'statuses.status_name') ?: null,
@@ -101,6 +113,20 @@ class OzonPull
         }
 
         return $saved;
+    }
+
+    /** How full Ozon finds the cards, 0–100. */
+    private function ratings(): int
+    {
+        $listings = OzonListing::query()->whereIn('offer_id', array_map('strval', array_keys($this->catalog->all())))->where('sku', '>', 0)->get();
+        $ratings = $this->client->contentRatings($listings->pluck('sku')->map(fn (mixed $sku): int => (int) $sku)->all());
+        foreach ($listings as $listing) {
+            if (isset($ratings[(int) $listing->sku])) {
+                $listing->update(['content_rating' => $ratings[(int) $listing->sku]]);
+            }
+        }
+
+        return count($ratings);
     }
 
     private function postings(): int

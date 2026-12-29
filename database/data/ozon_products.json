@@ -2,6 +2,7 @@
     "KOTLOV-040163": {
         "slug": "liuk-polimerno-kompozitnyi-15-t-zelenyi-gamma-san",
         "stock_limit": 15,
+        "keep_price": true,
         "content": {
             "images": [
                 "https://kotlov.by/img/ozon/lyuk-1-5t/v3-01-glavnaya.jpg",
@@ -151,6 +152,7 @@
     "KOTLOV-000013": {
         "slug": "scetcik-gaza-sgd-1-2-2-g16-levyi-l110",
         "stock_limit": 1,
+        "keep_price": true,
         "card": {
             "name": "Счетчик газа БелОМО СГД-1 G1,6 левый, 110 мм, сделано в Беларуси",
             "category": "Измерительный инструмент",
@@ -235,6 +237,7 @@
     "KOTLOV-000014": {
         "slug": "scetcik-gaza-sgd-1-2-2-g25-levyi-l110",
         "stock_limit": 2,
+        "keep_price": true,
         "card": {
             "name": "Счетчик газа БелОМО СГД-1 G2,5 левый, 110 мм, сделано в Беларуси",
             "category": "Измерительный инструмент",
@@ -319,6 +322,7 @@
     "BELOMO-8181-24": {
         "slug": "schetchik-gaza-belomo-8181-24",
         "stock_limit": 2,
+        "keep_price": true,
         "card": {
             "name": "Счетчик газа БелОМО СГД-3Т G4 левый, 250 мм, сделано в Беларуси",
             "category": "Измерительный инструмент",
@@ -407,6 +411,7 @@
     "KOTLOV-000001": {
         "slug": "scetcik-gaza-diafragmennyi-s-termokompensatorom-sgd-3t-2-1-g6-levyi-l250",
         "stock_limit": 1,
+        "keep_price": true,
         "card": {
             "name": "Счетчик газа БелОМО СГД-3Т G6 левый, 250 мм, сделано в Беларуси",
             "category": "Измерительный инструмент",
