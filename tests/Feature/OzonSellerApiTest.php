@@ -304,7 +304,7 @@ class OzonSellerApiTest extends TestCase
             ->push(['result' => [['offer_id' => 'K-1', 'updated' => true, 'errors' => []]]])
             ->push(['result' => [['offer_id' => 'K-1', 'updated' => false, 'errors' => [['code' => 'x', 'message' => 'Слишком часто']]]]])]);
         $this->actingAs(User::factory()->create(['role' => 'admin']));
-        $page = Livewire::test(OzonLink::class)->assertSee('Изменить цену');
+        $page = Livewire::test(OzonLink::class)->assertSee('Изменить цену')->assertSee('На странице:')->assertSeeHtml('data-offer="K-1"');
         $price = fn (string $offer): string => OzonListing::query()->where('offer_id', $offer)->firstOrFail()->price;
 
         $page->callAction('changePrice', ['price' => '9'], ['offer' => 'K-1'])->assertHasActionErrors(['confirmed']);
