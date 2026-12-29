@@ -269,6 +269,65 @@ class OneCSupplierOrderTest extends TestCase
         $this->assertStringNotContainsString('Заказ отправлен в 1С', $nextStep);
     }
 
+    public function test_unknown_purchase_price_uses_one_ruble_only_in_an_unposted_supplier_draft(): void
+    {
+        Storage::fake('local');
+        $admin = User::factory()->create(['role' => 'admin', 'is_active' => true]);
+        $this->actingAs($admin);
+        $category = Category::firstOrCreate(['slug' => 'placeholder-test'], ['name' => 'Test']);
+        $product = Product::create(['category_id' => $category->id, 'name' => 'Fenix test', 'slug' => 'fenix-test', 'sku' => 'FENIX-TEST', 'price' => 4200]);
+        $source = IntegrationSource::updateOrCreate(['code' => 'onec'], ['name' => '1C', 'is_active' => true]);
+        IntegrationProduct::create(['integration_source_id' => $source->id, 'external_id' => self::ITEM,
+            'product_id' => $product->id, 'name' => $product->name, 'match_status' => 'matched']);
+        $supplier = Supplier::create(['code' => 'placeholder-test', 'name' => 'Поставщик без цены', 'is_active' => true]);
+        OneCReference::create(['kind' => 'counterparty', 'ref_key' => self::COUNTERPARTY, 'description' => $supplier->name]);
+        OneCReference::create(['kind' => 'vat_rate', 'ref_key' => self::VAT20, 'description' => '20%']);
+        $profile = app(OneCOrderProfiles::class)->fromTemplate($this->sample(), 'Test', OneCOrderProfile::RETAIL, OneCOrderProfile::SUPPLIER_ORDER);
+        $order = Order::create(['number' => 'K-UNKNOWN', 'status' => 'confirmed', 'customer_name' => 'Test', 'customer_phone' => '+375291110000',
+            'subtotal' => 8400, 'total' => 8400, 'delivery_type' => 'pickup']);
+        $item = OrderItem::create(['order_id' => $order->id, 'product_id' => $product->id, 'product_name' => $product->name,
+            'quantity' => 2, 'price' => 4200, 'total' => 8400, 'fulfillment_route' => 'supplier_purchase',
+            'fulfillment_supplier_id' => $supplier->id, 'fulfillment_availability_status' => 'ordered',
+            'fulfillment_confirmed_at' => now(), 'fulfillment_confirmed_by' => $admin->id]);
+        $export = app(OneCSupplierOrderExport::class);
+        $group = $export->groups($order)[$supplier->id];
+        $this->assertNull($group['lines'][0]['purchase_price']);
+        $this->assertTrue($group['lines'][0]['price_is_placeholder']);
+        $this->assertEquals(2, $group['total']);
+        $this->assertSame([], $export->problems($group, $profile, self::COUNTERPARTY));
+        $page = Livewire::test(ViewOrder::class, ['record' => $order->id])
+            ->assertActionVisible('onecSupplierOrders')->mountAction('onecSupplierOrders')
+            ->assertActionMounted('onecSupplierOrders');
+        $preview = collect($page->instance()->getMountedAction()->getSchema(\Filament\Schemas\Schema::make($page->instance()))->getFlatComponents())
+            ->filter(fn ($component): bool => $component instanceof \Filament\Forms\Components\Placeholder)
+            ->map(fn ($component): string => (string) $component->getContent())->implode(' ');
+        $this->assertStringContainsString('1,00 BYN с НДС · условная цена', $preview);
+
+        foreach ([true, false] as $pricesWithVat) {
+            $body = $export->body($order, $group, $profile, self::COUNTERPARTY, null, $pricesWithVat);
+            $this->assertFalse($body['Posted']);
+            $this->assertEquals(2, $body['Товары'][0]['СуммаСНДС']);
+            $this->assertEquals(2, $body['СуммаДокумента']);
+            $this->assertEquals(2, $body['ЭтапыГрафикаОплаты'][0]['СуммаПлатежа']);
+            $this->assertStringContainsString('Условная цена 1 BYN с НДС за единицу', $body['Комментарий']);
+            $this->assertStringContainsString('перед проведением', $body['Комментарий']);
+        }
+        $task = $export->enqueue($order, $supplier->id, ['profile_id' => $profile->id, 'counterparty' => self::COUNTERPARTY, 'prices_with_vat' => true], $admin);
+        $this->assertFalse($task->payload['body']['Posted']);
+        $this->assertEquals(2, $task->payload['body']['СуммаДокумента']);
+        $this->assertNull($item->fresh()->fulfillment_purchase_price);
+        $this->assertNull($item->fresh()->supply_purchase_price);
+        $this->assertNull(OrderInfolist::assignmentPrice($item->fresh(), 'supplier_purchase', $supplier->id));
+        $this->assertEquals(8400, $order->fresh()->total);
+
+        $item->update(['fulfillment_purchase_price' => 1]);
+        $known = $export->groups($order->fresh())[$supplier->id];
+        $this->assertFalse($known['lines'][0]['price_is_placeholder']);
+        $knownBody = $export->body($order, $known, $profile, self::COUNTERPARTY, null, false);
+        $this->assertEquals(2.4, $knownBody['СуммаДокумента']);
+        $this->assertStringNotContainsString('Условная цена', $knownBody['Комментарий']);
+    }
+
     public function test_zero_own_stock_prefers_external_supplier_and_preserves_a_confirmed_purchase(): void
     {
         $item = new OrderItem(['quantity' => 1, 'supply_supplier_id' => 34]);

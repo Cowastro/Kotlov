@@ -23,6 +23,8 @@ class OneCSupplierOrderExport
 {
     public const ENTITY = 'Document_ЗаказПоставщику';
 
+    public const PLACEHOLDER_PRICE = 1.0;
+
     /** Routes of order lines bought from a supplier. */
     public const ROUTES = ['supplier_purchase', 'direct_supplier'];
 
@@ -51,14 +53,13 @@ class OneCSupplierOrderExport
                 continue;
             }
             $line['purchase_price'] = $this->picker->supplierPrice($item, (int) $item->fulfillment_supplier_id);
-            if ($line['purchase_price'] === null) {
-                $line['problem'] ??= 'нет входной цены';
-            }
+            // Unknown cost stays unknown on the site; only the unposted 1C draft gets a provisional price.
+            $line['price_is_placeholder'] = $line['purchase_price'] === null;
             $id = (int) $item->fulfillment_supplier_id;
             $groups[$id] ??= ['supplier' => $item->fulfillmentSupplier, 'lines' => [], 'total' => 0.0,
                 'tax_id' => trim((string) $item->fulfillmentSupplier->crmCounterparty?->unp), 'counterparty' => null, 'record' => null];
             $groups[$id]['lines'][] = $line;
-            $groups[$id]['total'] += (float) $line['purchase_price'] * $line['qty'];
+            $groups[$id]['total'] += ($line['purchase_price'] ?? self::PLACEHOLDER_PRICE) * $line['qty'];
         }
         foreach ($groups as $id => &$group) {
             $group['counterparty'] = $this->supplierCounterparty($group['supplier']);
@@ -201,6 +202,12 @@ class OneCSupplierOrderExport
             $doc['ДатаСогласования'] = $now;
         }
         $doc['Комментарий'] = 'Под заказ клиента kotlov.by №'.$order->number.($order->onec_order_number ? ' (1С: '.$order->onec_order_number.')' : '');
+        $unknownPrices = collect($group['lines'])->filter(fn (array $line): bool => $line['purchase_price'] === null);
+        if ($unknownPrices->isNotEmpty()) {
+            $doc['Комментарий'] .= "\nЗакупочная цена не указана. Условная цена 1 BYN с НДС за единицу: "
+                .$unknownPrices->pluck('name')->implode('; ').'. Замените условные цены фактическими перед проведением.';
+        }
+        $doc['Posted'] = false;
 
         $withVat = (bool) ($doc['ЦенаВключаетНДС'] ?? false);
         $rate = $this->refs->vatRate($profile->row_defaults['СтавкаНДС_Key'] ?? null);
@@ -210,7 +217,9 @@ class OneCSupplierOrderExport
         $vatTotal = 0.0;
         foreach (array_values($group['lines']) as $i => $line) {
             $n = $i + 1;
-            $gross = round((float) $line['purchase_price'] * $line['qty'] * ($pricesWithVat ? 1 : 1 + $rate), 2);
+            $gross = $line['purchase_price'] === null
+                ? round(self::PLACEHOLDER_PRICE * $line['qty'], 2)
+                : round((float) $line['purchase_price'] * $line['qty'] * ($pricesWithVat ? 1 : 1 + $rate), 2);
             $vat = round($gross * $rate / (1 + $rate), 2);
             $sum = $withVat ? $gross : round($gross - $vat, 2);
             $row = array_merge((array) $profile->row_defaults, [
