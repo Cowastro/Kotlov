@@ -8,6 +8,7 @@ use App\Services\Marketplaces\Ozon\OzonClient;
 use DomainException;
 use Illuminate\Console\Command;
 use Illuminate\Support\Str;
+use Throwable;
 
 /** 1C → Ozon: adds the barcodes 1C has. Run with --read first; without --apply only the plan is shown. */
 class OzonBarcodesCommand extends Command
@@ -53,7 +54,17 @@ class OzonBarcodesCommand extends Command
         }
 
         foreach (array_chunk($new, 100) as $chunk) {
-            foreach ($client->addBarcodes($chunk) as $error) {
+            try {
+                $errors = $client->addBarcodes($chunk);
+            } catch (Throwable $e) {
+                report($e);
+                $this->error($e->getMessage());
+                // The Actions log shows only lines of this shape.
+                $this->line('audit.ozon_barcodes.failed='.(Str::limit(Str::slug($e->getMessage()), 250, '') ?: 'unknown'));
+
+                return self::FAILURE;
+            }
+            foreach ($errors as $error) {
                 $this->line('audit.ozon_barcodes.refused='.$this->id((string) (collect($chunk)->firstWhere('barcode', $error['barcode'])['offer_id'] ?? 'unknown')).':'.Str::limit(Str::slug($error['message']) ?: 'no-reason', 120, ''));
             }
         }
