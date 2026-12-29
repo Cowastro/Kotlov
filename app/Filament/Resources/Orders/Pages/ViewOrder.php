@@ -299,6 +299,7 @@ class ViewOrder extends ViewRecord
     protected function getHeaderActions(): array
     {
         return [
+            \App\Filament\Resources\Orders\Actions\RestoreOrderFromArchiveAction::make(fn () => $this->reloadRecord()),
             Action::make('productLabels')->label('Печать товарных этикеток')->icon('heroicon-o-printer')
                 ->authorize(fn (): bool => OrderResource::canView($this->record))
                 ->url(fn (): string => \App\Filament\Pages\ProductLabels::getUrl(['order' => $this->record->id])),
